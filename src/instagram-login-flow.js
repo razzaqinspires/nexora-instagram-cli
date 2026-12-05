@@ -36,7 +36,7 @@ export function summarizeInstagramError(error) {
   for (const item of chain) {
     const message = typeof item.message === 'string' ? item.message : '';
     const statusValue = item.response?.statusCode ?? item.response?.status ?? item.statusCode ?? item.status;
-    const fromMessage = message.match(/(?:-|HTTP\\s+|status(?:Code)?\\s*[=:]?\\s*)([1-5]\\d{2})\\b/i)?.[1];
+    const fromMessage = message.match(/(?:-|HTTP\s+|status(?:Code)?\s*[=:]?\s*)([1-5]\d{2})\b/i)?.[1];
     if (statusCode === null) {
       const candidate = statusValue ?? fromMessage;
       if (candidate !== undefined && candidate !== null && Number.isInteger(Number(candidate))) {
@@ -46,10 +46,10 @@ export function summarizeInstagramError(error) {
     }
 
     if (!route) {
-      const messageRoute = message.match(/\\b(?:GET|POST|PUT|DELETE|PATCH)\\s+(\\/api\\/v1\\/[A-Za-z0-9_./-]+)/i)?.[1];
+      const messageRoute = message.match(/\b(?:GET|POST|PUT|DELETE|PATCH)\s+(\/api\/v1\/[A-Za-z0-9_./-]+)/i)?.[1];
       const requestRoute = item.request?.path ?? item.request?.url ?? item.path;
       const safeRoute = typeof requestRoute === 'string'
-        ? requestRoute.match(/\\/api\\/v1\\/[A-Za-z0-9_./-]+/)?.[0]
+        ? requestRoute.match(/\/api\/v1\/[A-Za-z0-9_./-]+/)?.[0]
         : null;
       route = messageRoute || safeRoute || route;
     }
