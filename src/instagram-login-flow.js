@@ -116,7 +116,7 @@ export function formatInstagramLoginFailure(error, sdkInfo = {}) {
   if (/Your version of Instagram is out of date|version of Instagram is out of date/i.test(message)) {
     const app = sdkInfo.appVersion ? ` SDK melaporkan appVersion ${sdkInfo.appVersion}${sdkInfo.appVersionCode ? ` (build ${sdkInfo.appVersionCode})` : ''}.` : '';
     return [
-      'Instagram menolak versi/protokol aplikasi klien yang dikirim SDK.',
+      'Instagram menolak versi/identitas aplikasi klien dan protokol autentikasi yang dikirim SDK.',
       'Ini bukan bukti bahwa password salah.',
       'instagram-private-api 1.46.1 memakai endpoint login legacy; launcher bootstrap hanya menyiapkan password key dan tidak memperbarui protokol login.',
       'Jangan mengulang login berkali-kali. Dibutuhkan migrasi teruji ke engine login CAA yang lebih baru.',
