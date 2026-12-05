@@ -27,10 +27,12 @@ import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagr
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
+import { compareVersions, applyApplicationVersion } from './app-version.js';
 
 const execFile = promisify(execFileCallback);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = path.join(ROOT, 'config', 'config.json');
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
 
 function print(message = '') {
@@ -44,17 +46,6 @@ function safeConsoleText(value, maxLength = 200) {
 function fail(message, code = 1) {
   print(`\n[ERROR] ${message}`);
   process.exitCode = code;
-}
-
-function compareVersions(left, right) {
-  const parse = value => String(value).split('.').map(part => Number.parseInt(part, 10) || 0);
-  const a = parse(left);
-  const b = parse(right);
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const difference = (a[index] || 0) - (b[index] || 0);
-    if (difference !== 0) return Math.sign(difference);
-  }
-  return 0;
 }
 
 function loadConfig() {
@@ -72,9 +63,10 @@ function loadConfig() {
   const needsDiscoveryMigration = compareVersions(previousVersion, '1.11.0') < 0;
   const needsSchedulerMigration = compareVersions(previousVersion, '1.12.0') < 0;
   const needsWatermarkLockupMigration = compareVersions(previousVersion, '1.13.0') < 0;
-  const needsVersionUpdate = compareVersions(previousVersion, '1.13.1') < 0;
-  config.app ??= {};
-  config.app.version = '1.13.1';
+  const versionState = applyApplicationVersion(config, APP_VERSION);
+  const needsVersionUpdate = versionState.changed;
+  const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
+  if (config.session && Object.hasOwn(config.session, 'username')) delete config.session.username;
   config.download ??= {};
   config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
   config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };
@@ -113,7 +105,7 @@ function loadConfig() {
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsVersionUpdate) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 
@@ -1177,7 +1169,7 @@ function setNestedValue(object, dottedKey, rawValue) {
 }
 
 function printHelp() {
-  print(`\nNEXORA INSTAGRAM CLI v1.13.1
+  print(`\nNEXORA INSTAGRAM CLI v${APP_VERSION}
 
 Perintah:
   npm start
@@ -1270,16 +1262,14 @@ async function handleAuthCommand(args, config) {
   if (action === 'login') {
     const username = args[1] || '';
     const result = await loginInstagram(config, ROOT, username);
-    saveConfig(config);
-    print(`[OK] Username sesi disimpan di config: @${result.username}`);
+    print(`[OK] Login berhasil untuk @${result.username}; identitas akun tidak ditulis ke config yang dapat masuk Git.`);
     return;
   }
   if (action === 'import') {
     if (!args[1]) throw new Error('Gunakan: auth import <path-session.json>');
     const source = path.isAbsolute(args[1]) ? args[1] : path.resolve(process.cwd(), args[1]);
     const result = await importInstagramSession(source, config, ROOT);
-    saveConfig(config);
-    print(`[OK] Session aktif untuk @${result.user.username}.`);
+    print(`[OK] Session aktif untuk @${result.user.username}; identitas akun tidak ditulis ke config yang dapat masuk Git.`);
     return;
   }
   if (action === 'status' || action === 'check') {
@@ -1318,7 +1308,7 @@ async function interactiveMenu(config) {
   let choice;
   let values = {};
   try {
-    print('\n=== NEXORA INSTAGRAM CLI v1.13.1 ===');
+    print(`\n=== NEXORA INSTAGRAM CLI v${APP_VERSION} ===`);
     print('1. Search Instagram');
     print('2. Download URL');
     print('3. Jalankan target dari config');
@@ -1344,7 +1334,7 @@ async function interactiveMenu(config) {
       values.upload = (await rl.question('Upload video ke Instagram setelah download? (y/N): ')).trim().toLowerCase() === 'y';
       if (values.upload) values.caption = await rl.question('Caption (Enter untuk kosong): ');
     } else if (choice === '4') {
-      values.username = await rl.question('Instagram username (Enter = dari config): ');
+      values.username = await rl.question('Instagram username (Enter = isi melalui prompt): ');
     } else if (choice === '6') {
       values.localOnly = (await rl.question('Hapus file lokal saja? (y/N): ')).trim().toLowerCase() === 'y';
     } else if (choice === '9') {
@@ -1373,8 +1363,8 @@ async function interactiveMenu(config) {
   } else if (choice === '3') {
     await runConfiguredTarget(config);
   } else if (choice === '4') {
-    await loginInstagram(config, ROOT, values.username.trim());
-    saveConfig(config);
+    const result = await loginInstagram(config, ROOT, values.username.trim());
+    print(`[OK] Login berhasil untuk @${result.username}; username tidak disimpan ke config Git.`);
   } else if (choice === '5') {
     await handleAuthCommand(['status'], config);
   } else if (choice === '6') {

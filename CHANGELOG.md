@@ -1,9 +1,22 @@
+# Release v1.13.4
+
+- Memperbaiki bug versi konfigurasi: `config.app.version` sekarang mengikuti versi paket dan tidak lagi dipaksa kembali ke `1.13.1`.
+- Username Instagram hasil login/impor tidak lagi ditulis otomatis ke `config/config.json` yang dilacak Git.
+- Memperketat `.gitignore` untuk session, cookie, token npm, private key, dan data runtime.
+- Menambahkan GitHub Actions CI untuk Node.js 20 dan 22, mencakup pemeriksaan sintaks dan unit test.
+- Menambahkan lima pengujian versi/migrasi. Verifikasi lokal: `npm run check` sukses dan `npm test` lulus 71/71.
+
+# Release v1.13.3
+
+- Menambahkan launcher password-key bootstrap sebelum `account.login()` ketika key belum tersedia.
+- Memvalidasi password-encryption key ID dan public key sebelum password diteruskan ke proses login.
+- Gagal secara aman sebelum login ketika bootstrap tidak memberikan kedua key, untuk menghindari fallback endpoint QE lama.
+- Menambahkan pengujian urutan bootstrap, cached key, fail-closed, dan key dari response headers.
+
 # Release v1.13.2
 
-- Login baru diselaraskan dengan `selfbot.zip`: `generateDevice(username)` lalu `account.login(username, password)` secara langsung.
-- Menghapus pemanggilan `simulate.preLoginFlow()` dan `simulate.postLoginFlow()` dari login baru.
-- Mempertahankan pemulihan session, validasi identitas, penyimpanan session privat, serta dukungan 2FA.
-- Memastikan username hasil login cocok dengan username yang diminta sebelum session ditulis.
-- Menambahkan pesan diagnosis khusus untuk penolakan `Your version of Instagram is out of date`; tidak melakukan retry otomatis atau fingerprint spoofing.
-- Mem-pin `instagram-private-api` ke 1.46.1, versi yang tercatat pada package-lock selfbot.zip.
-- Menambahkan pengujian direct login, penanganan versi klien, dan validasi identitas.
+- Menggunakan alur login langsung `generateDevice(username)` lalu `account.login(username, password)`.
+- Tidak memanggil `simulate.preLoginFlow()` atau `simulate.postLoginFlow()` pada login baru.
+- Mempertahankan pemulihan session, validasi identitas, penyimpanan session privat, dan dukungan 2FA.
+- Menambahkan diagnosis untuk penolakan versi aplikasi Instagram tanpa retry otomatis atau fingerprint spoofing.
+- Mem-pin `instagram-private-api` ke versi `1.46.1`.

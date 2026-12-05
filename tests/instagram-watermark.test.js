@@ -70,13 +70,11 @@ test('cleanup targets can independently preserve either file', () => {
   );
 });
 
-test('lock-up is designed as one fixed line with bold handle asset', async () => {
+test('XARVIONEX lock-up asset exists as a compact, single-line PNG', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const lockup = path.resolve('assets/xarvionex-lockup.png');
-  const font = path.resolve('assets/fonts/InterDisplay-Bold.otf');
   assert.equal(fs.existsSync(lockup), true);
-  assert.equal(fs.existsSync(font), true);
   const bytes = fs.readFileSync(lockup);
   assert.equal(bytes.toString('ascii', 1, 4), 'PNG');
   const width = bytes.readUInt32BE(16);

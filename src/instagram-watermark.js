@@ -185,7 +185,7 @@ export async function renderXarvionexWatermark(sourcePath, config, root, { print
   args.push('-t', String(info.duration), outputPath);
 
   print(`[EDIT] Mendeteksi format ${info.displayWidth}x${info.displayHeight} (${info.displayWidth === info.displayHeight ? '1:1' : info.displayHeight > info.displayWidth ? 'vertical' : 'landscape'}).`);
-  print(`[EDIT] Menambahkan lock-up [logo] @xarvionex satu baris · teks tebal Inter Display Bold · kiri bawah · opacity ${Math.round(Number(branding.opacity ?? 0.5) * 100)}% · ukuran proporsional.`);
+  print(`[EDIT] Menambahkan lock-up [logo] @xarvionex satu baris · lock-up gambar satu baris · kiri bawah · opacity ${Math.round(Number(branding.opacity ?? 0.5) * 100)}% · ukuran proporsional.`);
   try {
     await run('ffmpeg', args);
   } catch (error) {

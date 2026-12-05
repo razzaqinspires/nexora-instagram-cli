@@ -156,7 +156,6 @@ export async function loginInstagram(config, root, usernameArg = '') {
   }
 
   const username = usernameArg
-    || config.session.username
     || process.env.IG_USERNAME
     || await askLine('Instagram username: ');
 
@@ -206,12 +205,11 @@ export async function loginInstagram(config, root, usernameArg = '') {
   // Validate that identity before persisting the reusable state; no extra login-flow call.
   const verifiedUser = assertLoggedInIdentity(user, username);
   const file = await persistInstagramSession(ig, config, root);
-  config.session.username = verifiedUser.username || username;
 
-  console.log(`[OK] Login berhasil sebagai @${config.session.username}`);
+  console.log(`[OK] Login berhasil sebagai @${verifiedUser.username}`);
   console.log(`[OK] Session tersimpan secara lokal: ${file}`);
   console.log('[SECURITY] File sesi berisi cookie/token login. Jangan bagikan atau commit ke Git.');
-  return { ig, user: verifiedUser, username: config.session.username };
+  return { ig, user: verifiedUser, username: verifiedUser.username };
 }
 
 export async function importInstagramSession(sourcePath, config, root) {
@@ -240,7 +238,6 @@ export async function importInstagramSession(sourcePath, config, root) {
     await ig.state.deserialize(serialized);
     const user = await ig.account.currentUser();
     const file = await persistInstagramSession(ig, config, root);
-    config.session.username = user.username || config.session.username || '';
     console.log(`[OK] Session diimpor dan divalidasi untuk @${user.username}.`);
     console.log(`[OK] Session aktif disimpan di: ${file}`);
     console.log('[SECURITY] File sumber tidak diubah. Simpan file sesi dengan aman dan jangan bagikan.');

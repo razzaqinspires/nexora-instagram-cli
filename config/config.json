@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.13.2",
+    "version": "1.13.4",
     "language": "id",
     "logLevel": "info"
   },
@@ -27,7 +27,6 @@
   },
   "session": {
     "enabled": true,
-    "username": "",
     "file": "./auth_ig/session.json",
     "autoRestore": true,
     "useForDownloads": true,

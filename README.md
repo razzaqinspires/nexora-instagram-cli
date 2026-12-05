@@ -1,6 +1,20 @@
-# Nexora Instagram CLI v1.13.2
+# Nexora Instagram CLI v1.13.4
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
+
+# Perubahan v1.13.4
+
+- Memperbaiki sinkronisasi versi: `config.app.version` mengikuti versi `package.json`, tidak lagi dipaksa kembali ke `1.13.1`.
+- Menghapus penyimpanan username hasil login/impor ke `config/config.json`; kredensial sesi tetap berada di file session lokal.
+- Memperketat `.gitignore` untuk token npm, sesi, cookie, private key, serta direktori runtime.
+- Menambahkan GitHub Actions CI untuk Node.js 20 dan 22, termasuk pemeriksaan sintaks dan seluruh unit test.
+- Menambahkan lima pengujian versi dan migrasi konfigurasi. Verifikasi lokal: `npm run check` berhasil dan `npm test` lulus 71/71.
+
+# Perubahan v1.13.3
+
+- Login melakukan `launcher.preLoginSync()` hanya ketika password-encryption key belum tersedia, lalu memvalidasi kedua key sebelum `account.login()`.
+- Login dihentikan dengan aman bila bootstrap tidak menyediakan key, untuk menghindari fallback internal ke endpoint QE lama.
+- Menambahkan pengujian bootstrap launcher, cached key, fail-closed, dan key dari response headers.
 
 # Perubahan v1.13.2
 
@@ -26,9 +40,9 @@ Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session 
 - Riwayat discovery yang rusak tidak lagi dianggap kosong. Autopilot berhenti agar URL yang pernah dipublikasikan tidak tanpa sengaja diproses ulang.
 - Penulisan queue/riwayat memakai file sementara unik, permission `0600`, `fsync`, dan atomic rename. Folder data dibuat dengan permission `0700` pada sistem yang mendukungnya.
 - Lock autopilot menggunakan exclusive-create, pemeriksaan PID, menolak lock symlink/lock rusak, dan hanya menghapus lock milik proses saat ini.
-- **Watermark diperbarui menjadi satu lock-up horizontal tetap:** logo X + `@xarvionex` dengan Inter Display Bold. Tulisan dirender sebagai satu aset baris tunggal, sehingga tidak dapat pecah menjadi `@xarvi` / `onex` atau ter-wrap oleh FFmpeg.
+- **Watermark diperbarui menjadi satu lock-up horizontal tetap:** logo X + `@xarvionex` dalam aset PNG pra-render. Seluruh lock-up diproses sebagai satu baris, sehingga teks tidak ter-wrap oleh FFmpeg.
 - Ukuran lock-up dinaikkan secara proporsional ke 42% sisi terpendek video (dapat diatur 20–65%); keseluruhan lock-up tetap satu baris, opacity default 50%, dan posisi kiri bawah. Tidak ada stretch atau crop frame video.
-- Font Inter Display Bold dibundel di `assets/fonts/` beserta pemberitahuan/lisensi OFL 1.1.
+- Lock-up disimpan sebagai PNG pra-render; FFmpeg tidak memerlukan file font saat runtime. Catatan lisensi font sumber desain disertakan sebagai provenance.
 - Instalasi lama yang memakai watermark default v1.12.0 otomatis dimigrasikan ke `assets/xarvionex-lockup.png` dan ukuran baru. WatermarkPath khusus yang diatur sendiri tetap dipertahankan.
 - Pengujian baru mencakup startup pukul 19.00, batas tepat pukul 20.00, slot malam yang sudah terisi, pemulihan late-start job, queue corruption/schema, duplikasi URL/slot, path traversal, dan aset lock-up satu baris.
 
@@ -166,7 +180,7 @@ Jika pip menolak instalasi global karena PEP 668, gunakan virtual environment at
 
 ## Login dan session
 
-Login pertama kali (v1.13.2 menggunakan direct `account.login()` sesuai pola `selfbot.zip`):
+Login pertama kali (v1.13.4 menjalankan launcher key bootstrap sebelum `account.login()`):
 
 ```bash
 node src/cli.js auth login
@@ -352,7 +366,6 @@ Pengaturan publikasi berada di `config/config.json`:
 ```json
 "session": {
   "enabled": true,
-  "username": "",
   "file": "./auth_ig/session.json",
   "autoRestore": true,
   "useForDownloads": true,
@@ -361,7 +374,7 @@ Pengaturan publikasi berada di `config/config.json`:
 ```
 
 - `enabled`: mengaktifkan fitur session.
-- `username`: username non-rahasia; boleh kosong dan diisi saat login.
+- Username diminta saat login atau dapat diberikan melalui `IG_USERNAME` di file `.env`; aplikasi tidak menyimpan username hasil login ke file config yang dilacak Git.
 - `file`: lokasi file session.
 - `autoRestore`: izinkan operasi yang mendukung session memulihkannya otomatis.
 - `useForDownloads`: gunakan session untuk mengambil metadata/media yang dapat diakses akun login.
@@ -370,7 +383,6 @@ Pengaturan publikasi berada di `config/config.json`:
 Contoh mengubah config:
 
 ```bash
-node src/cli.js config set session.username '"username_kamu"'
 node src/cli.js config set download.quality '"720"'
 node src/cli.js config set download.maxFileSizeMB 150
 node src/cli.js config set safety.allowPrivateContent false
@@ -410,7 +422,7 @@ nexora-instagram-cli/
 
 ## Batas verifikasi build
 
-Pemeriksaan sintaks dan 14 unit test lulus saat paket dibuat. Pipeline FFmpeg juga diuji dengan video contoh landscape dan menghasilkan MP4 H.264/AAC berdurasi sama. Login serta publikasi langsung ke Instagram tidak diuji dari lingkungan build ini; jalankan `npm install`, `npm run check`, `npm test`, lalu `node src/cli.js doctor` pada perangkat target sebelum pemakaian.
+Verifikasi v1.13.4: `npm run check` berhasil dan `npm test` lulus 71/71 unit test. Login serta publikasi langsung ke Instagram belum diuji secara live; jalankan `npm install`, `npm run check`, `npm test`, lalu `node src/cli.js doctor` pada perangkat target sebelum pemakaian.
 
 ## Perubahan v1.11.0 — hashtag video discovery autopilot
 
@@ -507,6 +519,6 @@ node src/cli.js autopilot --status
 - Jika terminal mati dan kembali aktif saat jendela slot yang sama masih terbuka, job dapat diproses segera. Jika seluruh jendela itu sudah lewat, job dipindahkan ke slot kosong berikutnya. Sistem tidak memborong semua jadwal yang terlewat dalam satu waktu.
 - Lock file mencegah dua instance autopilot berjalan bersamaan. Riwayat URL hanya ditandai selesai setelah upload sukses.
 
-**Verifikasi rilis:** `npm run check` berhasil dan 34 unit test lulus. Upload nyata ke akun Instagram belum diverifikasi pada proses build.
+**Verifikasi v1.13.4:** `npm run check` berhasil dan 71/71 unit test lulus. Login serta upload nyata ke akun Instagram belum diverifikasi pada proses build.
 
 **Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.

@@ -9,6 +9,48 @@ export async function performDirectInstagramLogin(ig, username, password) {
   if (!ig?.account || typeof ig.account.login !== 'function') {
     throw new TypeError('Instagram client does not expose account.login().');
   }
+  if (!ig?.state || typeof ig.state !== 'object') {
+    throw new TypeError('Instagram client does not expose a usable state object.');
+  }
+
+  const hasPasswordEncryptionKey = () => {
+    const keyId = ig.state.passwordEncryptionKeyId;
+    const publicKey = ig.state.passwordEncryptionPubKey;
+    return keyId !== undefined && keyId !== null && String(keyId).length > 0
+      && typeof publicKey === 'string' && publicKey.trim().length > 0;
+  };
+
+  // account.login() in instagram-private-api@1.46.1 internally calls
+  // qe.syncLoginExperiments() when the password-encryption key is absent.
+  // Instagram now returns 404 from that legacy endpoint. Bootstrap only the
+  // launcher endpoint first; Request.updateState() extracts the encryption
+  // key ID/public key from response headers before handling the response body.
+  if (!hasPasswordEncryptionKey()) {
+    if (typeof ig.launcher?.preLoginSync !== 'function') {
+      throw new Error(
+        'SDK tidak menyediakan launcher.preLoginSync(); login dihentikan sebelum password dikirim.'
+      );
+    }
+
+    let bootstrapError = null;
+    try {
+      await ig.launcher.preLoginSync();
+    } catch (error) {
+      bootstrapError = error;
+    }
+
+    // Some Instagram responses may carry the key headers even when their
+    // response body is not a successful status. The SDK updates state from
+    // headers before throwing; proceed only when both key fields are present.
+    if (!hasPasswordEncryptionKey()) {
+      const detail = bootstrapError?.message ? ` Detail: ${bootstrapError.message}` : '';
+      throw new Error(
+        `Instagram tidak memberikan password-encryption key melalui launcher/sync. `
+        + `Login dihentikan sebelum account.login() agar tidak memanggil qe/sync yang sudah usang dan agar password tidak dikirim.${detail}`
+      );
+    }
+  }
+
   return ig.account.login(username, password);
 }
 
