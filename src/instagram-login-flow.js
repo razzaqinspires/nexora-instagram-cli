@@ -47,7 +47,7 @@ export function summarizeInstagramError(error) {
 
     if (!route) {
       const messageRoute = message.match(/\b(?:GET|POST|PUT|DELETE|PATCH)\s+(\/api\/v1\/[A-Za-z0-9_./-]+)/i)?.[1];
-      const requestRoute = item.request?.path ?? item.request?.url ?? item.path;
+      const requestRoute = item.response?.request?.path ?? item.response?.request?.url ?? item.request?.path ?? item.request?.url ?? item.path;
       const safeRoute = typeof requestRoute === 'string'
         ? requestRoute.match(/\/api\/v1\/[A-Za-z0-9_./-]+/)?.[0]
         : null;
