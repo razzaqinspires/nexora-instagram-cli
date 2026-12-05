@@ -1,0 +1,512 @@
+# Nexora Instagram CLI v1.13.2
+
+Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
+
+# Perubahan v1.13.2
+
+- **Pemulihan startup berbasis waktu saat ini.** Pada pukul 19.00 WIB, slot 09.00 dan 12.00 dianggap kedaluwarsa; slot 18.00 dapat dipakai segera hanya jika masih dalam jendela dan belum dipesan. Pada pukul 20.00 tepat atau setelahnya, kandidat berikutnya diarahkan ke 09.00 hari berikutnya.
+- Job tertunda dari sesi terminal yang mati dihitung dari waktu awal slot (`slotAt`), bukan waktu job terakhir dijadwalkan. Contoh: job 09.00 yang belum terbit saat Nexora dinyalakan pukul 19.00 dipindahkan ke slot 18.00 jika kosong, lalu antrean berikutnya berlanjut ke besok 09.00.
+- Perintah `queue` dan `autopilot --status` sekarang menampilkan waktu lokal dan status slot hari ini: `EXPIRED`, `ACTIVE`, `UPCOMING`, atau `RESERVED`.
+- Validasi antrean diperketat: timestamp epoch harus integer aman, zona waktu harus valid, riwayat slot harus unik dan hanya memuat jam resmi, tidak boleh ada benturan antara slot aktif dan riwayat, file mentah dan file edit harus berbeda, serta hasil edit wajib berformat MP4.
+- Pemeriksaan path media kini memeriksa ancestor yang sudah ada untuk mendeteksi symlink keluar, termasuk ketika file tujuan belum dibuat. File watermark juga harus berada di proyek dan tidak boleh berupa symlink keluar.
+- Penyimpanan konfigurasi menggunakan file sementara unik, permission terbatas, `fsync`, dan atomic rename, sama seperti antrean serta riwayat. Log judul video membersihkan control character agar metadata eksternal tidak dapat menyisipkan baris atau escape sequence ke terminal.
+- Watermark tetap memakai satu aset PNG horizontal pra-komposisi: logo diikuti teks **@xarvionex** tebal dalam satu baris. Tidak ada auto-wrap, tidak ada pemampatan hanya pada teks, opacity default 50%, dan seluruh lock-up diskalakan secara proporsional.
+- Menambahkan pengujian startup 19.00 dengan job pagi/siang tertunda, startup tepat 20.00, benturan slot riwayat, reuse path media, dan validasi hasil edit MP4.
+
+# Perubahan v1.13.0
+
+- **Penjadwalan berdasarkan jendela waktu yang tegas.** Setiap slot berlaku selama `scheduler.windowMinutes` sejak jam slot, menggunakan interval setengah terbuka `[slotAt, slotAt + window)`. Dengan default 120 menit: 09.00 berlaku sampai sebelum 11.00, 12.00 sampai sebelum 14.00, dan 18.00 sampai sebelum 20.00 WIB.
+- Slot yang sudah lewat tidak pernah dipakai ulang sebagai slot hari yang sama. Jika proses mulai 19.00, 09.00 dan 12.00 ditandai lewat; 18.00 masih bisa dipakai segera jika belum terisi. Mulai 20.00 tepat, semua slot hari itu lewat dan kandidat baru masuk 09.00 hari berikutnya.
+- Pemulihan antrean menghitung keterlambatan dari `slotAt` asli, bukan `scheduledAt`. Ini menutup bug ketika sebuah job disiapkan pukul 19.00 untuk slot 18.00 lalu terminal baru hidup lagi setelah pukul 20.00.
+- Pemeriksaan startup sekarang menampilkan waktu lokal dan status setiap slot (`expired`, `active`, `upcoming`, atau `reserved`) sebelum siklus autopilot berjalan.
+- Validasi konfigurasi menolak jendela posting yang saling tumpang tindih. Default 120 menit dengan jarak slot terdekat 180 menit tetap valid.
+- **Queue fail-closed.** JSON antrean yang rusak, skema lebih baru, ID/URL/slot ganda, slot di luar konfigurasi, timestamp tidak cocok dengan zona waktu, caption terlalu panjang, atau status yang tidak dikenal akan menghentikan autopilot tanpa mengosongkan atau menghapus antrean.
+- Validasi queue juga menolak URL non-Reel, path absolut atau traversal (`..`), ekstensi bukan video, file sementara yang dipakai dua job aktif, dan lebih dari tiga job per hari.
+- File video antrean dibatasi ke dalam `download.directory`; symlink yang mengarah ke luar folder download atau proyek ditolak sebelum upload/cleanup.
+- Riwayat discovery yang rusak tidak lagi dianggap kosong. Autopilot berhenti agar URL yang pernah dipublikasikan tidak tanpa sengaja diproses ulang.
+- Penulisan queue/riwayat memakai file sementara unik, permission `0600`, `fsync`, dan atomic rename. Folder data dibuat dengan permission `0700` pada sistem yang mendukungnya.
+- Lock autopilot menggunakan exclusive-create, pemeriksaan PID, menolak lock symlink/lock rusak, dan hanya menghapus lock milik proses saat ini.
+- **Watermark diperbarui menjadi satu lock-up horizontal tetap:** logo X + `@xarvionex` dengan Inter Display Bold. Tulisan dirender sebagai satu aset baris tunggal, sehingga tidak dapat pecah menjadi `@xarvi` / `onex` atau ter-wrap oleh FFmpeg.
+- Ukuran lock-up dinaikkan secara proporsional ke 42% sisi terpendek video (dapat diatur 20–65%); keseluruhan lock-up tetap satu baris, opacity default 50%, dan posisi kiri bawah. Tidak ada stretch atau crop frame video.
+- Font Inter Display Bold dibundel di `assets/fonts/` beserta pemberitahuan/lisensi OFL 1.1.
+- Instalasi lama yang memakai watermark default v1.12.0 otomatis dimigrasikan ke `assets/xarvionex-lockup.png` dan ukuran baru. WatermarkPath khusus yang diatur sendiri tetap dipertahankan.
+- Pengujian baru mencakup startup pukul 19.00, batas tepat pukul 20.00, slot malam yang sudah terisi, pemulihan late-start job, queue corruption/schema, duplikasi URL/slot, path traversal, dan aset lock-up satu baris.
+
+## Kebijakan slot dan contoh terminal
+
+Dengan `timeZone: "Asia/Jakarta"`, `slots: ["09:00", "12:00", "18:00"]`, dan `windowMinutes: 120`, simulasi startup adalah:
+
+| Terminal mulai | 09.00 | 12.00 | 18.00 | Slot berikutnya |
+|---|---|---|---|---|
+| 07.00 | Menunggu | Menunggu | Menunggu | Hari ini 09.00 |
+| 10.00 | Aktif sampai 11.00 | Menunggu | Menunggu | Hari ini 09.00 bila kosong; lalu 12.00 |
+| 11.00 | Lewat | Menunggu | Menunggu | Hari ini 12.00 |
+| 13.00 | Lewat | Aktif sampai 14.00 | Menunggu | Hari ini 12.00 bila kosong; lalu 18.00 |
+| 15.00 | Lewat | Lewat | Menunggu | Hari ini 18.00 |
+| 19.00 | Lewat | Lewat | Aktif sampai 20.00 | Hari ini 18.00 bila kosong; jika penuh besok 09.00 |
+| 20.00 | Lewat | Lewat | Lewat | Besok 09.00 |
+| 21.00 | Lewat | Lewat | Lewat | Besok 09.00 |
+
+Satu job hanya menempati satu slot. Slot berstatus `published`, `queued`, `uploading`, atau `needs_review` tetap dianggap terpesan; slot tidak dipakai ulang untuk posting kedua. Jika sebuah job tertinggal saat terminal mati, job dipindahkan ke slot kosong berikutnya menggunakan waktu mulai slot aslinya. Job ambigu saat upload tidak di-retry otomatis.
+
+## Perubahan v1.10.0
+
+- Caption asli dan hashtag dari metadata postingan sumber otomatis diteruskan ke video yang diunggah.
+- Mengambil caption dari session Instagram bila tersedia, dengan metadata `yt-dlp` sebagai fallback.
+- Mempertahankan teks, emoji, mention, hashtag, dan line break; caption tidak ditulis ulang.
+- `--caption` menjadi override manual; `publish.defaultCaption` dipakai bila caption sumber tidak tersedia.
+- Menambahkan `publish.preserveSourceCaption` untuk mengaktifkan/menonaktifkan penerusan caption sumber.
+- Menambahkan pengujian unit untuk ekstraksi metadata caption dan prioritas caption upload.
+
+## Perubahan v1.9.2
+
+- Setelah download, editor menambahkan lock-up logo XARVIONEX + `@xarvionex` di kiri bawah dengan opasitas 50%.
+- Ukuran watermark kecil dan dihitung proporsional dari sisi terpendek video untuk 1:1, vertical/Reels, dan landscape.
+- Resolusi, rasio, dan framing video sumber dipertahankan; overlay tidak meng-crop atau me-resize frame utama.
+- Video hasil edit otomatis diunggah ke Instagram. Setelah upload berhasil, file asli/mentah dan file hasil edit sama-sama dihapus secara default.
+- Bila render atau upload gagal, file mentah dan hasil render tidak dihapus agar bisa dipulihkan atau dicoba ulang.
+- Kebijakan retensi file sumber dan hasil edit dapat diatur secara terpisah; resolusi tampilan dan durasi hasil render diverifikasi sebelum upload.
+
+## Perubahan v1.8.0
+
+- Memperbaiki pemeriksaan hasil render untuk memvalidasi resolusi tampilan dan durasi agar output tidak mengubah ukuran video sumber.
+- Pada versi ini file hasil edit tetap disimpan setelah upload; v1.9.2 mengubahnya agar file asli dan hasil edit sama-sama dibersihkan setelah upload sukses.
+
+## Perubahan v1.6.0
+
+- Menambahkan editor video otomatis berbasis FFmpeg setelah file video berhasil diunduh dan sebelum upload ke Instagram.
+- Menggunakan aset logo XARVIONEX dari pengguna dan menampilkan komposisi `[logo] @xarvionex` di pojok kiri bawah.
+- Opasitas watermark 50% dengan ukuran dan margin yang dihitung dari sisi video terpendek sehingga konsisten untuk 1:1, vertical/Reels, dan landscape.
+- Menghasilkan file MP4 baru dengan video H.264, audio AAC bila sumber memiliki audio, serta fast-start untuk kompatibilitas upload.
+- Mengunggah file hasil edit, bukan file mentah. File mentah dihapus setelah upload berhasil; perilaku penghapusan hasil edit disempurnakan pada v1.8.0.
+- Jika render atau upload gagal, file mentah tidak dihapus. File hasil render yang gagal dibuat dibersihkan.
+- Menambahkan opsi konfigurasi untuk watermark, skala, margin, opasitas, dan penghapusan file.
+- Memperbarui pemeriksaan `doctor` dan menambahkan pengujian untuk rasio video, transparansi, validasi konfigurasi, dan nama file output.
+
+## Perubahan v1.5.0
+
+- **Auto-upload aktif secara default:** setiap proses download yang menghasilkan video akan menerbitkan video tersebut ke feed akun Instagram pada session yang sedang login.
+- Prosesnya berurutan: download selesai dan file lolos validasi, lalu video otomatis diproses dan diunggah. File foto tidak dipublikasikan oleh fitur auto-upload video.
+- Tidak ada prompt konfirmasi atau prompt caption pada mode otomatis. `publish.defaultCaption` digunakan; jika kosong, video diterbitkan tanpa caption.
+- Gunakan `--no-upload` untuk menonaktifkan auto-upload hanya pada satu perintah download.
+- Pengaturan `download.uploadAfterDownload` tetap dapat dimatikan permanen melalui `config/config.json` atau perintah `config set`.
+- Konfigurasi instalasi v1.4.0 dan lebih lama dimigrasikan satu kali ke auto-upload aktif. Setelan lain dipertahankan.
+- Publikasi memakai session lokal, membuat cover JPEG, memeriksa metadata melalui `ffprobe`, dan mengonversi video yang tidak kompatibel ke MP4/H.264/AAC.
+- `upload <file-video>` tetap tersedia untuk mengunggah file lokal secara manual.
+
+## Perubahan v1.4.0
+
+- Menambahkan publikasi video lokal ke feed Instagram dengan session tersimpan.
+- Menambahkan opsi `download <URL> --upload` untuk meminta publikasi video setelah download.
+- Menambahkan `upload <file-video>` untuk memublikasikan video lokal secara terpisah.
+- Membuat cover JPEG otomatis dari frame video menggunakan FFmpeg, atau menerima `--cover cover.jpg`.
+- Memeriksa metadata video dengan `ffprobe`; video yang tidak kompatibel dapat dikonversi otomatis ke MP4/H.264/AAC.
+- Memeriksa ukuran file, memvalidasi cover JPEG, menggunakan caption, dan membersihkan file sementara setelah proses.
+
+## Perubahan v1.3.0
+
+- Mempertahankan format session `instagram-private-api` yang dipakai `selfbot.zip`: `generateDevice()`, `state.deserialize()`, `account.currentUser()`, dan `state.serialize()`.
+- Login terminal dengan password tersembunyi, dukungan kode 2FA manual, dan verifikasi identitas sebelum session disimpan.
+- Impor session JSON dari proyek lain yang menggunakan `instagram-private-api`.
+- Folder session dibuat dengan permission `0700` dan file session `0600` pada Linux/macOS/Termux.
+- Penulisan session memakai file sementara lalu atomic rename; file sementara dibersihkan jika penyimpanan gagal.
+- `auth status --local` memeriksa file session tanpa menghubungi Instagram; `auth status` memvalidasi session secara online.
+- Session hanya ditulis ulang setelah request bila `session.saveAfterRequests=true`.
+- `.env` dibaca dari direktori proyek melalui `dotenv`. Password tetap lebih aman dimasukkan saat prompt tersembunyi.
+- Menambahkan helper teruji untuk normalisasi URL, ekstraksi shortcode, konversi media ID, sanitasi nama file, dan pemilihan hasil.
+- Download sesi membatasi host CDN, ukuran file, serta menghapus file parsial bila unduhan terputus.
+
+## Sumber pola login
+
+### Direct login flow (v1.13.2)
+
+Versi ini menyelaraskan login baru dengan urutan pada `selfbot.zip`: `IgApiClient()` → `state.generateDevice(username)` → `account.login(username, password)` → verifikasi username dari respons login → `state.serialize()` dan simpan session. `simulate.preLoginFlow()` dan `simulate.postLoginFlow()` tidak dipanggil. Ini menghindari panggilan simulasi tambahan yang tidak digunakan oleh selfbot referensi. Jika server tetap mengembalikan `Your version of Instagram is out of date`, berarti server menolak identitas/versi klien yang dibawa SDK; jangan mengulang login atau memalsukan fingerprint.
+
+
+`selfbot.zip` menggunakan `instagram-private-api` dengan alur:
+
+1. Membuat client `IgApiClient`.
+2. Memanggil `ig.state.generateDevice(process.env.IG_USERNAME)`.
+3. Mencoba membaca `auth_ig/session.json`.
+4. Memulihkan state melalui `ig.state.deserialize(JSON.parse(raw))`.
+5. Memvalidasi sesi melalui `ig.account.currentUser()`.
+6. Jika belum ada sesi valid, login menggunakan `ig.account.login(username, password)`.
+7. Menyimpan state dari `ig.state.serialize()` ke JSON. Login baru dilakukan langsung melalui `account.login()` tanpa pre-login/post-login simulation.
+
+CLI ini mempertahankan format state tersebut agar file session hasil `instagram-private-api` bisa diimpor. ZIP sumber yang diberikan tidak menyertakan file `auth_ig/session.json`, sehingga tidak ada sesi aktif yang bisa dipindahkan otomatis. Jangan menyalin atau membagikan file `.env` dari proyek sumber.
+
+## Keamanan
+
+- Session berisi cookie/token login. Jangan bagikan `auth_ig/session.json`, jangan masukkan ke ZIP rilis, dan jangan commit ke Git.
+- Gunakan akun milik sendiri. `instagram-private-api` adalah library pihak ketiga dan bukan API resmi Meta; Instagram dapat mengubah protokol, menolak login, atau meminta verifikasi tambahan.
+- Jika Instagram meminta checkpoint/challenge, selesaikan melalui aplikasi atau situs Instagram resmi. CLI tidak melewati CAPTCHA, checkpoint, atau verifikasi keamanan.
+- Gunakan downloader hanya untuk konten yang kamu miliki atau berhak simpan.
+- Tidak membutuhkan Meta API access token. Login menggunakan username/password yang dimasukkan saat runtime.
+- `IG_PASSWORD` dapat dibaca dari environment untuk lingkungan non-interaktif, tetapi tidak disarankan menyimpannya dalam `.env` pada perangkat bersama.
+
+## Persyaratan
+
+- Node.js 20+
+- Python 3 + pip untuk `yt-dlp` dan `gallery-dl`
+- FFmpeg dan ffprobe diperlukan untuk fitur upload video (membuat cover dan konversi format); FFmpeg juga disarankan untuk download.
+
+## Instalasi Linux / Termux
+
+```bash
+pkg update -y
+pkg install nodejs python ffmpeg -y
+python -m pip install -U yt-dlp gallery-dl
+npm install
+npm run check
+npm test
+node src/cli.js doctor
+```
+
+Jika pip menolak instalasi global karena PEP 668, gunakan virtual environment atau paket resmi distribusi.
+
+## Login dan session
+
+Login pertama kali (v1.13.2 menggunakan direct `account.login()` sesuai pola `selfbot.zip`):
+
+```bash
+node src/cli.js auth login
+# atau
+node src/cli.js auth login username_kamu
+```
+
+Password dimasukkan tanpa ditampilkan. Jika 2FA diminta, masukkan kode yang dikirim Instagram atau kode authenticator. Session baru ditulis setelah respons `account.login()` (atau 2FA) mengembalikan username yang sama dengan akun yang diminta.
+
+Periksa file session tanpa request jaringan:
+
+```bash
+node src/cli.js auth status --local
+```
+
+Validasi session ke Instagram:
+
+```bash
+node src/cli.js auth status
+```
+
+Logout dari Instagram dan hapus file lokal:
+
+```bash
+node src/cli.js auth logout
+```
+
+Hanya hapus salinan lokal (tidak mengirim logout ke server Instagram):
+
+```bash
+node src/cli.js auth logout --local
+```
+
+### Impor session dari selfbot
+
+Jika kamu memiliki file state hasil login dari proyek selfbot, salin file itu ke perangkat CLI atau gunakan path absolut:
+
+```bash
+node src/cli.js auth import /path/ke/auth_ig/session.json
+```
+
+CLI membaca JSON, memulihkan state, memvalidasi akun melalui `account.currentUser()`, lalu menyimpan salinan ke lokasi `session.file` di config. File sumber tidak dihapus atau diubah.
+
+## Penggunaan
+
+Menu interaktif:
+
+```bash
+npm start
+```
+
+Pencarian:
+
+```bash
+node src/cli.js search "street photography"
+node src/cli.js search "#landscape" --type post
+node src/cli.js search "anime edit" --type reel
+node src/cli.js search "@instagram"
+```
+
+Pencarian username memakai `ig.user.search()` jika session valid dan `search.useAuthenticatedUserSearch=true`. Pencarian keyword/hashtag menggunakan DuckDuckGo publik; ini bukan pencarian indeks internal Instagram dan hasil dapat terbatas.
+
+Download:
+
+```bash
+node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/"
+node src/cli.js download "https://www.instagram.com/p/SHORTCODE/"
+```
+
+Jika session aktif dan `download.authenticatedFirst=true`, CLI mencoba mengambil media melalui session terlebih dahulu. Jika gagal dan kebijakan keselamatan mengizinkan, provider publik `yt-dlp`/`gallery-dl` dapat dicoba sebagai fallback. Ketersediaan media bergantung pada izin akun, respons Instagram, dan dukungan provider.
+
+Target dari `config/config.json`:
+
+```bash
+node src/cli.js target
+```
+
+Pemeriksaan:
+
+```bash
+node src/cli.js doctor
+npm run check
+npm test
+```
+
+## Upload video ke Instagram
+
+**Perilaku default v1.10.0:** setiap video hasil download diproses menjadi MP4 ber-watermark `[logo] @xarvionex`, lalu file hasil edit diunggah ke feed akun yang sedang login. Setelah upload berhasil, file mentah dan file hasil edit sama-sama dihapus. Pastikan session benar dan gunakan hanya konten yang kamu miliki atau berizin untuk dipublikasikan. Tambahkan `--no-upload` untuk mengecualikan satu download.
+
+CLI v1.10.0 menjalankan pipeline download → ambil caption/hashtag sumber → edit watermark → upload → hapus kedua file sementara. File yang diterbitkan adalah hasil edit, bukan file mentah.
+
+Login terlebih dahulu:
+
+```bash
+node src/cli.js auth login
+node src/cli.js auth status
+```
+
+Download. Secara default, setelah file video diunduh dan divalidasi, CLI membuat MP4 baru dengan watermark XARVIONEX, lalu mengunggah file hasil edit ke akun yang session-nya aktif:
+
+```bash
+node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/"
+```
+
+Setelah upload berhasil, file sumber/mentah dan file `*-xarvionex.mp4` sama-sama dihapus. Jika render atau upload gagal, kedua file tetap disimpan agar dapat dicoba lagi. Lewati auto-upload hanya untuk satu perintah:
+
+```bash
+node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/" --no-upload
+```
+
+Secara default, caption asli beserta hashtag dan line break dari postingan sumber diambil dari metadata Instagram/yt-dlp dan diteruskan utuh ke upload. Jika metadata tidak menyediakan caption, CLI menggunakan `publish.defaultCaption`. Kamu tetap dapat mengganti caption secara manual:
+
+```bash
+node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/" --caption "Caption video"
+```
+
+Perintah `upload` manual tetap memublikasikan file yang dipilih apa adanya (tanpa menjalankan branding otomatis). Pipeline watermark otomatis diterapkan pada video yang masuk melalui perintah `download`.
+
+Upload file lokal secara langsung:
+
+```bash
+node src/cli.js upload "downloads/instagram/video.mp4" --caption "Caption video"
+```
+
+Cover JPEG khusus:
+
+```bash
+node src/cli.js upload "video.mp4" --caption "Caption" --cover "cover.jpg"
+```
+
+`--yes` melewati prompt konfirmasi dan hanya gunakan ketika kamu memang bermaksud memublikasikan video:
+
+```bash
+node src/cli.js upload "video.mp4" --caption "Caption" --yes
+```
+
+Pengaturan publikasi berada di `config/config.json`:
+
+```json
+"download": {
+  "uploadAfterDownload": true
+},
+"publish": {
+  "enabled": true,
+  "confirmBeforeUpload": false,
+  "maxFileSizeMB": 250,
+  "autoConvertMp4": true,
+  "coverFrameSecond": 1.0,
+  "coverImagePath": "",
+  "transcodeDelayMs": 7000,
+  "defaultCaption": "",
+  "preserveSourceCaption": true,
+  "branding": {
+    "enabled": true,
+    "watermarkPath": "./assets/xarvionex-lockup.png",
+    "opacity": 0.5,
+    "sizeRelative": 0.42,
+    "marginRelative": 0.035,
+    "deleteRawAfterUpload": true,
+    "deleteEditedAfterUpload": true
+  }
+}
+```
+
+- `download.uploadAfterDownload=true` mengunggah setiap video hasil download secara otomatis setelah unduhan selesai. Mode otomatis tidak menunggu konfirmasi. Set `false` untuk menonaktifkannya; gunakan `--no-upload` untuk melewati satu perintah.
+- `publish.enabled=false` menonaktifkan seluruh fungsi upload; download tetap tersimpan secara lokal lalu CLI melaporkan bahwa publikasi dinonaktifkan.
+- `publish.autoConvertMp4=true` mengonversi video ke MP4/H.264 dan audio AAC (jika ada) bila format sumber tidak cocok.
+- `publish.preserveSourceCaption=true` meneruskan caption asli termasuk hashtag ke postingan baru. Set `false` untuk menggunakan `publish.defaultCaption` sebagai gantinya. Opsi `--caption` pada perintah download selalu menjadi override manual.
+- `publish.coverFrameSecond` menentukan detik yang diambil sebagai cover otomatis.
+- `publish.coverImagePath` dapat menunjuk ke cover JPEG default. Opsi CLI `--cover` menggantikannya untuk satu proses.
+- `publish.maxFileSizeMB` membatasi ukuran sebelum upload dan setelah konversi.
+- `publish.branding.enabled` mengaktifkan editor watermark untuk video yang baru di-download.
+- `publish.branding.watermarkPath` menunjuk ke file logo-watermark PNG transparan di folder `assets/`.
+- `publish.branding.opacity=0.5` menetapkan opasitas 50%; `sizeRelative` (default 0.42) mengatur lebar lock-up satu baris; `marginRelative` mengatur jarak dari tepi.
+- `publish.branding.deleteRawAfterUpload=true` menghapus video mentah setelah upload berhasil.
+- `publish.branding.deleteEditedAfterUpload=true` menghapus MP4 hasil edit setelah upload berhasil. Kedua opsi penghapusan aktif secara default; ubah salah satunya ke `false` bila ingin mempertahankan file tersebut.
+- Jika proses editing atau upload gagal, aplikasi tidak menghapus file sumber maupun hasil edit.
+
+**Batasan:** publikasi menggunakan `instagram-private-api`, library tidak resmi yang meniru endpoint internal Instagram, bukan Instagram Graph API resmi. Instagram dapat mengubah endpoint, meminta verifikasi, atau menolak upload. Video feed memerlukan MP4 dengan H.264 dan audio AAC (atau tanpa audio); FFmpeg digunakan untuk menambahkan watermark, menyiapkan format dan cover. Jalankan hanya untuk video yang kamu miliki atau punya izin untuk dipublikasikan. Jangan mengunggah ulang konten orang lain tanpa izin. Proses publikasi bersifat nyata dan akan membuat postingan pada akun yang login.
+
+## Konfigurasi session
+
+```json
+"session": {
+  "enabled": true,
+  "username": "",
+  "file": "./auth_ig/session.json",
+  "autoRestore": true,
+  "useForDownloads": true,
+  "saveAfterRequests": true
+}
+```
+
+- `enabled`: mengaktifkan fitur session.
+- `username`: username non-rahasia; boleh kosong dan diisi saat login.
+- `file`: lokasi file session.
+- `autoRestore`: izinkan operasi yang mendukung session memulihkannya otomatis.
+- `useForDownloads`: gunakan session untuk mengambil metadata/media yang dapat diakses akun login.
+- `saveAfterRequests`: simpan pembaruan state setelah request yang relevan.
+
+Contoh mengubah config:
+
+```bash
+node src/cli.js config set session.username '"username_kamu"'
+node src/cli.js config set download.quality '"720"'
+node src/cli.js config set download.maxFileSizeMB 150
+node src/cli.js config set safety.allowPrivateContent false
+```
+
+## Struktur
+
+```text
+nexora-instagram-cli/
+├── assets/
+│   ├── xarvionex-logo.png
+│   ├── xarvionex-watermark.png
+│   ├── xarvionex-lockup.png
+│   └── fonts/
+│       ├── InterDisplay-Bold.otf
+│       └── InterDisplay-Bold-LICENSE.txt
+├── auth_ig/                 # dibuat saat login; tidak masuk Git
+├── config/config.json
+├── downloads/
+├── src/
+│   ├── cli.js
+│   ├── instagram-publish-policy.js
+│   ├── instagram-session.js
+│   ├── instagram-media.js
+│   ├── instagram-upload.js
+│   ├── instagram-watermark.js
+│   └── instagram-utils.js
+├── tests/
+│   ├── instagram-publish-policy.test.js
+│   ├── instagram-utils.test.js
+│   └── instagram-watermark.test.js
+├── .env.example
+├── .gitignore
+├── package.json
+└── README.md
+```
+
+## Batas verifikasi build
+
+Pemeriksaan sintaks dan 14 unit test lulus saat paket dibuat. Pipeline FFmpeg juga diuji dengan video contoh landscape dan menghasilkan MP4 H.264/AAC berdurasi sama. Login serta publikasi langsung ke Instagram tidak diuji dari lingkungan build ini; jalankan `npm install`, `npm run check`, `npm test`, lalu `node src/cli.js doctor` pada perangkat target sebelum pemakaian.
+
+## Perubahan v1.11.0 — hashtag video discovery autopilot
+
+- Menambahkan perintah `autopilot` untuk mencari kandidat Instagram Reel dari daftar hashtag yang dikunci di `config/config.json`.
+- Hashtag default: `#mechine #robotic #engine #ai #coding`; daftar dapat diganti tanpa mengubah source code.
+- Query pencarian diarahkan ke URL `/reel/` saja. Setiap kandidat kemudian diperiksa memakai metadata `yt-dlp`; item yang tidak terverifikasi sebagai video, live, foto, atau URL non-Reel ditolak.
+- Video yang lebih tua dari `discovery.maxAgeDays` dikecualikan. Kandidat terbaru diutamakan; view, like, komentar, dan kecepatan engagement dipakai sebagai skor pembeda (*trend proxy*) jika metadata tersedia.
+- Maksimum kandidat per hashtag, usia maksimum, dan jumlah video per eksekusi dapat dikonfigurasi.
+- URL yang telah berhasil melewati pipeline disimpan dalam `data/discovery-seen.json` agar tidak dipilih ulang pada eksekusi berikutnya.
+- Kandidat terpilih mengikuti pipeline yang sudah ada: download → watermark XARVIONEX 50% → upload video + caption/hashtag sumber → hapus file mentah dan hasil edit setelah upload sukses.
+- Autopilot hanya menjalankan publikasi otomatis jika `download.uploadAfterDownload=true` dan `publish.enabled=true`. Jika metadata video tidak dapat diverifikasi, tidak ada download atau upload.
+
+Contoh:
+
+```bash
+node src/cli.js autopilot
+# atau
+npm run autopilot
+```
+
+Konfigurasi:
+
+```json
+"discovery": {
+  "enabled": true,
+  "hashtags": ["#mechine", "#robotic", "#engine", "#ai", "#coding"],
+  "maxAgeDays": 30,
+  "candidatesPerHashtag": 8,
+  "maxPerRun": 1,
+  "historyFile": "./data/discovery-seen.json"
+}
+```
+
+**Batasan penting:** hasil pencarian berasal dari mesin pencari publik, bukan indeks internal atau daftar trending resmi Instagram. Karena itu, aplikasi tidak dapat menjamin seluruh video trending terjaring. `trendScore` adalah perkiraan berbasis metrik publik yang tersedia; jika Instagram/yt-dlp tidak menyediakan metrik atau tanggal, kandidat ditolak atau skor pembeda menjadi rendah. Untuk memakai fitur ini, `yt-dlp` harus terpasang dan akun Instagram harus sudah login. Gunakan hanya video yang kamu miliki atau memiliki izin untuk diunduh dan dipublikasikan ulang.
+
+
+## Perubahan v1.12.0 — autonomous discovery dan jadwal posting berkelanjutan
+
+Autopilot tidak lagi mengunggah setiap Reel segera setelah ditemukan. Video yang lolos verifikasi akan diunduh, diedit dengan watermark XARVIONEX, lalu dimasukkan ke antrean lokal. Upload dilakukan pada slot jadwal yang ditentukan.
+
+### Tiga slot tetap per hari
+
+Zona waktu default adalah `Asia/Jakarta` (WIB):
+
+| Slot | Waktu posting | Jendela rekomendasi |
+|---|---:|---:|
+| Pagi | 09.00 | 09.00–11.00 |
+| Siang | 12.00 | 12.00–14.00 |
+| Sore/malam | 18.00 | 18.00–20.00 |
+
+Maksimal satu video dijadwalkan pada setiap slot, sehingga paling banyak tiga posting per hari. Slot yang sudah dipesan oleh video dalam antrean atau sudah dipublikasikan tidak digunakan ulang. Jika seluruh slot hari ini terisi, video berikutnya otomatis dijadwalkan pada slot kosong berikutnya di hari selanjutnya. Antrean dapat terus memanjang tanpa mengubah tiga waktu tetap tersebut.
+
+Setiap slot memiliki jendela aktif dua jam: 09.00–11.00, 12.00–14.00, dan 18.00–20.00. Jika terminal mulai aktif atau video selesai disiapkan di dalam jendela yang masih kosong, video dijadwalkan untuk diposting segera. Setelah jendela berakhir, sistem berpindah ke slot berikutnya. Ubah panjang jendela melalui `scheduler.windowMinutes`.
+
+### Mode otonom
+
+```bash
+npm install
+node src/cli.js auth status
+npm run autopilot
+```
+
+`autopilot` berjalan terus selama proses terminal aktif. Ia menjalankan discovery saat mulai, memindai ulang setiap 15 menit, memeriksa jadwal upload setiap 30 detik, dan mengunggah pekerjaan ketika waktu slot tiba. Hentikan dengan `Ctrl+C`; antrean disimpan sebelum proses berhenti.
+
+Perintah tambahan:
+
+```bash
+npm run autopilot:once      # satu siklus discovery + proses slot yang sudah jatuh tempo
+npm run queue               # tampilkan antrean terjadwal
+node src/cli.js autopilot --status
+```
+
+### Konfigurasi jadwal
+
+```json
+"scheduler": {
+  "enabled": true,
+  "timeZone": "Asia/Jakarta",
+  "slots": ["09:00", "12:00", "18:00"],
+  "windowMinutes": 120,
+  "scanIntervalMinutes": 15,
+  "pollIntervalSeconds": 30,
+  "maxRetries": 5,
+  "queueFile": "./data/publishing-queue.json",
+  "lockFile": "./data/autopilot.lock"
+}
+```
+
+- `data/publishing-queue.json` menyimpan URL sumber, caption, hashtag, path file video mentah dan hasil edit, slot yang dipesan, status upload, jumlah percobaan, dan riwayat kegagalan. File queue dibuat lokal dengan permission terbatas dan tidak disertakan dalam ZIP rilis.
+- Video disiapkan sebelum waktu posting: download → watermark → antrean. File mentah dan hasil edit dipertahankan selama menunggu jadwal.
+- Setelah Instagram mengonfirmasi upload berhasil, kedua file dihapus mengikuti pengaturan `publish.branding.deleteRawAfterUpload` dan `publish.branding.deleteEditedAfterUpload`.
+- Jika persiapan gagal sebelum request publikasi dimulai, file tidak dihapus dan job dicoba kembali pada slot kosong berikutnya sampai batas `maxRetries`. Jika request publikasi sudah dimulai tetapi hasilnya tidak terkonfirmasi, job langsung masuk `needs_review` untuk mencegah posting duplikat; file tetap dipertahankan.
+- Jika proses mati ketika request upload sedang berlangsung, job ditandai `needs_review` saat aplikasi dijalankan kembali. Status Instagram perlu diperiksa sebelum mengulang agar tidak membuat posting duplikat.
+- Jika terminal mati dan kembali aktif saat jendela slot yang sama masih terbuka, job dapat diproses segera. Jika seluruh jendela itu sudah lewat, job dipindahkan ke slot kosong berikutnya. Sistem tidak memborong semua jadwal yang terlewat dalam satu waktu.
+- Lock file mencegah dua instance autopilot berjalan bersamaan. Riwayat URL hanya ditandai selesai setelah upload sukses.
+
+**Verifikasi rilis:** `npm run check` berhasil dan 34 unit test lulus. Upload nyata ke akun Instagram belum diverifikasi pada proses build.
+
+**Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.

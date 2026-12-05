@@ -1,0 +1,19 @@
+node_modules/
+auth_ig/
+auth/
+.env
+.env.*
+!.env.example
+downloads/**
+!downloads/.gitkeep
+*.log
+*.tmp
+.DS_Store
+
+# Local discovery history and runtime state
+data/discovery-seen.json
+data/publishing-queue.json
+data/publishing-queue.json.tmp
+data/autopilot.lock
+downloads/
+data/

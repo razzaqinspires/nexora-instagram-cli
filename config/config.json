@@ -1,0 +1,112 @@
+{
+  "app": {
+    "name": "Nexora Instagram CLI",
+    "version": "1.13.2",
+    "language": "id",
+    "logLevel": "info"
+  },
+  "target": {
+    "kind": "keyword",
+    "value": "",
+    "contentType": "all",
+    "maxResults": 10,
+    "downloadSelectedResults": false
+  },
+  "search": {
+    "engine": "duckduckgo",
+    "timeoutMs": 20000,
+    "requestDelayMs": 1500,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36",
+    "types": [
+      "reel",
+      "post",
+      "profile"
+    ],
+    "useAuthenticatedUserSearch": true,
+    "authenticatedUserSearchLimit": 10
+  },
+  "session": {
+    "enabled": true,
+    "username": "",
+    "file": "./auth_ig/session.json",
+    "autoRestore": true,
+    "useForDownloads": true,
+    "saveAfterRequests": true,
+    "validateOnStatus": true
+  },
+  "download": {
+    "directory": "./downloads/instagram",
+    "provider": "auto",
+    "providerOrder": [
+      "yt-dlp",
+      "gallery-dl"
+    ],
+    "quality": "best",
+    "maxFileSizeMB": 250,
+    "maxFilesPerTarget": 20,
+    "timeoutMs": 300000,
+    "writeThumbnail": false,
+    "writeMetadata": false,
+    "overwrite": false,
+    "authenticatedFirst": true,
+    "keepFailedDownloads": false,
+    "uploadAfterDownload": true
+  },
+  "safety": {
+    "allowPrivateContent": false,
+    "allowedHosts": [
+      "instagram.com",
+      "www.instagram.com",
+      "m.instagram.com"
+    ]
+  },
+  "publish": {
+    "enabled": true,
+    "confirmBeforeUpload": false,
+    "maxFileSizeMB": 250,
+    "autoConvertMp4": true,
+    "coverFrameSecond": 1.0,
+    "coverImagePath": "",
+    "transcodeDelayMs": 7000,
+    "defaultCaption": "",
+    "preserveSourceCaption": true,
+    "branding": {
+      "enabled": true,
+      "watermarkPath": "./assets/xarvionex-lockup.png",
+      "opacity": 0.5,
+      "sizeRelative": 0.42,
+      "marginRelative": 0.035,
+      "deleteRawAfterUpload": true,
+      "deleteEditedAfterUpload": true
+    }
+  },
+  "discovery": {
+    "enabled": true,
+    "hashtags": [
+      "#mechine",
+      "#robotic",
+      "#engine",
+      "#ai",
+      "#coding"
+    ],
+    "maxAgeDays": 30,
+    "candidatesPerHashtag": 8,
+    "maxPerRun": 3,
+    "historyFile": "./data/discovery-seen.json"
+  },
+  "scheduler": {
+    "enabled": true,
+    "timeZone": "Asia/Jakarta",
+    "slots": [
+      "09:00",
+      "12:00",
+      "18:00"
+    ],
+    "scanIntervalMinutes": 15,
+    "pollIntervalSeconds": 30,
+    "maxRetries": 5,
+    "queueFile": "./data/publishing-queue.json",
+    "lockFile": "./data/autopilot.lock",
+    "windowMinutes": 120
+  }
+}

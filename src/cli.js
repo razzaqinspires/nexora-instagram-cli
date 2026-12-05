@@ -1,0 +1,1492 @@
+#!/usr/bin/env node
+
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { execFile as execFileCallback } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
+import { stdin as input, stdout as output } from 'node:process';
+import * as cheerio from 'cheerio';
+import dotenv from 'dotenv';
+import { normalizeInstagramUrl, parseSelection, formatBytes } from './instagram-utils.js';
+import {
+  askLine,
+  loginInstagram,
+  restoreInstagramSession,
+  getInstagramSessionStatus,
+  logoutInstagram,
+  importInstagramSession
+} from './instagram-session.js';
+import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers } from './instagram-media.js';
+import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
+import { getDownloadPublishMode } from './instagram-publish-policy.js';
+import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
+import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
+import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
+import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
+
+const execFile = promisify(execFileCallback);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CONFIG_PATH = path.join(ROOT, 'config', 'config.json');
+dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
+
+function print(message = '') {
+  output.write(`${message}\n`);
+}
+
+function safeConsoleText(value, maxLength = 200) {
+  return String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u001b]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}
+
+function fail(message, code = 1) {
+  print(`\n[ERROR] ${message}`);
+  process.exitCode = code;
+}
+
+function compareVersions(left, right) {
+  const parse = value => String(value).split('.').map(part => Number.parseInt(part, 10) || 0);
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] || 0) - (b[index] || 0);
+    if (difference !== 0) return Math.sign(difference);
+  }
+  return 0;
+}
+
+function loadConfig() {
+  if (!fs.existsSync(CONFIG_PATH)) {
+    throw new Error(`File konfigurasi tidak ditemukan: ${CONFIG_PATH}`);
+  }
+  const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+  // Upgrade existing installations to automatic publish-after-download.
+  // This is the requested v1.5.0 default; the setting remains user-editable.
+  const previousVersion = config.app?.version || '0.0.0';
+  const needsAutoUploadMigration = compareVersions(previousVersion, '1.5.0') < 0;
+  const needsBrandingMigration = compareVersions(previousVersion, '1.6.0') < 0;
+  const needsCleanupMigration = compareVersions(previousVersion, '1.9.2') < 0;
+  const needsCaptionMigration = compareVersions(previousVersion, '1.10.0') < 0;
+  const needsDiscoveryMigration = compareVersions(previousVersion, '1.11.0') < 0;
+  const needsSchedulerMigration = compareVersions(previousVersion, '1.12.0') < 0;
+  const needsWatermarkLockupMigration = compareVersions(previousVersion, '1.13.0') < 0;
+  const needsVersionUpdate = compareVersions(previousVersion, '1.13.1') < 0;
+  config.app ??= {};
+  config.app.version = '1.13.1';
+  config.download ??= {};
+  config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
+  config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };
+  if (needsSchedulerMigration && config.discovery.maxPerRun === 1) config.discovery.maxPerRun = 3;
+  config.download.uploadAfterDownload ??= true;
+  config.publish = {
+    enabled: true,
+    confirmBeforeUpload: false,
+    maxFileSizeMB: 250,
+    autoConvertMp4: true,
+    coverFrameSecond: 1.0,
+    coverImagePath: '',
+    transcodeDelayMs: 7000,
+    defaultCaption: '',
+    preserveSourceCaption: true,
+    ...(config.publish || {}),
+    branding: {
+      enabled: true,
+      watermarkPath: './assets/xarvionex-lockup.png',
+      opacity: 0.5,
+      sizeRelative: 0.42,
+      marginRelative: 0.035,
+      deleteRawAfterUpload: true,
+      deleteEditedAfterUpload: config.publish?.branding?.deleteEditedAfterUpload ?? config.publish?.branding?.deleteRawAfterUpload ?? true,
+      ...(config.publish?.branding || {})
+    }
+  };
+  // v1.13.0 uses a fixed single-line, bold lock-up rather than the older tiny raster text.
+  if (needsWatermarkLockupMigration) {
+    if (!config.publish.branding.watermarkPath || config.publish.branding.watermarkPath === './assets/xarvionex-watermark.png') config.publish.branding.watermarkPath = './assets/xarvionex-lockup.png';
+    if (config.publish.branding.sizeRelative === 0.22) config.publish.branding.sizeRelative = 0.42;
+  }
+  // v1.9.2 deletes both temporary video files only after upload success.
+  if (needsAutoUploadMigration) {
+    config.download.uploadAfterDownload = true;
+    config.publish.confirmBeforeUpload = false;
+  }
+  validateConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsVersionUpdate) saveConfig(config);
+  return config;
+}
+
+function saveConfig(config) {
+  validateConfig(config);
+  assertProjectStoragePath(CONFIG_PATH, 'config/config.json');
+  writeJsonAtomically(CONFIG_PATH, config);
+}
+
+function validateConfig(config) {
+  if (!config || typeof config !== 'object') {
+    throw new Error('Format konfigurasi harus berupa JSON object.');
+  }
+  const allowedKinds = ['keyword', 'hashtag', 'username', 'url'];
+  if (!allowedKinds.includes(config.target?.kind)) {
+    throw new Error(`target.kind harus salah satu dari: ${allowedKinds.join(', ')}`);
+  }
+  if (!Number.isInteger(config.target?.maxResults) || config.target.maxResults < 1 || config.target.maxResults > 50) {
+    throw new Error('target.maxResults harus berupa angka 1 sampai 50.');
+  }
+  if (!['auto', 'yt-dlp', 'gallery-dl'].includes(config.download?.provider)) {
+    throw new Error('download.provider harus auto, yt-dlp, atau gallery-dl.');
+  }
+  if (!Number.isFinite(config.download?.maxFileSizeMB) || config.download.maxFileSizeMB <= 0) {
+    throw new Error('download.maxFileSizeMB harus lebih besar dari 0.');
+  }
+  if (!Array.isArray(config.safety?.allowedHosts) || config.safety.allowedHosts.length === 0) {
+    throw new Error('safety.allowedHosts harus berupa array domain yang diizinkan.');
+  }
+  if (typeof config.session?.enabled !== 'boolean' || typeof config.session.file !== 'string' || !config.session.file.trim()) {
+    throw new Error('session.enabled harus boolean dan session.file harus berupa path yang valid.');
+  }
+  for (const key of ['autoRestore', 'useForDownloads', 'saveAfterRequests']) {
+    if (typeof config.session[key] !== 'boolean') throw new Error(`session.${key} harus boolean.`);
+  }
+  if (!['duckduckgo', 'links'].includes(config.search?.engine)) {
+    throw new Error('search.engine harus duckduckgo atau links.');
+  }
+  if (!Number.isFinite(config.search?.timeoutMs) || config.search.timeoutMs < 1000) {
+    throw new Error('search.timeoutMs minimal 1000 ms.');
+  }
+  if (!Array.isArray(config.download?.providerOrder) || config.download.providerOrder.length === 0) {
+    throw new Error('download.providerOrder harus berisi minimal satu provider.');
+  }
+  if (!Number.isInteger(config.download?.maxFilesPerTarget) || config.download.maxFilesPerTarget < 1 || config.download.maxFilesPerTarget > 100) {
+    throw new Error('download.maxFilesPerTarget harus berupa angka 1 sampai 100.');
+  }
+  if (!Number.isFinite(config.download?.timeoutMs) || config.download.timeoutMs < 1000) {
+    throw new Error('download.timeoutMs minimal 1000 ms.');
+  }
+  if (typeof config.download?.uploadAfterDownload !== 'boolean') {
+    throw new Error('download.uploadAfterDownload harus boolean.');
+  }
+  if (typeof config.publish?.enabled !== 'boolean' || typeof config.publish?.confirmBeforeUpload !== 'boolean') {
+    throw new Error('publish.enabled dan publish.confirmBeforeUpload harus boolean.');
+  }
+  if (!Number.isFinite(config.publish?.maxFileSizeMB) || config.publish.maxFileSizeMB <= 0) {
+    throw new Error('publish.maxFileSizeMB harus lebih besar dari 0.');
+  }
+  if (!Array.isArray(config.discovery?.hashtags) || config.discovery.hashtags.length === 0) throw new Error('discovery.hashtags harus berisi minimal satu hashtag.');
+  if (!Number.isInteger(config.discovery?.maxAgeDays) || config.discovery.maxAgeDays < 1 || config.discovery.maxAgeDays > 90) throw new Error('discovery.maxAgeDays harus 1 sampai 90.');
+  if (!Number.isInteger(config.discovery?.maxPerRun) || config.discovery.maxPerRun < 1 || config.discovery.maxPerRun > 10) throw new Error('discovery.maxPerRun harus 1 sampai 10.');
+  if (typeof config.scheduler?.enabled !== 'boolean') throw new Error('scheduler.enabled harus boolean.');
+  if (typeof config.scheduler?.timeZone !== 'string' || !config.scheduler.timeZone.trim()) throw new Error('scheduler.timeZone harus berupa zona waktu IANA.');
+  try { new Intl.DateTimeFormat('en', { timeZone: config.scheduler.timeZone }); } catch { throw new Error(`Zona waktu tidak valid: ${config.scheduler.timeZone}`); }
+  if (!Array.isArray(config.scheduler?.slots) || config.scheduler.slots.length !== 3) throw new Error('scheduler.slots harus berisi tepat tiga slot posting per hari.');
+  if (!Number.isInteger(config.scheduler?.windowMinutes) || config.scheduler.windowMinutes < 1 || config.scheduler.windowMinutes > 240) throw new Error('scheduler.windowMinutes harus 1 sampai 240.');
+  if (!Number.isInteger(config.scheduler?.scanIntervalMinutes) || config.scheduler.scanIntervalMinutes < 1 || config.scheduler.scanIntervalMinutes > 1440) throw new Error('scheduler.scanIntervalMinutes harus 1 sampai 1440.');
+  if (!Number.isInteger(config.scheduler?.pollIntervalSeconds) || config.scheduler.pollIntervalSeconds < 5 || config.scheduler.pollIntervalSeconds > 3600) throw new Error('scheduler.pollIntervalSeconds harus 5 sampai 3600.');
+  if (!Number.isInteger(config.scheduler?.maxRetries) || config.scheduler.maxRetries < 0 || config.scheduler.maxRetries > 20) throw new Error('scheduler.maxRetries harus 0 sampai 20.');
+  for (const field of ['queueFile', 'lockFile']) if (typeof config.scheduler[field] !== 'string' || !config.scheduler[field].trim()) throw new Error(`scheduler.${field} harus berupa path.`);
+  for (const slot of config.scheduler.slots) if (typeof slot !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot)) throw new Error(`Slot jadwal tidak valid: ${slot}`);
+  if (new Set(config.scheduler.slots).size !== 3) throw new Error('scheduler.slots harus berisi tiga waktu yang berbeda.');
+  const slotMinutes = config.scheduler.slots.map(value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3))).sort((a, b) => a - b);
+  const smallestGap = Math.min(slotMinutes[1] - slotMinutes[0], slotMinutes[2] - slotMinutes[1], 1440 - slotMinutes[2] + slotMinutes[0]);
+  if (config.scheduler.windowMinutes > smallestGap) throw new Error(`scheduler.windowMinutes (${config.scheduler.windowMinutes}) tidak boleh melebihi jarak slot terdekat (${smallestGap} menit), agar jendela tidak tumpang tindih.`);
+  if (typeof config.publish?.preserveSourceCaption !== 'boolean') {
+    throw new Error('publish.preserveSourceCaption harus boolean.');
+  }
+  if (typeof config.publish?.autoConvertMp4 !== 'boolean') {
+    throw new Error('publish.autoConvertMp4 harus boolean.');
+  }
+  if (!Number.isFinite(config.publish?.coverFrameSecond) || config.publish.coverFrameSecond < 0) {
+    throw new Error('publish.coverFrameSecond harus berupa angka 0 atau lebih.');
+  }
+  const branding = config.publish?.branding;
+  if (!branding || typeof branding.enabled !== 'boolean' || typeof branding.deleteRawAfterUpload !== 'boolean' || typeof branding.deleteEditedAfterUpload !== 'boolean') {
+    throw new Error('publish.branding.enabled, deleteRawAfterUpload, dan deleteEditedAfterUpload harus boolean.');
+  }
+  if (typeof branding.watermarkPath !== 'string' || !branding.watermarkPath.trim()) {
+    throw new Error('publish.branding.watermarkPath harus berupa path aset watermark.');
+  }
+  if (!Number.isFinite(branding.opacity) || branding.opacity < 0 || branding.opacity > 1) {
+    throw new Error('publish.branding.opacity harus berada pada rentang 0 sampai 1.');
+  }
+  if (!Number.isFinite(branding.sizeRelative) || branding.sizeRelative < 0.2 || branding.sizeRelative > 0.65) {
+    throw new Error('publish.branding.sizeRelative harus berada pada rentang 0.20 sampai 0.65 agar lock-up logo dan teks tetap satu baris serta terbaca.');
+  }
+  if (!Number.isFinite(branding.marginRelative) || branding.marginRelative < 0.005 || branding.marginRelative > 0.2) {
+    throw new Error('publish.branding.marginRelative harus berada pada rentang 0.005 sampai 0.2.');
+  }
+}
+
+function resolveFromRoot(value) {
+  return path.isAbsolute(value) ? value : path.resolve(ROOT, value);
+}
+
+function assertProjectStoragePath(file, label) {
+  const absolute = path.resolve(file);
+  const rootPrefix = `${path.resolve(ROOT)}${path.sep}`;
+  if (!absolute.startsWith(rootPrefix)) throw new Error(`${label} harus berada di dalam direktori proyek.`);
+  let ancestor = path.dirname(absolute);
+  while (!fs.existsSync(ancestor) && ancestor !== path.dirname(ancestor)) ancestor = path.dirname(ancestor);
+  const realAncestor = fs.realpathSync(ancestor);
+  if (realAncestor !== ROOT && !realAncestor.startsWith(rootPrefix)) throw new Error(`${label} mengarah ke luar direktori proyek melalui symlink.`);
+  if (fs.existsSync(absolute)) {
+    if (fs.lstatSync(absolute).isSymbolicLink()) throw new Error(`${label} tidak boleh berupa symlink.`);
+    const realFile = fs.realpathSync(absolute);
+    if (!realFile.startsWith(rootPrefix)) throw new Error(`${label} mengarah ke luar direktori proyek.`);
+  }
+  return absolute;
+}
+
+function writeJsonAtomically(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  try { fs.chmodSync(path.dirname(file), 0o700); } catch { /* Some platforms do not support POSIX directory modes. */ }
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  let descriptor;
+  try {
+    descriptor = fs.openSync(temp, 'wx', 0o600);
+    fs.writeFileSync(descriptor, `${JSON.stringify(value, null, 2)}\n`);
+    fs.fsyncSync(descriptor);
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    fs.renameSync(temp, file);
+    try {
+      const directoryFd = fs.openSync(path.dirname(file), 'r');
+      fs.fsyncSync(directoryFd);
+      fs.closeSync(directoryFd);
+    } catch { /* Directory fsync is not supported on every platform. */ }
+  } catch (error) {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+function resolveQueuedMediaPath(value, config) {
+  if (typeof value !== 'string' || !value.trim() || path.isAbsolute(value) || value.includes('\\') || value.includes('\0')) {
+    throw new Error('Path media antrean tidak aman. Hanya path relatif di dalam direktori proyek yang diizinkan.');
+  }
+  const resolved = path.resolve(ROOT, value);
+  const rootPrefix = `${path.resolve(ROOT)}${path.sep}`;
+  if (!resolved.startsWith(rootPrefix)) throw new Error(`Path media antrean keluar dari direktori proyek: ${value}`);
+  const mediaRoot = path.resolve(ROOT, config.download.directory);
+  const mediaPrefix = `${mediaRoot}${path.sep}`;
+  if (!mediaRoot.startsWith(rootPrefix) || !resolved.startsWith(mediaPrefix)) {
+    throw new Error(`Path media harus berada di dalam download.directory (${config.download.directory}): ${value}`);
+  }
+  let mediaAncestor = mediaRoot;
+  while (!fs.existsSync(mediaAncestor) && mediaAncestor !== path.dirname(mediaAncestor)) mediaAncestor = path.dirname(mediaAncestor);
+  const realMediaAncestor = fs.realpathSync(mediaAncestor);
+  if (!realMediaAncestor.startsWith(rootPrefix) && realMediaAncestor !== path.resolve(ROOT)) {
+    throw new Error(`download.directory mengarah ke luar proyek melalui symlink: ${config.download.directory}`);
+  }
+  if (fs.existsSync(mediaRoot)) {
+    const realMediaRoot = fs.realpathSync(mediaRoot);
+    if (!realMediaRoot.startsWith(rootPrefix)) throw new Error(`download.directory mengarah ke luar proyek melalui symlink: ${config.download.directory}`);
+    let targetAncestor = resolved;
+    while (!fs.existsSync(targetAncestor) && targetAncestor !== path.dirname(targetAncestor)) targetAncestor = path.dirname(targetAncestor);
+    const realTargetAncestor = fs.realpathSync(targetAncestor);
+    if (realTargetAncestor !== realMediaRoot && !realTargetAncestor.startsWith(`${realMediaRoot}${path.sep}`)) {
+      throw new Error(`Path media antrean melewati symlink keluar dari download.directory: ${value}`);
+    }
+    if (fs.existsSync(resolved)) {
+      if (fs.lstatSync(resolved).isSymbolicLink()) throw new Error(`File media tidak boleh berupa symlink: ${value}`);
+      const real = fs.realpathSync(resolved);
+      if (!real.startsWith(`${realMediaRoot}${path.sep}`)) throw new Error(`Path media antrean mengarah ke luar download.directory melalui symlink: ${value}`);
+    }
+  }
+  return resolved;
+}
+
+function normalizeUrl(raw, config) {
+  return normalizeInstagramUrl(raw, config.safety.allowedHosts);
+}
+
+function getSearchQuery(kind, value, contentType) {
+  const clean = value.trim().replace(/^#/, '').replace(/^@/, '');
+  if (!clean) throw new Error('Target pencarian masih kosong. Isi target.value di config/config.json atau berikan query.');
+
+  if (kind === 'username') return `site:instagram.com/${clean} Instagram`;
+  if (kind === 'hashtag') return `site:instagram.com ${clean} hashtag Instagram`;
+
+  const typeFilters = {
+    reel: 'site:instagram.com/reel/',
+    post: 'site:instagram.com/p/',
+    profile: 'site:instagram.com',
+    all: 'site:instagram.com'
+  };
+  const filter = typeFilters[contentType] || typeFilters.all;
+  return `${filter} ${clean} Instagram`;
+}
+
+function unwrapSearchUrl(href) {
+  try {
+    const url = new URL(href, 'https://html.duckduckgo.com');
+    const target = url.searchParams.get('uddg');
+    return target ? decodeURIComponent(target) : url.toString();
+  } catch {
+    return href;
+  }
+}
+
+function isInstagramContentUrl(raw, config) {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    const allowed = config.safety.allowedHosts.map(item => item.toLowerCase().replace(/^www\./, ''));
+    if (!allowed.includes(host)) return false;
+    return /^\/(reel|reels|p|tv)\/[A-Za-z0-9_-]+\/?$/i.test(url.pathname)
+      || /^\/[A-Za-z0-9._]{1,30}\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+async function searchDuckDuckGo(query, config) {
+  const endpoint = new URL('https://html.duckduckgo.com/html/');
+  endpoint.searchParams.set('q', query);
+
+  const response = await fetch(endpoint, {
+    headers: {
+      'user-agent': config.search.userAgent,
+      'accept': 'text/html,application/xhtml+xml',
+      'accept-language': 'id-ID,id;q=0.9,en;q=0.8'
+    },
+    signal: AbortSignal.timeout(config.search.timeoutMs)
+  });
+
+  if (!response.ok) {
+    throw new Error(`Mesin pencari mengembalikan HTTP ${response.status}. Coba lagi nanti.`);
+  }
+
+  const html = await response.text();
+  const $ = cheerio.load(html);
+  const results = [];
+  const seen = new Set();
+
+  $('.result').each((_, element) => {
+    const anchor = $(element).find('a.result__a').first();
+    const href = unwrapSearchUrl(anchor.attr('href') || '');
+    if (!href || !isInstagramContentUrl(href, config)) return;
+
+    let normalized;
+    try {
+      normalized = normalizeUrl(href, config);
+    } catch {
+      return;
+    }
+    if (seen.has(normalized)) return;
+    seen.add(normalized);
+
+    const title = anchor.text().trim() || normalized;
+    const snippet = $(element).find('.result__snippet').first().text().trim();
+    results.push({ title, url: normalized, snippet });
+  });
+
+  return results.slice(0, config.target.maxResults);
+}
+
+function buildSearchLinks(query, config) {
+  const encoded = encodeURIComponent(query);
+  return [
+    `DuckDuckGo: https://html.duckduckgo.com/html/?q=${encoded}`,
+    `Google: https://www.google.com/search?q=${encoded}`,
+    `Instagram: https://www.instagram.com/explore/search/keyword/?q=${encodeURIComponent(query)}`
+  ];
+}
+
+async function searchTarget(kind, value, contentType, config) {
+  const query = getSearchQuery(kind, value, contentType);
+  print(`\n[SEARCH] Engine: ${config.search.engine}`);
+  print(`[SEARCH] Query: ${query}`);
+
+  if (kind === 'username' && config.search.useAuthenticatedUserSearch) {
+    try {
+      const profiles = await searchInstagramUsers(value, config, ROOT);
+      if (profiles?.length) {
+        print(`\n[SESSION SEARCH] Ditemukan ${profiles.length} profil melalui sesi Instagram:\n`);
+        profiles.forEach((profile, index) => {
+          print(`${index + 1}. @${profile.username}${profile.fullName ? ` — ${profile.fullName}` : ''}`);
+          print(`   ${profile.isPrivate ? 'Private' : 'Public'}${profile.followers === null ? '' : ` · ${profile.followers} followers`}`);
+          print(`   ${profile.profileUrl}\n`);
+        });
+        return [];
+      }
+    } catch (error) {
+      print(`[WARN] Pencarian akun via sesi tidak tersedia: ${error.message}`);
+    }
+  }
+
+  if (config.search.engine !== 'duckduckgo') {
+    print('[INFO] Engine yang dikonfigurasi belum memiliki extractor langsung. Menampilkan tautan pencarian.');
+    buildSearchLinks(query, config).forEach(print);
+    return [];
+  }
+
+  await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
+  const results = await searchDuckDuckGo(query, config);
+
+  if (results.length === 0) {
+    print('\nTidak ada tautan Instagram yang berhasil diekstrak. Ini dapat terjadi karena hasil dibatasi mesin pencari.');
+    buildSearchLinks(query, config).forEach(print);
+    return [];
+  }
+
+  print(`\nDitemukan ${results.length} hasil:\n`);
+  results.forEach((item, index) => {
+    print(`${index + 1}. ${item.title}`);
+    print(`   ${item.url}`);
+    if (item.snippet) print(`   ${item.snippet.replace(/\s+/g, ' ').slice(0, 220)}`);
+    print('');
+  });
+
+  return results;
+}
+
+async function inspectCandidateVideo(url, hashtag, config) {
+  if (!isInstagramReelUrl(url)) return null;
+  try {
+    const { stdout } = await execFile('yt-dlp', ['--dump-single-json', '--no-warnings', '--skip-download', '--no-playlist', url], {
+      timeout: config.download.timeoutMs,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true
+    });
+    const info = JSON.parse(stdout);
+    const hasVideo = Array.isArray(info.formats)
+      ? info.formats.some(format => format.vcodec && format.vcodec !== 'none')
+      : Boolean(info.width && info.height && info.duration);
+    if (!hasVideo || info.is_live || info.was_live) return null;
+    const timestamp = Number(info.timestamp || info.release_timestamp || (info.upload_date ? Date.parse(`${info.upload_date.slice(0, 4)}-${info.upload_date.slice(4, 6)}-${info.upload_date.slice(6, 8)}T00:00:00Z`) / 1000 : 0));
+    if (!timestamp) return null;
+    return {
+      url,
+      hashtag,
+      title: info.title || info.description?.slice(0, 100) || 'Instagram Reel',
+      timestamp,
+      viewCount: Number(info.view_count || 0),
+      likeCount: Number(info.like_count || 0),
+      commentCount: Number(info.comment_count || 0),
+      isVideo: true
+    };
+  } catch (error) {
+    print(`[SKIP] Metadata video tidak dapat diverifikasi (${url}): ${error.message}`);
+    return null;
+  }
+}
+
+function loadDiscoveryHistory(config) {
+  const file = assertProjectStoragePath(resolveFromRoot(config.discovery.historyFile), 'discovery.historyFile');
+  if (!fs.existsSync(file)) return { file, data: { uploaded: [] } };
+  let parsed;
+  try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (error) { throw new Error(`Riwayat discovery rusak/tidak dapat dibaca (${file}). Autopilot dihentikan agar URL lama tidak diproses ulang. Perbaiki atau pulihkan file secara manual. Detail: ${error.message}`); }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.uploaded)
+    || parsed.uploaded.length > 20000
+    || parsed.uploaded.some(url => { try { const parsedUrl = new URL(url); return typeof url !== 'string' || parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password || parsedUrl.port || parsedUrl.search || parsedUrl.hash || !isInstagramReelUrl(url); } catch { return true; } })) {
+    throw new Error(`Struktur riwayat discovery tidak valid (${file}). Autopilot dihentikan demi mencegah pemrosesan ulang.`);
+  }
+  parsed.uploaded = [...new Set(parsed.uploaded)];
+  return { file, data: parsed };
+}
+
+function saveDiscoveryHistory(history) {
+  fs.mkdirSync(path.dirname(history.file), { recursive: true });
+  const uploaded = [...new Set(history.data.uploaded || [])].slice(-2000);
+  assertProjectStoragePath(history.file, 'discovery.historyFile');
+  writeJsonAtomically(history.file, { uploaded, updatedAt: new Date().toISOString() });
+}
+
+function loadPublishingQueue(config) {
+  const file = assertProjectStoragePath(resolveFromRoot(config.scheduler.queueFile), 'scheduler.queueFile');
+  if (!fs.existsSync(file)) return { file, data: { schemaVersion: 2, jobs: [], updatedAt: null } };
+  let parsed;
+  try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (error) { throw new Error(`Antrean publikasi rusak/tidak dapat dibaca (${file}). Autopilot dihentikan dan file tidak dihapus. Pulihkan antrean secara manual sebelum melanjutkan. Detail: ${error.message}`); }
+  const data = validatePublishingQueue(parsed, { windowMinutes: config.scheduler.windowMinutes, slots: config.scheduler.slots });
+  for (const job of data.jobs) {
+    for (const field of ['rawFile', 'editedFile']) resolveQueuedMediaPath(job[field], config);
+  }
+  return { file, data };
+}
+
+function savePublishingQueue(queue, config) {
+  if (queue.data.jobs.length > 5000) {
+    const completed = queue.data.jobs.filter(job => job.status === 'published');
+    const active = queue.data.jobs.filter(job => job.status !== 'published');
+    if (active.length > 5000) throw new Error('Antrean aktif melebihi batas aman 5000 pekerjaan.');
+    queue.data.jobs = [...completed.slice(-Math.max(0, 5000 - active.length)), ...active];
+  }
+  queue.data = validatePublishingQueue(queue.data, { windowMinutes: config.scheduler.windowMinutes, slots: config.scheduler.slots });
+  fs.mkdirSync(path.dirname(queue.file), { recursive: true });
+  queue.data.updatedAt = new Date().toISOString();
+  // Published records retain their URL and occupied slot keys for deduplication.
+  assertProjectStoragePath(queue.file, 'scheduler.queueFile');
+  writeJsonAtomically(queue.file, queue.data);
+}
+
+function queueHasUrl(queue, url) {
+  return queue.data.jobs.some(job => job.url === url && job.status !== 'cancelled');
+}
+
+function relativeProjectPath(file) {
+  return path.relative(ROOT, file).split(path.sep).join('/');
+}
+
+function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption) {
+  const existing = queue.data.jobs.filter(job => job.status !== 'cancelled');
+  const slot = scheduleNextSlot(Date.now(), existing, {
+    timeZone: config.scheduler.timeZone,
+    slots: config.scheduler.slots,
+    windowMinutes: config.scheduler.windowMinutes
+  });
+  const job = {
+    id: randomUUID(),
+    url: candidate.url,
+    hashtag: candidate.hashtag,
+    title: candidate.title,
+    sourceTimestamp: candidate.timestamp,
+    sourceCaption: caption || '',
+    rawFile: relativeProjectPath(rawFile),
+    editedFile: relativeProjectPath(editedFile),
+    status: 'queued',
+    attempts: 0,
+    createdAt: new Date().toISOString(),
+    ...slot
+  };
+  queue.data.jobs.push(job);
+  savePublishingQueue(queue, config);
+  print(`[SCHEDULED] ${job.date} ${job.time} ${job.timeZone} · ${job.hashtag} · ${job.id.slice(0, 8)}${job.lateStart ? ' · masuk slot aktif, diproses segera' : ''}`);
+  return job;
+}
+
+function cleanupUploadedJob(job, config) {
+  const branding = config.publish.branding;
+  const targets = [];
+  for (const [enabled, storedPath] of [
+    [branding.deleteRawAfterUpload, job.rawFile],
+    [branding.deleteEditedAfterUpload, job.editedFile]
+  ]) {
+    if (!enabled) continue;
+    try { targets.push(resolveQueuedMediaPath(storedPath, config)); }
+    catch (error) { print(`[WARN] Cleanup ditahan validasi keamanan untuk ${storedPath}: ${error.message}`); }
+  }
+  for (const target of [...new Set(targets)]) {
+    try {
+      fs.rmSync(target, { force: true });
+      print(`[CLEANUP] File dihapus setelah upload berhasil: ${path.basename(target)}`);
+    } catch (error) {
+      print(`[WARN] Gagal menghapus ${path.basename(target)}: ${error.message}`);
+    }
+  }
+}
+
+async function publishDueQueueJobs(config, queue, history) {
+  const now = Date.now();
+  queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now, {
+    timeZone: config.scheduler.timeZone,
+    slots: config.scheduler.slots,
+    windowMinutes: config.scheduler.windowMinutes
+  });
+  savePublishingQueue(queue, config);
+  const due = getDueJobs(queue.data.jobs, now);
+  for (const job of due) {
+    let rawFile;
+    let editedFile;
+    try {
+      rawFile = resolveQueuedMediaPath(job.rawFile, config);
+      editedFile = resolveQueuedMediaPath(job.editedFile, config);
+    } catch (error) {
+      job.status = 'needs_review';
+      job.lastError = `Path file ditolak oleh validasi keamanan: ${error.message}`;
+      savePublishingQueue(queue, config);
+      print(`[REVIEW] ${job.id.slice(0, 8)} ditahan oleh validasi path keamanan.`);
+      continue;
+    }
+    if (!fs.existsSync(editedFile)) {
+      job.status = 'needs_review';
+      job.lastError = `File hasil edit tidak ditemukan: ${job.editedFile}`;
+      savePublishingQueue(queue, config);
+      print(`[REVIEW] ${job.id.slice(0, 8)} tidak memiliki file hasil edit; tidak diunggah.`);
+      continue;
+    }
+    if (!isInstagramUploadVideo(editedFile)) {
+      job.status = 'needs_review';
+      job.lastError = 'File hasil edit tidak terdeteksi sebagai video yang dapat diunggah.';
+      savePublishingQueue(queue, config);
+      print(`[REVIEW] ${job.id.slice(0, 8)} bukan file video yang valid.`);
+      continue;
+    }
+
+    job.status = 'uploading';
+    job.startedAt = new Date().toISOString();
+    savePublishingQueue(queue, config);
+    print(`\n[POSTING] ${job.date} ${job.time} ${job.timeZone} · ${safeConsoleText(job.title || job.url)}`);
+    let uploadConfirmed = false;
+    try {
+      await uploadInstagramVideo(editedFile, config, ROOT, {
+        caption: chooseUploadCaption({
+          sourceCaption: job.sourceCaption,
+          defaultCaption: config.publish.defaultCaption,
+          preserveSourceCaption: config.publish.preserveSourceCaption !== false
+        }),
+        print
+      });
+      uploadConfirmed = true;
+    } catch (error) {
+      job.attempts = Number(job.attempts || 0) + 1;
+      job.lastError = error.message;
+      job.failedAt = new Date().toISOString();
+      const ambiguous = error.publishRequestStarted === true
+        || /checkpoint|challenge|login_required|feedback_required|Please wait/i.test(error.message);
+      if (ambiguous || job.attempts >= config.scheduler.maxRetries) {
+        job.status = 'needs_review';
+        print(`[REVIEW] ${job.id.slice(0, 8)} tidak diulang otomatis untuk mencegah posting duplikat atau mengatasi verifikasi. File dipertahankan: ${error.message}`);
+      } else {
+        job.status = 'queued';
+        job.slotHistory = [...new Set([...(job.slotHistory || []), job.slotKey].filter(Boolean))];
+        const occupiedWithoutThisJob = [
+          ...queue.data.jobs.filter(item => item.id !== job.id && item.status !== 'cancelled'),
+          { status: 'queued', slotHistory: job.slotHistory }
+        ];
+        const next = scheduleNextSlot(Date.now(), occupiedWithoutThisJob, {
+          timeZone: config.scheduler.timeZone,
+          slots: config.scheduler.slots,
+          windowMinutes: config.scheduler.windowMinutes
+        });
+        Object.assign(job, next);
+        print(`[RETRY] Persiapan/upload gagal sebelum request publikasi dimulai (${job.attempts}/${config.scheduler.maxRetries}). Slot baru: ${job.date} ${job.time} ${job.timeZone}. ${error.message}`);
+      }
+      savePublishingQueue(queue, config);
+      continue;
+    }
+
+    if (uploadConfirmed) {
+      job.status = 'published';
+      job.publishedAt = new Date().toISOString();
+      job.lastError = '';
+      history.data.uploaded = [...(history.data.uploaded || []), job.url];
+      try {
+        savePublishingQueue(queue, config);
+        saveDiscoveryHistory(history);
+      } catch (error) {
+        // The API confirmed publication. Never put this job back into the retry queue.
+        job.status = 'needs_review';
+        job.lastError = `Upload berhasil dikonfirmasi, tetapi penyimpanan status lokal gagal: ${error.message}`;
+        print(`[WARN] ${job.lastError}`);
+      }
+      cleanupUploadedJob(job, config);
+      print(`[PUBLISHED] ${job.id.slice(0, 8)} berhasil diunggah.`);
+      if (job.status === 'needs_review') savePublishingQueue(queue, config);
+    }
+  }
+}
+
+async function discoverAndQueue(config, queue, history) {
+  if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
+  if (config.download.uploadAfterDownload !== true || config.publish.enabled !== true) throw new Error('Autopilot membutuhkan download.uploadAfterDownload=true dan publish.enabled=true.');
+  if (config.search.engine !== 'duckduckgo') throw new Error('Autopilot saat ini membutuhkan search.engine=duckduckgo.');
+  const hashtags = normalizeHashtags(config.discovery.hashtags);
+  if (!hashtags.length) throw new Error('Tidak ada hashtag valid di discovery.hashtags.');
+  const uploaded = new Set(history.data.uploaded || []);
+  const candidates = [];
+  print(`\n[DISCOVERY] Hashtag terkunci: ${hashtags.join(' ')}`);
+  print(`[DISCOVERY] Mencari Reel video terbaru, maksimal ${config.discovery.maxAgeDays} hari. Slot: ${config.scheduler.slots.join(', ')} (${config.scheduler.timeZone}).`);
+
+  for (const hashtag of hashtags) {
+    const query = `site:instagram.com/reel/ ${hashtag.slice(1)} Instagram Reel video`;
+    await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
+    let links = [];
+    try { links = await searchDuckDuckGo(query, { ...config, target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag } }); }
+    catch (error) { print(`[WARN] Pencarian ${hashtag} gagal: ${error.message}`); continue; }
+    const reelLinks = [...new Set(links.map(item => item.url).filter(isInstagramReelUrl))];
+    print(`[SEARCH] ${hashtag}: ${reelLinks.length} kandidat Reel.`);
+    for (const url of reelLinks) {
+      if (uploaded.has(url) || queueHasUrl(queue, url) || candidates.some(item => item.url === url)) continue;
+      const metadata = await inspectCandidateVideo(url, hashtag, config);
+      if (metadata) candidates.push(metadata);
+    }
+  }
+
+  const ranked = rankVideoCandidates(candidates, { maxAgeDays: config.discovery.maxAgeDays });
+  if (!ranked.length) {
+    print('[DISCOVERY] Tidak ada Reel baru yang lolos verifikasi. Antrean yang sudah ada tetap dipertahankan.');
+    return 0;
+  }
+  const selected = ranked.slice(0, config.discovery.maxPerRun);
+  print(`[DISCOVERY] ${ranked.length} video lolos; ${selected.length} kandidat akan disiapkan ke antrean jadwal.`);
+  let queuedCount = 0;
+  for (const item of selected) {
+    print(`\n[PREPARE] ${safeConsoleText(item.title || item.url)} · ${safeConsoleText(item.hashtag, 60)} · views ${item.viewCount} · trend proxy ${item.trendScore.toFixed(2)}`);
+    try {
+      const result = await downloadOne(item.url, config, { deferPublish: true, returnDetails: true });
+      const videos = (result?.files || []).filter(isInstagramUploadVideo);
+      if (!videos.length) {
+        print('[SKIP] Kandidat tidak menghasilkan file video untuk antrean.');
+        continue;
+      }
+      for (const rawFile of videos) {
+        const editedFile = await renderXarvionexWatermark(rawFile, config, ROOT, { print });
+        scheduleQueueJob(queue, config, item, rawFile, editedFile, result.caption || '');
+        queuedCount += 1;
+      }
+    } catch (error) {
+      print(`[WARN] Persiapan kandidat gagal; file yang sudah terunduh dipertahankan. ${error.message}`);
+    }
+  }
+  return queuedCount;
+}
+
+function printQueue(queue, config) {
+  const jobs = getUpcomingJobs(queue.data.jobs);
+  print(`\n[QUEUE] ${jobs.length} pekerjaan aktif; zona waktu ${config.scheduler.timeZone}.`);
+  if (!jobs.length) print('Belum ada video dalam antrean.');
+  const now = Date.now();
+  for (const job of jobs) {
+    const safeTitle = safeConsoleText(job.title || job.url);
+    const missed = job.status === 'queued' && Number.isSafeInteger(job.slotAt)
+      && now >= job.slotAt + config.scheduler.windowMinutes * 60_000;
+    const status = missed ? 'MISSED→MOVE' : job.status.toUpperCase();
+    print(`${status.padEnd(12)} ${job.date} ${job.time} ${job.timeZone || config.scheduler.timeZone} · ${safeConsoleText(job.hashtag, 60)} · ${safeTitle}`);
+    if (missed) print('  Slot asal sudah lewat; akan dipindahkan ke slot kosong berikutnya saat autopilot dijalankan.');
+    if (job.status === 'needs_review' && job.lastError) print(`  Perlu pemeriksaan: ${safeConsoleText(job.lastError, 400)}`);
+  }
+  const local = getZonedParts(now, config.scheduler.timeZone);
+  const todays = queue.data.jobs.filter(job => job.date === local.date && job.status !== 'cancelled');
+  print(`[LOCAL TIME] ${local.date} ${local.time} ${config.scheduler.timeZone}`);
+  print(`[CAPACITY] ${todays.length}/${config.scheduler.slots.length} slot sudah dipesan untuk ${local.date}.`);
+  for (const slot of inspectDailySlots(now, queue.data.jobs, config.scheduler)) {
+    const end = getZonedParts(slot.slotEnd, config.scheduler.timeZone).time;
+    const state = slot.status === 'expired' ? 'EXPIRED — dilewati'
+      : slot.status === 'reserved' ? 'RESERVED — tidak dipakai ulang'
+      : slot.status === 'active' ? `ACTIVE — bisa dipakai sampai sebelum ${end}`
+      : 'UPCOMING — menunggu jam slot';
+    print(`[SLOT] ${slot.time} ${state}`);
+  }
+}
+
+function acquireAutopilotLock(config) {
+  const file = assertProjectStoragePath(resolveFromRoot(config.scheduler.lockFile), 'scheduler.lockFile');
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  if (fs.existsSync(file)) {
+    let lock;
+    try { lock = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch { throw new Error(`Lock autopilot ada tetapi rusak (${file}). Tidak dihapus otomatis; periksa apakah proses lain masih berjalan.`); }
+    if (!Number.isInteger(lock.pid) || lock.pid <= 0) throw new Error(`Lock autopilot tidak valid (${file}). Periksa secara manual sebelum menghapusnya.`);
+    try {
+      process.kill(lock.pid, 0);
+      throw new Error(`Autopilot sudah berjalan dengan PID ${lock.pid}. Hentikan proses tersebut sebelum menjalankan instance lain.`);
+    } catch (error) {
+      if (error.message.startsWith('Autopilot sudah berjalan')) throw error;
+      if (error.code !== 'ESRCH') throw new Error(`Tidak dapat memvalidasi PID lock ${lock.pid}; autopilot tidak dijalankan demi keamanan.`);
+    }
+    const stale = `${file}.stale-${Date.now()}`;
+    fs.renameSync(file, stale);
+    print(`[LOCK] Lock lama dari PID ${lock.pid} dipindahkan ke ${path.basename(stale)}.`);
+  }
+  let descriptor;
+  try {
+    descriptor = fs.openSync(file, 'wx', 0o600);
+    fs.writeFileSync(descriptor, `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`);
+    fs.fsyncSync(descriptor);
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error('Instance autopilot lain baru saja mengambil lock. Coba lagi setelah memeriksa proses aktif.');
+    throw error;
+  } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
+  }
+  return file;
+}
+
+const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+function recoverInterruptedUploads(queue, config) {
+  let changed = false;
+  for (const job of queue.data.jobs) {
+    if (job.status !== 'uploading') continue;
+    job.status = 'needs_review';
+    job.lastError = 'Terminal berhenti ketika request upload sedang berlangsung. Status di Instagram perlu diperiksa sebelum retry agar tidak terjadi posting duplikat.';
+    job.interruptedAt = new Date().toISOString();
+    changed = true;
+  }
+  if (changed) savePublishingQueue(queue, config);
+}
+
+async function runAutopilot(config, args = []) {
+  if (args.includes('--status')) {
+    const queue = loadPublishingQueue(config);
+    printQueue(queue, config);
+    return;
+  }
+  if (config.scheduler.enabled !== true) throw new Error('scheduler.enabled=false. Aktifkan melalui config/config.json.');
+  const lockFile = acquireAutopilotLock(config);
+  let queue;
+  let history;
+  try {
+    queue = loadPublishingQueue(config);
+    history = loadDiscoveryHistory(config);
+    recoverInterruptedUploads(queue, config);
+  } catch (error) {
+    try { const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')); if (lock.pid === process.pid) fs.rmSync(lockFile, { force: true }); } catch { /* Keep an untrusted lock for manual inspection. */ }
+    throw error;
+  }
+  const once = args.includes('--once');
+  if (once) {
+    try {
+      await publishDueQueueJobs(config, queue, history);
+      await discoverAndQueue(config, queue, history);
+      await publishDueQueueJobs(config, queue, history);
+      printQueue(queue, config);
+    } finally {
+      try { const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')); if (lock.pid === process.pid) fs.rmSync(lockFile, { force: true }); }
+      catch (error) { print(`[WARN] Lock tidak dapat dibersihkan otomatis: ${error.message}`); }
+    }
+    return;
+  }
+
+  let stopping = false;
+  const stop = () => { stopping = true; print('\n[STOP] Menyelesaikan langkah aktif. Antrean tersimpan.'); };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  let lastScan = 0;
+  try {
+    // Reconcile any queued jobs whose original slot window elapsed while the terminal was offline.
+    queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, Date.now(), {
+      timeZone: config.scheduler.timeZone,
+      slots: config.scheduler.slots,
+      windowMinutes: config.scheduler.windowMinutes
+    });
+    savePublishingQueue(queue, config);
+    print(`\n[AUTOPILOT] Berjalan terus-menerus. Scan setiap ${config.scheduler.scanIntervalMinutes} menit; pemeriksaan jadwal setiap ${config.scheduler.pollIntervalSeconds} detik.`);
+    print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} posting per hari.`);
+    print(`[WINDOW] Setiap slot aktif ${config.scheduler.windowMinutes} menit sejak jam slot; slot yang jendelanya tutup tidak akan dipakai ulang hari itu.`);
+    const localNow = Date.now();
+    const localParts = getZonedParts(localNow, config.scheduler.timeZone);
+    print(`[LOCAL TIME] ${localParts.date} ${localParts.time} ${config.scheduler.timeZone}`);
+    for (const slot of inspectDailySlots(localNow, queue.data.jobs, config.scheduler)) {
+      const end = getZonedParts(slot.slotEnd, config.scheduler.timeZone).time;
+      const detail = slot.status === 'expired' ? 'lewat — dilewati' : slot.status === 'reserved' ? 'sudah terisi — tidak dipakai ulang' : slot.status === 'active' ? `aktif sampai ${end} — dapat dipakai sekarang` : 'belum tiba — menunggu';
+      print(`[SLOT CHECK] ${slot.time}: ${detail}.`);
+    }
+    while (!stopping) {
+      await publishDueQueueJobs(config, queue, history);
+      if (stopping) break;
+      const now = Date.now();
+      if (now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000) {
+        try { await discoverAndQueue(config, queue, history); }
+        catch (error) { print(`[WARN] Siklus discovery gagal: ${error.message}`); }
+        lastScan = Date.now();
+        await publishDueQueueJobs(config, queue, history);
+      }
+      if (!stopping) await sleep(config.scheduler.pollIntervalSeconds * 1000);
+    }
+  } finally {
+    process.removeListener('SIGINT', stop);
+    process.removeListener('SIGTERM', stop);
+    try {
+      const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+      if (lock.pid === process.pid) fs.rmSync(lockFile, { force: true });
+    } catch (error) { print(`[WARN] Lock tidak dapat dibersihkan otomatis: ${error.message}`); }
+    print('[AUTOPILOT] Berhenti. Antrean dan file yang belum berhasil dipublikasikan tetap tersimpan.');
+  }
+}
+
+async function getAvailableProviders(config) {
+  const requested = config.download.provider === 'auto'
+    ? config.download.providerOrder
+    : [config.download.provider];
+  const available = [];
+
+  for (const provider of requested) {
+    if (!['yt-dlp', 'gallery-dl'].includes(provider)) continue;
+    if (await commandExists(provider)) available.push(provider);
+  }
+  return available;
+}
+
+function listFilesRecursive(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) results.push(...listFilesRecursive(fullPath));
+    else if (entry.isFile()) results.push(fullPath);
+  }
+  return results;
+}
+
+function makeDownloadArgs(provider, url, destination, config) {
+  const maxSize = `${config.download.maxFileSizeMB}M`;
+  if (provider === 'yt-dlp') {
+    const args = [
+      '--no-warnings',
+      '--no-playlist',
+      '--newline',
+      '--restrict-filenames',
+      '--max-filesize', maxSize,
+      '--output', path.join(destination, '%(uploader)s', '%(title).120B [%(id)s].%(ext)s'),
+      '--merge-output-format', 'mp4'
+    ];
+    if (!config.download.overwrite) args.push('--no-overwrites');
+    if (config.download.writeThumbnail) args.push('--write-thumbnail');
+    args.push('--write-info-json');
+    if (config.download.quality === 'best') args.push('-f', 'bv*+ba/b');
+    else if (['1080', '720', '480'].includes(String(config.download.quality))) {
+      args.push('-f', `bv*[height<=${config.download.quality}]+ba/b[height<=${config.download.quality}]`);
+    }
+    args.push(url);
+    return args;
+  }
+
+  const args = ['--directory', destination, '--no-mtime'];
+  if (config.download.overwrite) args.push('--no-skip');
+  args.push(url);
+  return args;
+}
+
+async function publishDownloadedFiles(files, config, {
+  requested = false,
+  disabled = false,
+  caption,
+  sourceCaption = '',
+  coverPath = '',
+  yes = false,
+  fromDownload = false
+} = {}) {
+  const { shouldUpload, automatic } = getDownloadPublishMode(config, { requested, disabled });
+  if (!shouldUpload) return;
+
+  if (config.publish.enabled !== true) {
+    throw new Error('Upload setelah download diminta, tetapi publish.enabled=false di config.');
+  }
+
+  const videos = (files || []).filter(isInstagramUploadVideo);
+  if (videos.length === 0) {
+    print('[INFO] Tidak ada file video yang dapat diunggah. File foto dilewati.');
+    return;
+  }
+
+  print(`\n[UPLOAD] ${videos.length} video siap dipublikasikan ke Instagram.`);
+  if (automatic) print('[AUTO-UPLOAD] Mode otomatis aktif: publikasi dimulai tanpa konfirmasi.');
+  if (!automatic && config.publish.confirmBeforeUpload && !yes) {
+    if (!input.isTTY) {
+      throw new Error('Konfirmasi upload memerlukan terminal interaktif. Jalankan kembali dengan --yes jika memang ingin memublikasikan video.');
+    }
+    const answer = (await askLine('Publikasikan video ke akun Instagram yang sedang login? (y/N): ')).toLowerCase();
+    if (!['y', 'yes'].includes(answer)) {
+      print('[CANCELLED] Upload dibatalkan. File hasil download tetap tersimpan.');
+      return;
+    }
+  }
+
+  let finalCaption = chooseUploadCaption({
+    sourceCaption,
+    overrideCaption: caption,
+    defaultCaption: config.publish.defaultCaption,
+    preserveSourceCaption: config.publish.preserveSourceCaption !== false
+  });
+  if (typeof caption !== 'string' && !finalCaption && input.isTTY && !automatic) {
+    finalCaption = await askLine('Caption Instagram (Enter untuk tanpa caption): ');
+  }
+  if (finalCaption) print('[CAPTION] Caption dan hashtag sumber akan diteruskan ke postingan baru.');
+  else print('[CAPTION] Tidak ada caption sumber; menggunakan caption default atau kosong.');
+
+  for (const file of videos) {
+    let uploadFile = file;
+    const brandingEnabled = fromDownload && config.publish.branding?.enabled === true;
+
+    if (brandingEnabled) {
+      uploadFile = await renderXarvionexWatermark(file, config, ROOT, { print });
+    }
+
+    // Upload the edited output, never the raw source, when processing a download.
+    await uploadInstagramVideo(uploadFile, config, ROOT, {
+      caption: finalCaption,
+      coverPath,
+      print
+    });
+
+    // Destructive cleanup only starts after Instagram confirms a successful upload.
+    // If rendering or upload throws, both the source and rendered output are retained.
+    if (brandingEnabled) {
+      const cleanupTargets = getPostUploadCleanupTargets(file, uploadFile, config.publish.branding);
+      for (const target of cleanupTargets) {
+        try {
+          await fs.promises.rm(target, { force: true });
+          print(`[CLEANUP] File dihapus setelah upload berhasil: ${path.basename(target)}`);
+        } catch (error) {
+          print(`[WARN] Upload berhasil, tetapi ${path.basename(target)} gagal dihapus: ${error.message}`);
+        }
+      }
+      if (cleanupTargets.length === 0) print('[KEEP] File asli dan hasil edit dipertahankan sesuai konfigurasi.');
+    }
+  }
+}
+
+async function downloadOne(rawUrl, config, uploadOptions = {}) {
+  const url = normalizeUrl(rawUrl, config);
+
+  if (config.download.authenticatedFirst && config.session?.enabled && config.session?.useForDownloads) {
+    let authenticatedFiles = null;
+    try {
+      authenticatedFiles = await downloadWithSavedSession(url, config, ROOT, print);
+    } catch (error) {
+      if (/akun privat/i.test(error.message) && config.safety.allowPrivateContent !== true) throw error;
+      print(`[WARN] Download melalui sesi Instagram gagal: ${error.message}`);
+      print('[INFO] Mencoba provider downloader publik sebagai fallback.');
+    }
+    if (authenticatedFiles?.files?.length) {
+      print(`\n[OK] ${authenticatedFiles.files.length} file tersimpan melalui sesi Instagram.`);
+      if (!uploadOptions.deferPublish) await publishDownloadedFiles(authenticatedFiles.files, config, { ...uploadOptions, sourceCaption: authenticatedFiles.caption, fromDownload: true });
+      return uploadOptions.returnDetails ? { files: authenticatedFiles.files, caption: authenticatedFiles.caption || '' } : authenticatedFiles.files;
+    }
+  }
+
+  if (config.safety.allowPrivateContent !== true) {
+    print('[NOTICE] Provider yt-dlp/gallery-dl hanya akan mencoba media yang dapat diakses tanpa login.');
+  }
+
+  let sessionSourceCaption = '';
+  try {
+    sessionSourceCaption = await fetchInstagramSourceCaption(url, config, ROOT);
+  } catch (error) {
+    print(`[WARN] Caption dari session Instagram tidak tersedia: ${error.message}`);
+  }
+
+  const providers = await getAvailableProviders(config);
+  if (providers.length === 0) {
+    throw new Error('Tidak menemukan yt-dlp atau gallery-dl. Jalankan instruksi instalasi di README.md.');
+  }
+
+  const destinationRoot = resolveFromRoot(config.download.directory);
+  fs.mkdirSync(destinationRoot, { recursive: true });
+  const taskDir = path.join(destinationRoot, new Date().toISOString().replace(/[:.]/g, '-'));
+  fs.mkdirSync(taskDir, { recursive: true });
+
+  const pathname = new URL(url).pathname;
+  const prefersGallery = /^\/p\//i.test(pathname);
+  const ordered = config.download.provider === 'auto'
+    ? [...providers].sort((a, b) => {
+        if (prefersGallery) return (a === 'gallery-dl' ? -1 : 1) - (b === 'gallery-dl' ? -1 : 1);
+        return (a === 'yt-dlp' ? -1 : 1) - (b === 'yt-dlp' ? -1 : 1);
+      })
+    : providers;
+
+  let lastError;
+  let downloadedFiles = null;
+  let downloadedSourceCaption = '';
+  for (const provider of ordered) {
+    print(`\n[DOWNLOAD] Provider: ${provider}`);
+    try {
+      const args = makeDownloadArgs(provider, url, taskDir, config);
+      const { stdout, stderr } = await execFile(provider, args, {
+        timeout: config.download.timeoutMs,
+        maxBuffer: 12 * 1024 * 1024,
+        windowsHide: true
+      });
+      if (stdout?.trim()) print(stdout.trim());
+      if (stderr?.trim()) print(stderr.trim());
+
+      const allFiles = listFilesRecursive(taskDir);
+      const metadataFiles = allFiles.filter(file => file.endsWith('.info.json'));
+      let sourceCaption = '';
+      for (const metadataFile of metadataFiles) {
+        if (!sourceCaption) {
+          try { sourceCaption = extractSourceCaption(JSON.parse(fs.readFileSync(metadataFile, 'utf8'))); }
+          catch (error) { print(`[WARN] Metadata caption tidak dapat dibaca: ${error.message}`); }
+        }
+        await fs.promises.rm(metadataFile, { force: true }).catch(() => {});
+      }
+      const files = allFiles.filter(file => !file.endsWith('.info.json'));
+      if (files.length === 0) throw new Error(`${provider} selesai tetapi tidak menghasilkan file.`);
+
+      const tooLarge = files.filter(file => fs.statSync(file).size > config.download.maxFileSizeMB * 1024 * 1024);
+      for (const file of tooLarge) fs.rmSync(file, { force: true });
+      const validFiles = files.filter(file => fs.existsSync(file));
+
+      if (validFiles.length === 0) {
+        throw new Error('File hasil melebihi batas ukuran yang ditentukan.');
+      }
+
+      print(`\n[OK] ${validFiles.length} file tersimpan di:`);
+      print(taskDir);
+      validFiles.forEach(file => print(`  - ${path.relative(destinationRoot, file)} (${formatBytes(fs.statSync(file).size)})`));
+      downloadedFiles = validFiles;
+      downloadedSourceCaption = sourceCaption || sessionSourceCaption;
+      break;
+    } catch (error) {
+      lastError = error;
+      print(`[WARN] ${provider} gagal: ${error.message}`);
+    }
+  }
+
+  if (!downloadedFiles) {
+    throw new Error(`Semua provider gagal. Detail terakhir: ${lastError?.message || 'unknown error'}`);
+  }
+  // Keep publishing outside the provider fallback try/catch so a failed upload
+  // never causes the same media to be downloaded or uploaded a second time.
+  if (!uploadOptions.deferPublish) await publishDownloadedFiles(downloadedFiles, config, { ...uploadOptions, sourceCaption: downloadedSourceCaption, fromDownload: true });
+  return uploadOptions.returnDetails ? { files: downloadedFiles, caption: downloadedSourceCaption || '' } : downloadedFiles;
+}
+
+
+async function chooseSearchResults(results, config) {
+  if (!results.length || !config.target.downloadSelectedResults) return;
+  const rl = createInterface({ input, output });
+  try {
+    const answer = (await rl.question('\nMasukkan nomor hasil yang akan di-download (contoh: 1,3 atau all; Enter untuk batal): ')).trim().toLowerCase();
+    if (!answer) return;
+    const indexes = parseSelection(answer, results.length, config.download.maxFilesPerTarget);
+    const selected = indexes.map(index => results[index]);
+    if (!selected.length) {
+      print('Tidak ada nomor hasil yang valid.');
+      return;
+    }
+    for (const item of selected.slice(0, config.download.maxFilesPerTarget)) {
+      await downloadOne(item.url, config);
+    }
+  } finally {
+    rl.close();
+  }
+}
+
+async function runConfiguredTarget(config) {
+  const { kind, value, contentType } = config.target;
+  if (kind === 'url') {
+    if (!value) throw new Error('Isi target.value dengan URL Instagram di config/config.json.');
+    await downloadOne(value, config);
+    return;
+  }
+  const results = await searchTarget(kind, value, contentType, config);
+  await chooseSearchResults(results, config);
+}
+
+function setNestedValue(object, dottedKey, rawValue) {
+  const keys = dottedKey.split('.').filter(Boolean);
+  if (!keys.length) throw new Error('Nama pengaturan kosong.');
+  let current = object;
+  for (const key of keys.slice(0, -1)) {
+    if (!current[key] || typeof current[key] !== 'object' || Array.isArray(current[key])) {
+      throw new Error(`Path konfigurasi tidak ditemukan: ${dottedKey}`);
+    }
+    current = current[key];
+  }
+  const lastKey = keys.at(-1);
+  if (!(lastKey in current)) throw new Error(`Pengaturan tidak dikenal: ${dottedKey}`);
+  let value;
+  try { value = JSON.parse(rawValue); } catch { value = rawValue; }
+  current[lastKey] = value;
+}
+
+function printHelp() {
+  print(`\nNEXORA INSTAGRAM CLI v1.13.1
+
+Perintah:
+  npm start
+      Buka menu interaktif.
+
+  node src/cli.js auth login [username]
+      Login Instagram dan simpan session lokal.
+
+  node src/cli.js auth status [--local]
+      Tampilkan status session; --local tidak menghubungi Instagram.
+
+  node src/cli.js auth import <path-session.json>
+      Impor dan validasi state session dari selfbot.zip / instagram-private-api.
+
+  node src/cli.js auth logout [--local]
+      Logout dan hapus session lokal. --local hanya menghapus salinan lokal.
+
+  node src/cli.js search <keyword|#hashtag|@username> [--type all|reel|post|profile]
+      Cari tautan publik; pencarian @username memakai sesi jika tersedia.
+
+  node src/cli.js autopilot
+      Jalankan autopilot terus-menerus: discovery, download, edit, antrekan, dan upload terjadwal.
+
+  node src/cli.js autopilot --once
+      Jalankan satu siklus discovery dan proses hanya slot yang sudah jatuh tempo.
+
+  node src/cli.js autopilot --status
+      Lihat antrean posting dan kapasitas slot harian.
+
+  node src/cli.js queue
+      Lihat antrean posting yang tersimpan.
+
+  node src/cli.js download <instagram-url> [url-lain...] [--no-upload] [--caption \"teks\"]
+      Download video, edit watermark @xarvionex, lalu upload hasil edit secara otomatis.
+      File mentah dihapus hanya setelah upload sukses; gunakan --no-upload untuk melewati publikasi.
+
+  node src/cli.js upload <file-video> [--caption \"teks\"] [--cover <cover.jpg>] [--yes]
+      Publikasikan file video lokal ke feed Instagram menggunakan session tersimpan.
+
+  node src/cli.js target
+      Jalankan target dari config/config.json.
+
+  node src/cli.js config
+      Tampilkan konfigurasi.
+
+  node src/cli.js config set <path> <json-value>
+      Ubah konfigurasi, contoh: config set target.value '"street photography"'.
+
+  node src/cli.js doctor
+      Periksa Node.js, package, yt-dlp, gallery-dl, FFmpeg, dan session.
+
+Contoh:
+  node src/cli.js auth login arifi
+  node src/cli.js auth status
+  node src/cli.js search "street photography"
+  node src/cli.js autopilot
+  node src/cli.js autopilot --once
+  node src/cli.js queue
+  node src/cli.js search "@instagram"
+  node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/"
+  node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/" --no-upload
+  node src/cli.js upload "downloads/instagram/video.mp4" --caption "Video saya"
+`);
+}
+
+async function doctor(config) {
+  print('\n[DOCTOR] Pemeriksaan dependensi');
+  for (const command of ['yt-dlp', 'gallery-dl', 'ffmpeg', 'ffprobe']) {
+    const present = await commandExists(command);
+    print(`${present ? '[OK]' : '[MISSING]'} ${command}`);
+  }
+  try {
+    await import('instagram-private-api');
+    print('[OK] instagram-private-api');
+  } catch {
+    print('[MISSING] instagram-private-api — jalankan npm install');
+  }
+  print(`[OK] Node.js ${process.version}`);
+  print(`[OK] Config ${CONFIG_PATH}`);
+  print(`[OK] Download directory ${resolveFromRoot(config.download.directory)}`);
+  const watermarkFile = resolveFromRoot(config.publish.branding.watermarkPath);
+  print(`${fs.existsSync(watermarkFile) ? '[OK]' : '[MISSING]'} Watermark asset: ${watermarkFile}`);
+  const status = await getInstagramSessionStatus(config, ROOT);
+  print(`${status.exists ? '[FOUND]' : '[NO SESSION]'} Instagram session: ${status.file}`);
+  if (status.exists) print(`  Updated: ${status.modifiedAt.toISOString()}; ${formatBytes(status.size)}`);
+}
+
+async function handleAuthCommand(args, config) {
+  const action = (args[0] || 'status').toLowerCase();
+  if (action === 'login') {
+    const username = args[1] || '';
+    const result = await loginInstagram(config, ROOT, username);
+    saveConfig(config);
+    print(`[OK] Username sesi disimpan di config: @${result.username}`);
+    return;
+  }
+  if (action === 'import') {
+    if (!args[1]) throw new Error('Gunakan: auth import <path-session.json>');
+    const source = path.isAbsolute(args[1]) ? args[1] : path.resolve(process.cwd(), args[1]);
+    const result = await importInstagramSession(source, config, ROOT);
+    saveConfig(config);
+    print(`[OK] Session aktif untuk @${result.user.username}.`);
+    return;
+  }
+  if (action === 'status' || action === 'check') {
+    const localOnly = args.includes('--local');
+    const status = await getInstagramSessionStatus(config, ROOT);
+    if (!status.exists) {
+      print('[SESSION] Belum ada sesi tersimpan. Jalankan: node src/cli.js auth login');
+      return;
+    }
+    print(`[SESSION] File ditemukan: ${status.file}`);
+    print(`[SESSION] Terakhir diubah: ${status.modifiedAt.toISOString()}`);
+    if (localOnly) {
+      print('[INFO] Pemeriksaan lokal saja; tidak ada request ke Instagram.');
+      return;
+    }
+    try {
+      const restored = await restoreInstagramSession(config, ROOT);
+      print(`[OK] Session valid untuk @${restored.user.username}`);
+    } catch (error) {
+      print(`[INVALID] ${error.message}`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (action === 'logout') {
+    const localOnly = args.includes('--local');
+    const result = await logoutInstagram(config, ROOT, { localOnly });
+    print(result.message);
+    return;
+  }
+  throw new Error('Gunakan: auth login [username] | auth status | auth import <path> | auth logout [--local]');
+}
+
+async function interactiveMenu(config) {
+  const rl = createInterface({ input, output });
+  let choice;
+  let values = {};
+  try {
+    print('\n=== NEXORA INSTAGRAM CLI v1.13.1 ===');
+    print('1. Search Instagram');
+    print('2. Download URL');
+    print('3. Jalankan target dari config');
+    print('4. Login Instagram / simpan session');
+    print('5. Status session');
+    print('6. Logout Instagram');
+    print('7. Lihat config');
+    print('8. Doctor / cek dependensi');
+    print('9. Upload video lokal ke Instagram');
+    print('10. Lihat jadwal posting');
+    print('0. Keluar');
+    choice = (await rl.question('\nPilih menu: ')).trim();
+
+    if (choice === '1') {
+      values.keyword = await rl.question('Keyword / hashtag / username: ');
+      values.type = (await rl.question('Tipe (all/reel/post/profile) [all]: ')).trim() || 'all';
+      values.download = (await rl.question('Download hasil terpilih? (y/N): ')).trim().toLowerCase();
+      values.selection = values.download === 'y'
+        ? await rl.question('Nomor hasil (contoh 1,2 atau all): ')
+        : '';
+    } else if (choice === '2') {
+      values.url = await rl.question('URL Instagram: ');
+      values.upload = (await rl.question('Upload video ke Instagram setelah download? (y/N): ')).trim().toLowerCase() === 'y';
+      if (values.upload) values.caption = await rl.question('Caption (Enter untuk kosong): ');
+    } else if (choice === '4') {
+      values.username = await rl.question('Instagram username (Enter = dari config): ');
+    } else if (choice === '6') {
+      values.localOnly = (await rl.question('Hapus file lokal saja? (y/N): ')).trim().toLowerCase() === 'y';
+    } else if (choice === '9') {
+      values.videoPath = await rl.question('Path file video: ');
+      values.caption = await rl.question('Caption (Enter untuk kosong): ');
+    }
+  } finally {
+    rl.close();
+  }
+
+  if (choice === '1') {
+    const keyword = values.keyword.trim();
+    const kind = keyword.startsWith('#') ? 'hashtag' : keyword.startsWith('@') ? 'username' : 'keyword';
+    const results = await searchTarget(kind, keyword, values.type, config);
+    if (results.length && values.selection) {
+      const answer = values.selection.trim().toLowerCase();
+      const selected = parseSelection(answer, results.length, config.download.maxFilesPerTarget)
+        .map(index => results[index]);
+      for (const item of selected) await downloadOne(item.url, config);
+    }
+  } else if (choice === '2') {
+    await downloadOne(values.url.trim(), config, {
+      requested: values.upload,
+      caption: values.caption
+    });
+  } else if (choice === '3') {
+    await runConfiguredTarget(config);
+  } else if (choice === '4') {
+    await loginInstagram(config, ROOT, values.username.trim());
+    saveConfig(config);
+  } else if (choice === '5') {
+    await handleAuthCommand(['status'], config);
+  } else if (choice === '6') {
+    await handleAuthCommand(values.localOnly ? ['logout', '--local'] : ['logout'], config);
+  } else if (choice === '7') {
+    print(JSON.stringify(config, null, 2));
+  } else if (choice === '8') {
+    await doctor(config);
+  } else if (choice === '9') {
+    await publishDownloadedFiles([values.videoPath.trim()], config, {
+      requested: true,
+      caption: values.caption
+    });
+  } else if (choice === '10') {
+    printQueue(loadPublishingQueue(config), config);
+  } else if (choice !== '0') {
+    print('Pilihan tidak dikenal.');
+  }
+}
+
+async function main() {
+  const config = loadConfig();
+  const [command, ...args] = process.argv.slice(2);
+
+  if (!command) return interactiveMenu(config);
+  if (command === 'help' || command === '--help' || command === '-h') return printHelp();
+  if (command === 'config:set') {
+    if (args.length < 2) throw new Error('Gunakan: config:set <path> <json-value>');
+    setNestedValue(config, args[0], args.slice(1).join(' '));
+    saveConfig(config);
+    print(`[OK] Pengaturan ${args[0]} berhasil disimpan.`);
+    return;
+  }
+  if (command === 'config') {
+    if (args[0] === 'set') {
+      if (args.length < 3) throw new Error('Gunakan: config:set <path> <json-value>');
+      setNestedValue(config, args[1], args.slice(2).join(' '));
+      saveConfig(config);
+      print(`[OK] Pengaturan ${args[1]} berhasil disimpan.`);
+      return;
+    }
+    print(JSON.stringify(config, null, 2));
+    return;
+  }
+  if (command === 'doctor') return doctor(config);
+  if (command === 'auth') return handleAuthCommand(args, config);
+  if (command === 'target') return runConfiguredTarget(config);
+  if (command === 'autopilot') return runAutopilot(config, args);
+  if (command === 'queue') return printQueue(loadPublishingQueue(config), config);
+  if (command === 'download') {
+    if (args.includes('--no-upload') && args.includes('--upload')) {
+      throw new Error('Pilih salah satu: --no-upload atau --upload, jangan keduanya.');
+    }
+    const disableAutoUpload = args.includes('--no-upload');
+    const uploadAfterDownload = args.includes('--upload');
+    const yes = args.includes('--yes');
+    const captionIndex = args.indexOf('--caption');
+    const coverIndex = args.indexOf('--cover');
+    const caption = captionIndex >= 0 ? args[captionIndex + 1] ?? '' : undefined;
+    const coverPath = coverIndex >= 0 ? args[coverIndex + 1] ?? '' : '';
+    const urls = args.filter((value, index) => {
+      if (['--upload', '--no-upload', '--yes'].includes(value)) return false;
+      if (value === '--caption' || value === '--cover') return false;
+      if (captionIndex >= 0 && index === captionIndex + 1) return false;
+      if (coverIndex >= 0 && index === coverIndex + 1) return false;
+      return true;
+    });
+    if (!urls.length) throw new Error('Gunakan: node src/cli.js download <instagram-url> [--no-upload]');
+    for (const url of urls) await downloadOne(url, config, {
+      requested: uploadAfterDownload,
+      disabled: disableAutoUpload,
+      caption,
+      coverPath,
+      yes
+    });
+    return;
+  }
+  if (command === 'upload') {
+    const yes = args.includes('--yes');
+    const captionIndex = args.indexOf('--caption');
+    const coverIndex = args.indexOf('--cover');
+    const caption = captionIndex >= 0 ? args[captionIndex + 1] ?? '' : undefined;
+    const coverPath = coverIndex >= 0 ? args[coverIndex + 1] ?? '' : '';
+    const filePath = args.find((value, index) => !value.startsWith('--')
+      && !(captionIndex >= 0 && index === captionIndex + 1)
+      && !(coverIndex >= 0 && index === coverIndex + 1));
+    if (!filePath) throw new Error('Gunakan: node src/cli.js upload <file-video> [--caption "teks"] [--cover cover.jpg]');
+    await publishDownloadedFiles([filePath], config, {
+      requested: true,
+      caption,
+      coverPath,
+      yes
+    });
+    return;
+  }
+  if (command === 'search') {
+    if (!args.length) throw new Error('Gunakan: node src/cli.js search <keyword>');
+    let contentType = config.target.contentType || 'all';
+    const typeIndex = args.indexOf('--type');
+    if (typeIndex !== -1) {
+      contentType = args[typeIndex + 1] || 'all';
+      args.splice(typeIndex, 2);
+    }
+    const query = args.join(' ');
+    const kind = query.startsWith('#') ? 'hashtag' : query.startsWith('@') ? 'username' : 'keyword';
+    const results = await searchTarget(kind, query, contentType, config);
+    await chooseSearchResults(results, config);
+    return;
+  }
+
+  printHelp();
+  process.exitCode = 2;
+}
+
+main().catch(error => fail(error.message));
