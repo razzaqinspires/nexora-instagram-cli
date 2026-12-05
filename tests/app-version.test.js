@@ -35,7 +35,7 @@ test('rejects malformed target versions', () => {
 test('committed config version matches package version and has no account username', () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const config = JSON.parse(fs.readFileSync(path.join(root, 'config/config.json'), 'utf8'));
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'config/config.example.json'), 'utf8'));
   assert.equal(config.app.version, pkg.version);
   assert.equal(Object.hasOwn(config.session, 'username'), false);
 });

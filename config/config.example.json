@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.13.4",
+    "version": "1.13.5",
     "language": "id",
     "logLevel": "info"
   },
@@ -64,7 +64,7 @@
     "confirmBeforeUpload": false,
     "maxFileSizeMB": 250,
     "autoConvertMp4": true,
-    "coverFrameSecond": 1.0,
+    "coverFrameSecond": 1,
     "coverImagePath": "",
     "transcodeDelayMs": 7000,
     "defaultCaption": "",

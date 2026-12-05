@@ -1,6 +1,6 @@
 {
   "name": "nexora-instagram-cli",
-  "version": "1.13.4",
+  "version": "1.13.5",
   "private": true,
   "type": "module",
   "description": "Standalone Instagram CLI with launcher-based password-key bootstrap, persistent scheduling, autonomous Reel discovery and XARVIONEX branding.",
@@ -13,7 +13,7 @@
     "download": "node src/cli.js download",
     "target": "node src/cli.js target",
     "config": "node src/cli.js config",
-    "check": "node --check src/cli.js && node --check src/app-version.js && node --check src/instagram-session.js && node --check src/instagram-login-flow.js && node --check src/instagram-media.js && node --check src/instagram-upload.js && node --check src/instagram-publish-policy.js && node --check src/instagram-utils.js && node --check src/instagram-watermark.js && node --check src/instagram-caption.js && node --check src/instagram-discovery.js && node --check src/instagram-scheduler.js",
+    "check": "node --check src/cli.js && node --check src/app-version.js && node --check src/config-loader.js && node --check src/instagram-session.js && node --check src/instagram-login-flow.js && node --check src/instagram-media.js && node --check src/instagram-upload.js && node --check src/instagram-publish-policy.js && node --check src/instagram-utils.js && node --check src/instagram-watermark.js && node --check src/instagram-caption.js && node --check src/instagram-discovery.js && node --check src/instagram-scheduler.js",
     "auth": "node src/cli.js auth",
     "test": "node --test",
     "upload": "node src/cli.js upload",

@@ -28,10 +28,12 @@ import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.j
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
+import { ensureLocalConfig } from './config-loader.js';
 
 const execFile = promisify(execFileCallback);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = path.join(ROOT, 'config', 'config.json');
+const CONFIG_TEMPLATE_PATH = path.join(ROOT, 'config', 'config.example.json');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
 
@@ -49,9 +51,8 @@ function fail(message, code = 1) {
 }
 
 function loadConfig() {
-  if (!fs.existsSync(CONFIG_PATH)) {
-    throw new Error(`File konfigurasi tidak ditemukan: ${CONFIG_PATH}`);
-  }
+  const configFile = ensureLocalConfig(CONFIG_PATH, CONFIG_TEMPLATE_PATH);
+  if (configFile.created) print('[CONFIG] Membuat config/config.json lokal dari template; file ini diabaikan Git.');
   const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
   // Upgrade existing installations to automatic publish-after-download.
   // This is the requested v1.5.0 default; the setting remains user-editable.

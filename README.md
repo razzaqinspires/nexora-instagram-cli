@@ -1,6 +1,13 @@
-# Nexora Instagram CLI v1.13.4
+# Nexora Instagram CLI v1.13.5
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
+
+# Perubahan v1.13.5
+
+- Memindahkan konfigurasi bawaan ke `config/config.example.json`; file `config/config.json` dibuat otomatis pada peluncuran pertama dan diabaikan Git.
+- Pembaruan kode tidak menimpa pengaturan lokal atau menimbulkan konflik pada file konfigurasi saat `git pull`.
+- Pembuatan konfigurasi menggunakan exclusive-create, tidak menimpa file yang sudah ada, dan menolak path symlink.
+- Menambahkan empat pengujian konfigurasi untuk inisialisasi, preservasi pengaturan pengguna, dan penolakan symlink. Verifikasi lokal: `npm run check` berhasil dan `npm test` lulus 75/75.
 
 # Perubahan v1.13.4
 
@@ -180,7 +187,7 @@ Jika pip menolak instalasi global karena PEP 668, gunakan virtual environment at
 
 ## Login dan session
 
-Login pertama kali (v1.13.4 menjalankan launcher key bootstrap sebelum `account.login()`):
+Login pertama kali (v1.13.5 menjalankan launcher key bootstrap sebelum `account.login()`):
 
 ```bash
 node src/cli.js auth login
@@ -400,7 +407,8 @@ nexora-instagram-cli/
 │       ├── InterDisplay-Bold.otf
 │       └── InterDisplay-Bold-LICENSE.txt
 ├── auth_ig/                 # dibuat saat login; tidak masuk Git
-├── config/config.json
+├── config/config.example.json  # template bawaan yang dilacak Git
+├── config/config.json          # dibuat lokal; diabaikan Git
 ├── downloads/
 ├── src/
 │   ├── cli.js
@@ -422,7 +430,7 @@ nexora-instagram-cli/
 
 ## Batas verifikasi build
 
-Verifikasi v1.13.4: `npm run check` berhasil dan `npm test` lulus 71/71 unit test. Login serta publikasi langsung ke Instagram belum diuji secara live; jalankan `npm install`, `npm run check`, `npm test`, lalu `node src/cli.js doctor` pada perangkat target sebelum pemakaian.
+Verifikasi v1.13.5: `npm run check` berhasil dan `npm test` lulus 75/75 unit test. Login serta publikasi langsung ke Instagram belum diuji secara live; jalankan `npm install`, `npm run check`, `npm test`, lalu `node src/cli.js doctor` pada perangkat target sebelum pemakaian.
 
 ## Perubahan v1.11.0 — hashtag video discovery autopilot
 
@@ -519,6 +527,6 @@ node src/cli.js autopilot --status
 - Jika terminal mati dan kembali aktif saat jendela slot yang sama masih terbuka, job dapat diproses segera. Jika seluruh jendela itu sudah lewat, job dipindahkan ke slot kosong berikutnya. Sistem tidak memborong semua jadwal yang terlewat dalam satu waktu.
 - Lock file mencegah dua instance autopilot berjalan bersamaan. Riwayat URL hanya ditandai selesai setelah upload sukses.
 
-**Verifikasi v1.13.4:** `npm run check` berhasil dan 71/71 unit test lulus. Login serta upload nyata ke akun Instagram belum diverifikasi pada proses build.
+**Verifikasi v1.13.5:** `npm run check` berhasil dan 75/75 unit test lulus. Login serta upload nyata ke akun Instagram belum diverifikasi pada proses build.
 
 **Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.

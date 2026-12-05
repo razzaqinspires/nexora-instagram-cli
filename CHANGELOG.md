@@ -1,3 +1,11 @@
+# Release v1.13.5
+
+- Memisahkan template konfigurasi bawaan (`config/config.example.json`) dari konfigurasi pengguna (`config/config.json`).
+- Membuat konfigurasi lokal otomatis pada first launch tanpa menimpa preferensi yang sudah ada.
+- Mengabaikan konfigurasi runtime dengan Git agar pull berikutnya tidak mengganti pengaturan lokal.
+- Menolak file konfigurasi dan template yang berupa symlink.
+- Menambahkan empat unit test untuk setup pertama, preservasi file, symlink, dan validasi path.
+
 # Release v1.13.4
 
 - Memperbaiki bug versi konfigurasi: `config.app.version` sekarang mengikuti versi paket dan tidak lagi dipaksa kembali ke `1.13.1`.
