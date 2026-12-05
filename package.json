@@ -1,9 +1,9 @@
 {
   "name": "nexora-instagram-cli",
-  "version": "1.13.5",
+  "version": "1.13.6",
   "private": true,
   "type": "module",
-  "description": "Standalone Instagram CLI with launcher-based password-key bootstrap, persistent scheduling, autonomous Reel discovery and XARVIONEX branding.",
+  "description": "Standalone Instagram CLI with guarded legacy login diagnostics, persistent scheduling, autonomous Reel discovery and XARVIONEX branding.",
   "engines": {
     "node": ">=20.0.0"
   },
@@ -19,7 +19,9 @@
     "upload": "node src/cli.js upload",
     "autopilot": "node src/cli.js autopilot",
     "autopilot:once": "node src/cli.js autopilot --once",
-    "queue": "node src/cli.js queue"
+    "queue": "node src/cli.js queue",
+    "auth:diagnose": "node src/cli.js auth diagnose",
+    "auth:probe": "node src/cli.js auth diagnose --probe"
   },
   "dependencies": {
     "cheerio": "1.0.0",

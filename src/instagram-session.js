@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createInterface, emitKeypressEvents } from 'node:readline';
 import { stdin, stdout } from 'node:process';
 import { IgApiClient } from 'instagram-private-api';
-import { performDirectInstagramLogin, formatInstagramLoginFailure, assertLoggedInIdentity } from './instagram-login-flow.js';
+import { performDirectInstagramLogin, formatInstagramLoginFailure, assertLoggedInIdentity, probeInstagramLoginBootstrap } from './instagram-login-flow.js';
 
 function resolveFromRoot(root, value) {
   return path.isAbsolute(value) ? value : path.resolve(root, value);
@@ -15,13 +15,41 @@ function sessionPaths(config, root) {
 }
 
 function deviceSeed(config, username = '') {
-  return username || config.session.username || process.env.IG_USERNAME || 'nexora-instagram-cli';
+  return username || process.env.IG_USERNAME || 'nexora-instagram-cli';
 }
 
 function createClient(seed) {
   const ig = new IgApiClient();
   ig.state.generateDevice(seed);
   return ig;
+}
+
+export async function diagnoseInstagramLogin(config, root, { probe = false } = {}) {
+  const packagePath = path.join(root, 'node_modules', 'instagram-private-api', 'package.json');
+  let sdkVersion = 'unknown';
+  try {
+    const packageInfo = JSON.parse(await fs.readFile(packagePath, 'utf8'));
+    sdkVersion = String(packageInfo.version || 'unknown');
+  } catch {
+    // The normal package installation check reports missing dependencies separately.
+  }
+
+  const ig = createClient('nexora-auth-diagnostic');
+  const session = await getInstagramSessionStatus(config, root);
+  const result = {
+    nodeVersion: process.version,
+    platform: process.platform,
+    architecture: process.arch,
+    sdkVersion,
+    appVersion: ig.state.appVersion || 'unknown',
+    appVersionCode: ig.state.appVersionCode || 'unknown',
+    loginEndpoint: 'POST /api/v1/accounts/login/',
+    sessionExists: session.exists,
+    sessionFile: session.file,
+    bootstrap: null
+  };
+  if (probe) result.bootstrap = await probeInstagramLoginBootstrap(ig);
+  return result;
 }
 
 export function askLine(question) {
@@ -168,8 +196,9 @@ export async function loginInstagram(config, root, usernameArg = '') {
 
   const ig = createClient(username);
   console.log('[LOGIN] Menyiapkan perangkat dan memulai login Instagram...');
-  console.log('[LOGIN] Menggunakan alur langsung: generateDevice() -> account.login().');
-  console.log('[LOGIN] Pre-login dan post-login simulation tidak dijalankan, mengikuti pola selfbot.zip.');
+  console.log('[LOGIN] Alur legacy: generateDevice() -> launcher/sync key bootstrap -> account.login().');
+  console.log('[LOGIN] Password hanya dikirim jika password-encryption key berhasil diperoleh.');
+  console.log('[LOGIN] Login ini masih memakai endpoint legacy SDK; gunakan satu percobaan saja jika sebelumnya ditolak versi aplikasi.');
 
   let user;
   try {
@@ -183,7 +212,10 @@ export async function loginInstagram(config, root, usernameArg = '') {
           'Instagram meminta verifikasi keamanan tambahan. Selesaikan pemeriksaan melalui aplikasi/situs Instagram resmi, kemudian jalankan login lagi. CLI tidak mencoba melewati challenge.'
         );
       }
-      throw new Error(formatInstagramLoginFailure(error));
+      throw new Error(formatInstagramLoginFailure(error, {
+        appVersion: ig.state.appVersion,
+        appVersionCode: ig.state.appVersionCode
+      }));
     }
 
     console.log('[LOGIN] Instagram meminta kode verifikasi dua langkah.');

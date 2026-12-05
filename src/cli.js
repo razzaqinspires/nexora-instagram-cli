@@ -18,7 +18,8 @@ import {
   restoreInstagramSession,
   getInstagramSessionStatus,
   logoutInstagram,
-  importInstagramSession
+  importInstagramSession,
+  diagnoseInstagramLogin
 } from './instagram-session.js';
 import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers } from './instagram-media.js';
 import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
@@ -1188,6 +1189,9 @@ Perintah:
   node src/cli.js auth logout [--local]
       Logout dan hapus session lokal. --local hanya menghapus salinan lokal.
 
+  node src/cli.js auth diagnose [--probe]
+      Periksa versi SDK; --probe hanya menguji launcher/sync tanpa mengirim password.
+
   node src/cli.js search <keyword|#hashtag|@username> [--type all|reel|post|profile]
       Cari tautan publik; pencarian @username memakai sesi jika tersedia.
 
@@ -1260,6 +1264,34 @@ async function doctor(config) {
 
 async function handleAuthCommand(args, config) {
   const action = (args[0] || 'status').toLowerCase();
+  if (action === 'diagnose') {
+    const withProbe = args.includes('--probe');
+    const result = await diagnoseInstagramLogin(config, ROOT, { probe: withProbe });
+    print('\n[AUTH DIAGNOSTICS] Pemeriksaan autentikasi Instagram');
+    print(`[ENV] Node.js: ${result.nodeVersion} · ${result.platform}/${result.architecture}`);
+    print(`[SDK] instagram-private-api: ${result.sdkVersion}`);
+    print(`[SDK] App version: ${result.appVersion} · build code: ${result.appVersionCode}`);
+    print(`[SDK] Login endpoint: ${result.loginEndpoint}`);
+    print(`[SESSION] File lokal: ${result.sessionExists ? 'ditemukan' : 'belum ada'}`);
+    print('[SECURITY] Diagnosis tidak membaca isi session dan tidak meminta atau mengirim username/password.');
+    if (withProbe) {
+      if (result.bootstrap?.keyAvailable) {
+        print(`[PROBE] Launcher bootstrap: password-encryption key tersedia${result.bootstrap.attempted ? ' dari request baru' : ' dari state client'}.`);
+        print('[PROBE] Ini hanya memvalidasi tahap launcher; belum mencoba autentikasi akun atau endpoint login.');
+      } else {
+        const detail = result.bootstrap?.summary || {};
+        print(`[PROBE] Launcher bootstrap belum memberikan key. ${detail.statusCode ? `HTTP ${detail.statusCode} · ` : ''}${detail.route || '/api/v1/launcher/sync/'} · ${detail.errorType || detail.errorClass || 'unknown'}`);
+        print('[PROBE] Password tidak dikirim dan session tidak diubah.');
+      }
+    } else {
+      print('[INFO] Tambahkan --probe untuk satu request launcher/sync tanpa mengirim password.');
+    }
+    if (result.sdkVersion === '1.46.1' && result.appVersion === '222.0.0.13.114') {
+      print('[WARNING] SDK menggunakan identitas aplikasi Android lama dan endpoint login legacy. Bootstrap launcher tidak memperbarui protokol login.');
+      print('[WARNING] Jangan mengulang percobaan login berulang kali. Migrasi ke engine CAA perlu diuji secara terpisah karena format session tidak kompatibel.');
+    }
+    return;
+  }
   if (action === 'login') {
     const username = args[1] || '';
     const result = await loginInstagram(config, ROOT, username);

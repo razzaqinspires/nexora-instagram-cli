@@ -23,8 +23,10 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
       - name: Install dependencies
-        run: npm install --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Syntax check
         run: npm run check
       - name: Unit tests
         run: npm test
+      - name: Offline authentication diagnostics
+        run: npm run auth:diagnose

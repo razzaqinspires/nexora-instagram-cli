@@ -1,6 +1,15 @@
-# Nexora Instagram CLI v1.13.5
+# Nexora Instagram CLI v1.13.6
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
+
+# Perubahan v1.13.6
+
+- Menambahkan `auth diagnose` untuk memeriksa Node.js, versi SDK, versi/build Android yang dikirim SDK, endpoint login, dan status file session tanpa membaca isi session.
+- Menambahkan `auth diagnose --probe` / `npm run auth:probe` untuk satu request `launcher/sync` tanpa username/password dan tanpa menyimpan session.
+- Menampilkan secara terpisah hasil bootstrap password key dan status login akun; keberhasilan probe tidak diklaim sebagai keberhasilan autentikasi.
+- Merangkum error berdasarkan status HTTP, endpoint, dan kelas error; response body, password, cookie, token, dan challenge payload tidak dicetak.
+- Mengidentifikasi batas autentikasi SDK saat ini: `instagram-private-api@1.46.1` mengirim app version `222.0.0.13.114` dan memakai endpoint login legacy. Launcher bootstrap tidak memperbarui protokol login.
+- Menambahkan tiga unit test untuk probe, redaksi diagnostik, dan diagnosis versi klien. Verifikasi CI akan dijalankan untuk Node.js 20 dan 22.
 
 # Perubahan v1.13.5
 
@@ -187,7 +196,7 @@ Jika pip menolak instalasi global karena PEP 668, gunakan virtual environment at
 
 ## Login dan session
 
-Login pertama kali (v1.13.5 menjalankan launcher key bootstrap sebelum `account.login()`):
+Login pertama kali (v1.13.6 memakai launcher key bootstrap sebelum endpoint login legacy):
 
 ```bash
 node src/cli.js auth login
@@ -196,6 +205,34 @@ node src/cli.js auth login username_kamu
 ```
 
 Password dimasukkan tanpa ditampilkan. Jika 2FA diminta, masukkan kode yang dikirim Instagram atau kode authenticator. Session baru ditulis setelah respons `account.login()` (atau 2FA) mengembalikan username yang sama dengan akun yang diminta.
+
+### Diagnosis autentikasi
+
+Jalankan pemeriksaan lokal terlebih dahulu:
+
+```bash
+node src/cli.js auth diagnose
+```
+
+Untuk memeriksa satu kali endpoint launcher tanpa mengirim password:
+
+```bash
+node src/cli.js auth diagnose --probe
+# setara dengan
+npm run auth:probe
+```
+
+Probe hanya menguji apakah launcher memberikan password-encryption key. Probe **tidak** menguji login akun, tidak mengirim username/password, tidak memvalidasi challenge, dan tidak menyimpan session.
+
+**Batas login versi 1.13.6:** dependency `instagram-private-api@1.46.1` masih mengirim app version Android `222.0.0.13.114` (build code `350696709`) dan mengirim login ke `POST /api/v1/accounts/login/`. Launcher bootstrap hanya menyiapkan kunci enkripsi; ia tidak mengganti endpoint atau protokol login. Bila Instagram membalas `Your version of Instagram is out of date`, jangan ulangi login berkali-kali. Diagnosis ini akan mencatat versi klien dan detail HTTP yang sudah disaring.
+
+Kandidat migrasi CAA yang lebih baru, `igflare`, memakai session dan API client berbeda serta memerlukan Node.js 22+. Session dari `instagram-private-api` tidak dapat dipakai langsung olehnya. Karena itu engine tersebut belum dipasang sebagai pengganti otomatis pada rilis ini; migrasi harus mencakup adapter pencarian, media, upload, session, dan pengujian akun nyata.
+
+Referensi teknis:
+- https://github.com/dilame/instagram-private-api/blob/master/src/core/constants.ts
+- https://github.com/dilame/instagram-private-api/blob/master/src/repositories/account.repository.ts
+- https://github.com/MatheusOliveira-dev/igflare
+- https://matheusoliveira-dev.github.io/igflare/guide/migrating
 
 Periksa file session tanpa request jaringan:
 
@@ -527,6 +564,6 @@ node src/cli.js autopilot --status
 - Jika terminal mati dan kembali aktif saat jendela slot yang sama masih terbuka, job dapat diproses segera. Jika seluruh jendela itu sudah lewat, job dipindahkan ke slot kosong berikutnya. Sistem tidak memborong semua jadwal yang terlewat dalam satu waktu.
 - Lock file mencegah dua instance autopilot berjalan bersamaan. Riwayat URL hanya ditandai selesai setelah upload sukses.
 
-**Verifikasi v1.13.5:** `npm run check` berhasil dan 75/75 unit test lulus. Login serta upload nyata ke akun Instagram belum diverifikasi pada proses build.
+**Verifikasi v1.13.6:** `npm run check` berhasil dan 78/78 unit test lulus (CI Node.js 20 dan 22). Login serta upload nyata ke akun Instagram belum diverifikasi pada proses build.
 
 **Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.

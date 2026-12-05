@@ -1,3 +1,13 @@
+# Release v1.13.6
+
+- Menambahkan `auth diagnose` untuk memeriksa runtime Node.js, versi dependency, identitas aplikasi Android yang tertanam pada SDK, endpoint login, dan keberadaan file session.
+- Menambahkan `auth diagnose --probe` untuk menguji satu request launcher/sync tanpa username/password dan tanpa penulisan session.
+- Memisahkan hasil launcher/password-key bootstrap dari hasil login akun agar keduanya tidak disamakan.
+- Menyaring diagnostik error: hanya status HTTP, endpoint, kelas error, dan error type yang aman ditampilkan; response body serta data autentikasi tidak dicetak.
+- Menambahkan diagnosis eksplisit untuk SDK lama yang mengirim app version `222.0.0.13.114` dan memakai endpoint login legacy.
+- Menambahkan tiga unit test untuk probe, redaksi data, dan penjelasan app-version rejection.
+- Login live belum diverifikasi; CI akan menguji sintaks dan seluruh unit test pada Node.js 20 serta 22.
+
 # Release v1.13.5
 
 - Memisahkan template konfigurasi bawaan (`config/config.example.json`) dari konfigurasi pengguna (`config/config.json`).
