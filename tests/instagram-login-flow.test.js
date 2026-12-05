@@ -162,3 +162,31 @@ test('identity validation rejects login responses without username', () => {
     /tanpa username/
   );
 });
+
+test('diagnostics inspect nested causes and preserve safe transport codes when outer Error is generic', () => {
+  const root = Object.assign(new Error('socket failure'), { code: 'ECONNRESET' });
+  const outer = new Error('', { cause: root });
+  const result = summarizeInstagramError(outer);
+  assert.equal(result.errorClass, 'Error');
+  assert.equal(result.errorCode, 'ECONNRESET');
+  assert.equal(result.statusCode, null);
+  assert.doesNotMatch(JSON.stringify(result), /socket failure/);
+});
+
+test('diagnostics read nested HTTP response metadata without exposing arbitrary payloads', () => {
+  const inner = Object.assign(new Error('request rejected'), {
+    name: 'IgResponseError',
+    response: {
+      statusCode: 403,
+      request: { path: '/api/v1/accounts/login/' },
+      body: { error_type: 'login_required', message: 'private-body', password: 'secret' }
+    }
+  });
+  const outer = new Error('wrapped failure', { cause: inner });
+  const result = summarizeInstagramError(outer);
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.route, '/api/v1/accounts/login/');
+  assert.equal(result.errorType, 'login_required');
+  assert.equal(result.errorClass, 'Error');
+  assert.doesNotMatch(JSON.stringify(result), /private-body|secret|wrapped failure/);
+});

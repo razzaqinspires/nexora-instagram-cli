@@ -1,8 +1,15 @@
-# Nexora Instagram CLI v1.13.6
+# Nexora Instagram CLI v1.13.7
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
 
-# Perubahan v1.13.6
+# Perubahan v1.13.7
+
+- Memperluas diagnostik autentikasi untuk menelusuri rantai `Error.cause` hingga tiga lapisan pembungkus.
+- Mengambil status HTTP, endpoint API, error type, kelas exception, dan kode transport hanya dari field yang diizinkan.
+- Menampilkan kode jaringan seperti `ECONNRESET` tanpa mencetak pesan mentah, URL arbitrer, header, response body, cookie, atau token.
+- Menambahkan pengujian untuk exception generik dan error HTTP yang dibungkus.
+- Tidak mengubah endpoint login, identitas aplikasi, atau perilaku autentikasi; tidak ada retry otomatis.
+
 
 - Menambahkan `auth diagnose` untuk memeriksa Node.js, versi SDK, versi/build Android yang dikirim SDK, endpoint login, dan status file session tanpa membaca isi session.
 - Menambahkan `auth diagnose --probe` / `npm run auth:probe` untuk satu request `launcher/sync` tanpa username/password dan tanpa menyimpan session.
@@ -196,7 +203,7 @@ Jika pip menolak instalasi global karena PEP 668, gunakan virtual environment at
 
 ## Login dan session
 
-Login pertama kali (v1.13.6 memakai launcher key bootstrap sebelum endpoint login legacy):
+Login pertama kali (v1.13.7 memakai launcher key bootstrap sebelum endpoint login legacy):
 
 ```bash
 node src/cli.js auth login
@@ -564,6 +571,6 @@ node src/cli.js autopilot --status
 - Jika terminal mati dan kembali aktif saat jendela slot yang sama masih terbuka, job dapat diproses segera. Jika seluruh jendela itu sudah lewat, job dipindahkan ke slot kosong berikutnya. Sistem tidak memborong semua jadwal yang terlewat dalam satu waktu.
 - Lock file mencegah dua instance autopilot berjalan bersamaan. Riwayat URL hanya ditandai selesai setelah upload sukses.
 
-**Verifikasi v1.13.6:** `npm run check` berhasil dan 78/78 unit test lulus (CI Node.js 20 dan 22). Login serta upload nyata ke akun Instagram belum diverifikasi pada proses build.
+**Verifikasi v1.13.7:** `npm run check` berhasil dan 78/78 unit test lulus (CI Node.js 20 dan 22). Login serta upload nyata ke akun Instagram belum diverifikasi pada proses build.
 
 **Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.

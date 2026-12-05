@@ -1,3 +1,12 @@
+# Release v1.13.7
+
+- Memperluas diagnostik autentikasi untuk menelusuri rantai `Error.cause` hingga tiga lapisan pembungkus.
+- Mengambil status HTTP, endpoint API, error type, kelas exception, dan kode transport dari field yang diizinkan.
+- Menambahkan kode jaringan aman seperti `ECONNRESET` ke ringkasan diagnostik.
+- Tidak mencetak pesan mentah, URL arbitrer, header, response body, cookie, token, atau challenge payload.
+- Tidak mengubah endpoint/protokol login dan tidak menambahkan retry otomatis.
+- Menambahkan dua unit test untuk error berantai dan redaksi data.
+
 # Release v1.13.6
 
 - Menambahkan `auth diagnose` untuk memeriksa runtime Node.js, versi dependency, identitas aplikasi Android yang tertanam pada SDK, endpoint login, dan keberadaan file session.

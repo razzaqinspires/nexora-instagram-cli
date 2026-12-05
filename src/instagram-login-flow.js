@@ -11,22 +11,71 @@ function hasPasswordEncryptionKey(ig) {
     && typeof publicKey === 'string' && publicKey.trim().length > 0;
 }
 
-/** Return a small, credential-free summary of an SDK error. */
+/**
+ * Extract only allow-listed diagnostic fields. Walk a short cause chain because
+ * HTTP clients often wrap the useful transport error in a generic Error.
+ * Never return arbitrary messages, URLs, headers, or response payloads.
+ */
 export function summarizeInstagramError(error) {
-  const message = String(error?.message || '');
-  const statusValue = error?.response?.statusCode ?? error?.statusCode;
-  const fromMessage = message.match(/(?:-|HTTP\s+|status(?:Code)?\s*[=:]?\s*)([1-5]\d{2})\b/i)?.[1];
-  const statusCode = statusValue !== undefined && statusValue !== null && Number.isInteger(Number(statusValue))
-    ? Number(statusValue)
-    : fromMessage ? Number(fromMessage) : null;
-  const route = message.match(/\b(?:GET|POST|PUT|DELETE)\s+(\/api\/v1\/[A-Za-z0-9_./-]+)/i)?.[1] || null;
-  const rawType = error?.response?.body?.error_type;
-  const errorType = typeof rawType === 'string' && /^[a-z0-9_]{1,64}$/i.test(rawType) ? rawType : null;
-  const rawClass = error?.name;
-  const errorClass = typeof rawClass === 'string' && /^[A-Za-z][A-Za-z0-9_$]{0,63}$/.test(rawClass)
-    ? rawClass
-    : 'Error';
-  return { statusCode, route, errorType, errorClass };
+  const chain = [];
+  const seen = new Set();
+  let current = error;
+  for (let depth = 0; current && depth < 4 && !seen.has(current); depth += 1) {
+    if (typeof current !== 'object' && typeof current !== 'function') break;
+    seen.add(current);
+    chain.push(current);
+    current = current.cause;
+  }
+
+  let statusCode = null;
+  let route = null;
+  let errorType = null;
+  let errorClass = null;
+  let errorCode = null;
+
+  for (const item of chain) {
+    const message = typeof item.message === 'string' ? item.message : '';
+    const statusValue = item.response?.statusCode ?? item.response?.status ?? item.statusCode ?? item.status;
+    const fromMessage = message.match(/(?:-|HTTP\\s+|status(?:Code)?\\s*[=:]?\\s*)([1-5]\\d{2})\\b/i)?.[1];
+    if (statusCode === null) {
+      const candidate = statusValue ?? fromMessage;
+      if (candidate !== undefined && candidate !== null && Number.isInteger(Number(candidate))) {
+        const parsed = Number(candidate);
+        if (parsed >= 100 && parsed <= 599) statusCode = parsed;
+      }
+    }
+
+    if (!route) {
+      const messageRoute = message.match(/\\b(?:GET|POST|PUT|DELETE|PATCH)\\s+(\\/api\\/v1\\/[A-Za-z0-9_./-]+)/i)?.[1];
+      const requestRoute = item.request?.path ?? item.request?.url ?? item.path;
+      const safeRoute = typeof requestRoute === 'string'
+        ? requestRoute.match(/\\/api\\/v1\\/[A-Za-z0-9_./-]+/)?.[0]
+        : null;
+      route = messageRoute || safeRoute || route;
+    }
+
+    const rawType = item.response?.body?.error_type ?? item.error_type;
+    if (!errorType && typeof rawType === 'string' && /^[a-z0-9_]{1,64}$/i.test(rawType)) errorType = rawType;
+
+    const rawClass = item.name || item.constructor?.name;
+    if (!errorClass && typeof rawClass === 'string' && /^[A-Za-z][A-Za-z0-9_$]{0,63}$/.test(rawClass)) {
+      errorClass = rawClass;
+    }
+
+    const rawCode = item.code ?? item.errno;
+    if (!errorCode && (typeof rawCode === 'string' || Number.isInteger(rawCode))) {
+      const candidate = String(rawCode);
+      if (/^[A-Z][A-Z0-9_]{1,47}$/.test(candidate)) errorCode = candidate;
+    }
+  }
+
+  return {
+    statusCode,
+    route,
+    errorType,
+    errorClass: errorClass || 'UnknownError',
+    errorCode
+  };
 }
 
 /**
@@ -109,10 +158,12 @@ export function formatInstagramLoginFailure(error, sdkInfo = {}) {
   const detail = [
     summary.statusCode ? `HTTP ${summary.statusCode}` : null,
     summary.route,
-    summary.errorType || summary.errorClass
+    summary.errorType,
+    summary.errorCode,
+    summary.errorClass
   ].filter(Boolean).join(' · ') || 'Instagram request failed';
 
-  const message = String(error?.message || error || '');
+  const message = [error, error?.cause, error?.response?.body].map(item => typeof item?.message === 'string' ? item.message : typeof item === 'string' ? item : '').join(' ');
   if (/Your version of Instagram is out of date|version of Instagram is out of date/i.test(message)) {
     const app = sdkInfo.appVersion ? ` SDK melaporkan appVersion ${sdkInfo.appVersion}${sdkInfo.appVersionCode ? ` (build ${sdkInfo.appVersionCode})` : ''}.` : '';
     return [

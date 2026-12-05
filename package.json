@@ -1,6 +1,6 @@
 {
   "name": "nexora-instagram-cli",
-  "version": "1.13.6",
+  "version": "1.13.7",
   "private": true,
   "type": "module",
   "description": "Standalone Instagram CLI with guarded legacy login diagnostics, persistent scheduling, autonomous Reel discovery and XARVIONEX branding.",
