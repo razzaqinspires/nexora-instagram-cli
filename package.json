@@ -1,9 +1,9 @@
 {
   "name": "nexora-instagram-cli",
-  "version": "1.14.1",
+  "version": "1.15.0",
   "private": true,
   "type": "module",
-  "description": "Standalone Instagram CLI with Node.js media workflows and an isolated Python CAA authentication fallback.",
+  "description": "Standalone Instagram CLI with CAA/Bloks-first Python authentication and Node.js media workflows.",
   "engines": {
     "node": ">=20.0.0"
   },

@@ -13,6 +13,7 @@ from .core import (
     perform_login,
     read_settings_file,
     safe_error_summary,
+    verify_saved_session,
 )
 
 
@@ -85,14 +86,17 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
             print("[ERROR] Two-factor code is empty.")
             return 1
 
-    print("[LOGIN] Starting one login attempt through instagrapi CAA (Bloks) default flow.")
+    print("[LOGIN] Starting one authentication flow through instagrapi CAA (Bloks).")
     print("[LOGIN] No blind retry, proxy rotation, or fingerprint override is added by Nexora; instagrapi may follow an explicit CAA_LOGIN_FALLBACK marker returned by Instagram.")
+    if args.migrate_app_profile:
+        print("[MIGRATION] Updating the saved app version, version code and Bloks hash while retaining device identifiers.")
     try:
         actual_username = perform_login(
             username=username,
             password=password,
             session_path=session_path,
             verification_code=verification_code,
+            migrate_app_profile=args.migrate_app_profile,
         )
     except KeyboardInterrupt:
         print("\n[STOP] Login was interrupted. No success is assumed.")
@@ -108,6 +112,7 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
         if summary["status_code"] == 429 or summary["exception_class"] in {
             "PleaseWaitFewMinutes",
             "RateLimitError",
+            "ClientThrottledError",
         }:
             print(f"[RATE LIMIT] Instagram is throttling this attempt. Stop; do not retry now. Safe details: {details}")
         elif summary["exception_class"] in {
@@ -117,6 +122,8 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
             "TwoFactorRequired",
         }:
             print(f"[CHALLENGE] Instagram requires additional verification or manual review. Use the official app/site. Safe details: {details}")
+        elif summary["error_type"] == "needs_upgrade":
+            print(f"[SDK REJECTED] Instagram rejected the current client app profile. Update instagrapi and check --migrate-app-profile when upgrading an older saved profile. Safe details: {details}")
         else:
             print(f"[ERROR] Python CAA login failed. Safe details: {details}")
         print("[SECURITY] Raw exception text, response bodies, cookies, tokens, password and verification codes were not printed.")
@@ -128,6 +135,42 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
     return 0
 
 
+
+
+def _verify(session_path: Path) -> int:
+    try:
+        username = verify_saved_session(session_path)
+    except FileNotFoundError:
+        print(f"[SESSION] No Python session found: {session_path}")
+        print("[NEXT] Run: node src/cli.js auth login")
+        return 1
+    except KeyboardInterrupt:
+        print("\n[STOP] Session verification was interrupted.")
+        return 130
+    except Exception as error:
+        summary = safe_error_summary(error)
+        details = [
+            f"HTTP {summary['status_code']}" if summary["status_code"] else None,
+            summary["error_type"],
+            summary["exception_class"],
+        ]
+        details = " · ".join(part for part in details if part) or "UnknownError"
+        if summary["status_code"] == 429 or summary["exception_class"] in {
+            "PleaseWaitFewMinutes",
+            "RateLimitError",
+            "ClientThrottledError",
+        }:
+            print(f"[RATE LIMIT] Session check was throttled. Stop and do not retry now. Safe details: {details}")
+        else:
+            print(f"[INVALID] Saved Python session could not be verified. Safe details: {details}")
+        print("[SECURITY] This check did not call login() and did not send a password.")
+        return 1
+
+    print(f"[OK] Existing Python session is valid for @{username}.")
+    print("[INFO] The check used account_info() only; no password login was attempted.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Nexora Instagram Python CAA authentication fallback")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -135,7 +178,15 @@ def build_parser() -> argparse.ArgumentParser:
     login = subparsers.add_parser("login", help="Perform one CAA login attempt")
     login.add_argument("username", nargs="?", help="Instagram username (not a password)")
     login.add_argument("--two-factor", action="store_true", help="Prompt for a current 2FA/backup code before login")
+    login.add_argument(
+        "--migrate-app-profile",
+        action="store_true",
+        help="Update an older saved app profile to the supported version and Bloks hash",
+    )
     login.add_argument("--session-file", help="Override the private settings file path")
+
+    verify = subparsers.add_parser("verify", help="Validate a saved session without password login")
+    verify.add_argument("--session-file", help="Override the private settings file path")
 
     status = subparsers.add_parser("status", help="Inspect Python session metadata only")
     status.add_argument("--session-file", help="Override the private settings file path")
@@ -152,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
         return _diagnose(session_path)
     if args.command == "status":
         return _status(session_path)
+    if args.command == "verify":
+        return _verify(session_path)
     if args.command == "login":
         return _login(args, session_path)
     return 2

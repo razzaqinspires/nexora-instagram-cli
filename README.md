@@ -1,10 +1,14 @@
-# Nexora Instagram CLI v1.14.1
+# Nexora Instagram CLI v1.15.0
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
 
-# Perubahan v1.14.1
+# Perubahan v1.15.0
 
-- Pemeriksaan symlink kini mencakup seluruh komponen path sesi Python.
+- `auth login` memakai instagrapi CAA/Bloks sebagai jalur default; jalur Node lama tersedia lewat `auth node-login`.
+- `auth verify` memeriksa session CAA tanpa mengirim password atau memulai login baru.
+- `--migrate-app-profile` memperbarui profil aplikasi lama hanya atas permintaan eksplisit.
+- `auth status` menampilkan status session Python dan Node secara terpisah.
+- Session CAA Python tetap tidak kompatibel dengan session Node; fitur download/upload Node belum otomatis memakai session CAA.
 
 # Perubahan v1.14.0
 
@@ -14,6 +18,38 @@ Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session 
 - Penyimpanan session Python memakai atomic write dan permission owner-only. Error hanya menampilkan metadata aman.
 - Menambahkan unit test Python dan CI pada Python 3.11/3.12/3.13. Login live tetap harus diuji dari perangkat pengguna.
 
+## Login Instagram (CAA/Bloks)
+
+Jalur default:
+
+```bash
+node src/cli.js auth login
+```
+
+Masukkan username dan password pada prompt; password tidak menjadi argumen command. Untuk akun dengan 2FA:
+
+```bash
+node src/cli.js auth login USERNAME --two-factor
+```
+
+Untuk session lama yang tidak memiliki Bloks hash yang cocok, migrasi profil hanya dilakukan secara eksplisit:
+
+```bash
+node src/cli.js auth login USERNAME --migrate-app-profile
+```
+
+Verifikasi session tersimpan tanpa password login:
+
+```bash
+node src/cli.js auth verify
+node src/cli.js auth status
+```
+
+`auth verify` hanya memuat session lokal dan memanggil pembacaan identitas akun. Perintah ini tidak memanggil `login()`; jika session ditolak, Nexora berhenti dan tidak mencoba login ulang.
+
+Jalur Node lama tersedia melalui `node src/cli.js auth node-login`, tetapi SDK `instagram-private-api@1.46.1` menggunakan app profile Android lama yang sebelumnya menghasilkan `needs_upgrade`.
+
+**Batas penting:** session CAA Python disimpan di `auth_ig/instagrapi-settings.json` dan tidak kompatibel dengan session `instagram-private-api` di Node. Fitur download/upload Node belum otomatis memakai session CAA. Login CAA berhasil belum berarti upload Node sudah siap.
 # Perubahan v1.13.7
 
 - Memperluas diagnostik autentikasi untuk menelusuri rantai `Error.cause` hingga tiga lapisan pembungkus.

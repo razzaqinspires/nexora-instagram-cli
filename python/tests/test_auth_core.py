@@ -16,6 +16,7 @@ from nexora_instagram_auth.core import (
     perform_login,
     read_settings_file,
     safe_error_summary,
+    verify_saved_session,
 )
 
 
@@ -40,13 +41,22 @@ class FakeClient:
     def __init__(self, username: str):
         self.expected_username = username
         self.login_calls = 0
+        self.load_settings_calls = []
+        self.account_info_calls = 0
         self.challenge_code_handler = None
+
+    def load_settings(self, path: str, override_app_version: bool = False):
+        self.load_settings_calls.append({
+            "path": path,
+            "override_app_version": override_app_version,
+        })
 
     def login(self, username: str, password: str, verification_code: str = ""):
         self.login_calls += 1
         return password == "secret"
 
     def account_info(self):
+        self.account_info_calls += 1
         return FakeAccount(self.expected_username)
 
     def get_settings(self):
@@ -133,6 +143,7 @@ class AuthCoreTests(unittest.TestCase):
             )
             self.assertEqual(username, "xarvionex")
             self.assertEqual(client.login_calls, 1)
+            self.assertEqual(client.account_info_calls, 1)
             self.assertEqual(read_settings_file(session_path)["uuid"], "test-device")
 
     def test_login_does_not_persist_session_for_wrong_identity(self):
@@ -148,6 +159,58 @@ class AuthCoreTests(unittest.TestCase):
                 )
             self.assertFalse(session_path.exists())
             self.assertEqual(client.login_calls, 1)
+
+
+    def test_login_can_explicitly_migrate_saved_app_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            session_path = Path(temp) / "auth_ig" / "instagrapi-settings.json"
+            atomic_save_settings(session_path, {"old_profile": True})
+            client = FakeClient("xarvionex")
+            perform_login(
+                "xarvionex", "secret", session_path,
+                client_factory=lambda: client, migrate_app_profile=True,
+            )
+            self.assertTrue(client.load_settings_calls[0]["override_app_version"])
+
+    def test_login_does_not_override_saved_app_profile_by_default(self):
+        with tempfile.TemporaryDirectory() as temp:
+            session_path = Path(temp) / "auth_ig" / "instagrapi-settings.json"
+            atomic_save_settings(session_path, {"existing_profile": True})
+            client = FakeClient("xarvionex")
+            perform_login("xarvionex", "secret", session_path, client_factory=lambda: client)
+            self.assertFalse(client.load_settings_calls[0]["override_app_version"])
+
+    def test_verify_saved_session_never_calls_password_login(self):
+        with tempfile.TemporaryDirectory() as temp:
+            session_path = Path(temp) / "auth_ig" / "instagrapi-settings.json"
+            atomic_save_settings(session_path, {"authorization_data": {"private": "value"}})
+            client = FakeClient("xarvionex")
+            username = verify_saved_session(session_path, client_factory=lambda: client)
+            self.assertEqual(username, "xarvionex")
+            self.assertFalse(client.load_settings_calls[0]["override_app_version"])
+            self.assertEqual(client.login_calls, 0)
+            self.assertEqual(client.account_info_calls, 1)
+
+    def test_verify_saved_session_rejects_wrong_identity_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as temp:
+            session_path = Path(temp) / "auth_ig" / "instagrapi-settings.json"
+            atomic_save_settings(session_path, {"authorization_data": {"private": "original"}})
+            before = session_path.read_text(encoding="utf-8")
+            client = FakeClient("unexpected")
+            with self.assertRaisesRegex(RuntimeError, "identity does not match"):
+                verify_saved_session(
+                    session_path, client_factory=lambda: client, expected_username="xarvionex"
+                )
+            self.assertEqual(session_path.read_text(encoding="utf-8"), before)
+            self.assertEqual(client.login_calls, 0)
+
+    def test_verify_saved_session_requires_existing_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(FileNotFoundError):
+                verify_saved_session(
+                    Path(temp) / "missing.json",
+                    client_factory=lambda: FakeClient("xarvionex"),
+                )
 
 
 if __name__ == "__main__":

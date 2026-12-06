@@ -1,3 +1,12 @@
+# Release v1.15.0
+
+- Menjadikan autentikasi Python berbasis instagrapi CAA/Bloks sebagai jalur default untuk `auth login`; jalur Node lama tetap tersedia lewat `auth node-login`.
+- Menambahkan `auth verify` untuk memeriksa session CAA tersimpan tanpa memanggil `login()`, tanpa mengirim password, dan tanpa mencoba login ulang jika session ditolak.
+- Menambahkan opsi opt-in `--migrate-app-profile` untuk memperbarui app version, version code, dan Bloks hash pada session lama sambil mempertahankan identitas perangkat.
+- Memisahkan status session Python dan Node pada `auth status`; format session tetap tidak dicampur.
+- Menambahkan tes offline untuk verifikasi sesi, migrasi profil eksplisit, dan pemeriksaan identitas sebelum menyimpan pembaruan.
+- Login live tetap memerlukan pengujian manual pada perangkat dan akun pengguna; CI tidak menyimpan kredensial Instagram.
+
 # Release v1.14.1
 
 - Memperketat pemeriksaan symlink pada seluruh komponen jalur sesi Python, termasuk direktori induk sebelum dan sesudah pembuatan folder.

@@ -141,8 +141,13 @@ def perform_login(
     session_path: str | Path,
     verification_code: str = "",
     client_factory=None,
+    migrate_app_profile: bool = False,
 ) -> str:
-    """Login once using instagrapi's default CAA flow and persist a private session."""
+    """Login once through CAA and persist a private session.
+
+    Profile migration is opt-in because it updates the app version, version
+    code and Bloks hash while preserving the stored device identity.
+    """
     if not re.fullmatch(r"[A-Za-z0-9._]{1,30}", username or ""):
         raise ValueError("Instagram username format is invalid.")
     if not password:
@@ -161,7 +166,10 @@ def perform_login(
     client = client_factory()
     saved_settings = read_settings_file(session_path)
     if saved_settings is not None:
-        client.load_settings(str(session_path))
+        client.load_settings(
+            str(session_path),
+            override_app_version=migrate_app_profile,
+        )
 
     from getpass import getpass
 
@@ -186,4 +194,42 @@ def perform_login(
 
     settings = client.get_settings()
     atomic_save_settings(session_path, settings)
+    return actual_username
+
+
+def verify_saved_session(
+    session_path: str | Path,
+    client_factory=None,
+    expected_username: str = "",
+) -> str:
+    """Validate a saved session without calling login() or sending a password.
+
+    The only Instagram operation is account_info(). A rejected session raises
+    an error; it is never silently replaced by a fresh password login.
+    """
+    saved_settings = read_settings_file(session_path)
+    if saved_settings is None:
+        raise FileNotFoundError("No saved Python Instagram session was found.")
+
+    if client_factory is None:
+        _require_supported_instagrapi()
+        try:
+            from instagrapi import Client
+        except ImportError as exc:
+            raise RuntimeError(
+                "instagrapi is not installed. Install python/requirements.txt first."
+            ) from exc
+        client_factory = Client
+
+    client = client_factory()
+    client.load_settings(str(session_path))
+    account = client.account_info()
+    actual_username = getattr(account, "username", None)
+    if not isinstance(actual_username, str) or not actual_username:
+        raise RuntimeError("Instagram did not return an account identity.")
+    if expected_username and actual_username.casefold() != expected_username.casefold():
+        raise RuntimeError("Authenticated account identity does not match the expected username.")
+
+    # Update local session only after the server confirms the account identity.
+    atomic_save_settings(session_path, client.get_settings())
     return actual_username

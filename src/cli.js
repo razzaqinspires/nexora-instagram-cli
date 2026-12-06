@@ -1216,8 +1216,11 @@ Perintah:
   npm start
       Buka menu interaktif.
 
-  node src/cli.js auth login [username]
-      Login Instagram dan simpan session lokal.
+  node src/cli.js auth login [username] [--two-factor] [--migrate-app-profile]
+      Login melalui Python CAA/Bloks dan simpan session Python secara privat.
+
+  node src/cli.js auth node-login [username]
+      Pakai jalur Node legacy instagram-private-api (kompatibilitas; hindari bila mendapat needs_upgrade).
 
   node src/cli.js auth status [--local]
       Tampilkan status session; --local tidak menghubungi Instagram.
@@ -1233,6 +1236,9 @@ Perintah:
 
   node src/cli.js auth python-login [username] [--two-factor]
       Jalankan fallback Python CAA; session disimpan terpisah dari engine Node.
+
+  node src/cli.js auth verify
+      Verifikasi session CAA tersimpan tanpa mengirim password atau memulai login.
 
   node src/cli.js auth python-status
       Periksa metadata session Python tanpa membaca isi session.
@@ -1340,14 +1346,21 @@ async function handleAuthCommand(args, config) {
     }
     return;
   }
-  if (action === 'python-login') {
+  if (action === 'login' || action === 'python-login') {
     const username = args.slice(1).find((value) => !value.startsWith('--')) || '';
     const pythonArgs = [
       ...(username ? [username] : []),
-      ...(args.includes('--two-factor') ? ['--two-factor'] : [])
+      ...(args.includes('--two-factor') ? ['--two-factor'] : []),
+      ...(args.includes('--migrate-app-profile') ? ['--migrate-app-profile'] : [])
     ];
-    print('[AUTH] Mengaktifkan engine Python CAA secara eksplisit; engine Node tidak diubah.');
+    print('[AUTH] Login default memakai instagrapi CAA/Bloks melalui Python 3.11+.');
+    print('[AUTH] Session CAA disimpan terpisah; fitur Node lama belum memakai format session ini.');
     const code = await runPythonAuth('login', pythonArgs);
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
+  if (action === 'verify' || action === 'python-verify') {
+    const code = await runPythonAuth('verify');
     if (code !== 0) process.exitCode = code;
     return;
   }
@@ -1356,10 +1369,10 @@ async function handleAuthCommand(args, config) {
     if (code !== 0) process.exitCode = code;
     return;
   }
-  if (action === 'login') {
+  if (action === 'node-login') {
     const username = args[1] || '';
     const result = await loginInstagram(config, ROOT, username);
-    print(`[OK] Login berhasil untuk @${result.username}; identitas akun tidak ditulis ke config yang dapat masuk Git.`);
+    print(`[OK] Legacy Node login berhasil untuk @${result.username}; identitas akun tidak ditulis ke config yang dapat masuk Git.`);
     return;
   }
   if (action === 'import') {
@@ -1370,6 +1383,8 @@ async function handleAuthCommand(args, config) {
     return;
   }
   if (action === 'status' || action === 'check') {
+    const pythonStatus = await runPythonAuth('status').catch(() => 1);
+    if (pythonStatus !== 0) print('[WARN] Status session Python tidak dapat dibaca; lanjut memeriksa session Node.');
     const localOnly = args.includes('--local');
     const status = await getInstagramSessionStatus(config, ROOT);
     if (!status.exists) {
@@ -1409,7 +1424,7 @@ async function interactiveMenu(config) {
     print('1. Search Instagram');
     print('2. Download URL');
     print('3. Jalankan target dari config');
-    print('4. Login Instagram / simpan session');
+    print('4. Login Instagram via CAA/Bloks / simpan session Python');
     print('5. Status session');
     print('6. Logout Instagram');
     print('7. Lihat config');
@@ -1460,8 +1475,7 @@ async function interactiveMenu(config) {
   } else if (choice === '3') {
     await runConfiguredTarget(config);
   } else if (choice === '4') {
-    const result = await loginInstagram(config, ROOT, values.username.trim());
-    print(`[OK] Login berhasil untuk @${result.username}; username tidak disimpan ke config Git.`);
+    await handleAuthCommand(['login', values.username.trim()], config);
   } else if (choice === '5') {
     await handleAuthCommand(['status'], config);
   } else if (choice === '6') {
