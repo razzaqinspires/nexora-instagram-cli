@@ -1,3 +1,14 @@
+# Release v1.14.0
+
+- Menambahkan engine autentikasi Python terisolasi berbasis instagrapi==3.2.26 dengan CAA/Bloks sebagai jalur login default.
+- Menambahkan perintah auth python-login, auth python-status, dan auth python-diagnose; proses Python dipanggil tanpa shell dan password tidak pernah dikirim sebagai argumen proses.
+- Menyimpan session Python pada auth_ig/instagrapi-settings.json, terpisah dari session instagram-private-api agar format tidak tercampur.
+- Penyimpanan session Python memakai atomic replace, permission owner-only, dan penolakan symlink.
+- Menambahkan ringkasan error berbasis allow-list; pesan exception mentah, response body, cookie, token, password, dan kode verifikasi tidak dicetak.
+- Menambahkan pengujian Python offline serta CI pada Python 3.11, 3.12, dan 3.13.
+- Tidak menjalankan login otomatis setelah gagal, tidak mengulang request saat rate-limit, dan tidak mengubah engine Node yang sudah ada.
+- Login live belum diverifikasi dari CI; pengguna harus menjalankan satu percobaan pada terminal lokal.
+
 # Release v1.13.7
 
 - Memperluas diagnostik autentikasi untuk menelusuri rantai `Error.cause` hingga tiga lapisan pembungkus.

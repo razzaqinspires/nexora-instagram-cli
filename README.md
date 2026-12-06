@@ -1,6 +1,14 @@
-# Nexora Instagram CLI v1.13.7
+# Nexora Instagram CLI v1.14.0
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
+
+# Perubahan v1.14.0
+
+- Menambahkan fallback autentikasi Python menggunakan instagrapi==3.2.26, Python 3.11+, dan CAA/Bloks sebagai jalur utama.
+- Menambahkan auth python-login, auth python-status, dan auth python-diagnose.
+- Session Python disimpan terpisah dari session Node pada auth_ig/instagrapi-settings.json; formatnya belum dapat digunakan oleh fitur download/upload Node.
+- Penyimpanan session Python memakai atomic write dan permission owner-only. Error hanya menampilkan metadata aman.
+- Menambahkan unit test Python dan CI pada Python 3.11/3.12/3.13. Login live tetap harus diuji dari perangkat pengguna.
 
 # Perubahan v1.13.7
 
@@ -184,7 +192,7 @@ CLI ini mempertahankan format state tersebut agar file session hasil `instagram-
 ## Persyaratan
 
 - Node.js 20+
-- Python 3 + pip untuk `yt-dlp` dan `gallery-dl`
+- Python 3 + pip untuk `yt-dlp` dan `gallery-dl`; Python 3.11+ untuk engine login CAA opsional
 - FFmpeg dan ffprobe diperlukan untuk fitur upload video (membuat cover dan konversi format); FFmpeg juga disarankan untuk download.
 
 ## Instalasi Linux / Termux
@@ -203,7 +211,43 @@ Jika pip menolak instalasi global karena PEP 668, gunakan virtual environment at
 
 ## Login dan session
 
-Login pertama kali (v1.13.7 memakai launcher key bootstrap sebelum endpoint login legacy):
+### Fallback autentikasi Python (CAA/Bloks)
+
+Engine Node instagram-private-api@1.46.1 tetap memakai login legacy dan sudah ditolak dengan needs_upgrade pada akun yang diuji. Fallback Python menggunakan instagrapi==3.2.26, yang menjalankan CAA/Bloks sebagai jalur login default. Upstream mensyaratkan Python 3.11+ dan private HTTP/2 melalui curl_cffi.
+
+Instalasi di lingkungan Linux/macOS:
+
+```bash
+python3 --version
+python3 -m venv .venv-instagram
+source .venv-instagram/bin/activate
+python -m pip install -r python/requirements.txt
+node src/cli.js auth python-diagnose
+```
+
+Jalankan satu percobaan login:
+
+```bash
+node src/cli.js auth python-login xarvionex
+# atau
+npm run auth:python
+```
+
+Untuk akun yang memang meminta kode 2FA:
+
+```bash
+node src/cli.js auth python-login xarvionex --two-factor
+```
+
+Username dapat diberikan sebagai argumen; password dan kode verifikasi dimasukkan melalui prompt tersembunyi. Challenge email/SMS yang didukung library meminta kode melalui prompt. Checkpoint yang memerlukan tindakan manual harus diselesaikan lewat aplikasi/situs Instagram resmi. HTTP 429 berarti hentikan percobaan; tidak ada retry otomatis.
+
+Session Python disimpan di auth_ig/instagrapi-settings.json dengan permission terbatas. File itu berbeda format dengan auth_ig/session.json milik instagram-private-api dan **tidak dapat langsung dipakai oleh modul download/upload Node**. Perintah ini menguji engine login CAA secara terpisah; integrasi sesi lintas-engine memerlukan adapter dan pengujian tersendiri. Login sukses dari Python belum membuktikan bahwa fitur publishing Node dapat menggunakan sesi tersebut.
+
+Instalasi instagrapi memakai dependency curl_cffi; ketersediaan wheel/runtime bergantung pada platform. CI proyek mengujinya di Ubuntu, bukan Android/Termux. Jika dependency native gagal dipasang di Termux, jangan memaksa instalasi dengan mematikan pemeriksaan build; jalankan fallback ini di lingkungan Python 3.11+ yang kompatibel.
+
+### Login engine Node (legacy)
+
+Login pertama kali pada engine Node (v1.13.7 memakai launcher key bootstrap sebelum endpoint login legacy):
 
 ```bash
 node src/cli.js auth login
@@ -233,7 +277,7 @@ Probe hanya menguji apakah launcher memberikan password-encryption key. Probe **
 
 **Batas login versi 1.13.6:** dependency `instagram-private-api@1.46.1` masih mengirim app version Android `222.0.0.13.114` (build code `350696709`) dan mengirim login ke `POST /api/v1/accounts/login/`. Launcher bootstrap hanya menyiapkan kunci enkripsi; ia tidak mengganti endpoint atau protokol login. Bila Instagram membalas `Your version of Instagram is out of date`, jangan ulangi login berkali-kali. Diagnosis ini akan mencatat versi klien dan detail HTTP yang sudah disaring.
 
-Kandidat migrasi CAA yang lebih baru, `igflare`, memakai session dan API client berbeda serta memerlukan Node.js 22+. Session dari `instagram-private-api` tidak dapat dipakai langsung olehnya. Karena itu engine tersebut belum dipasang sebagai pengganti otomatis pada rilis ini; migrasi harus mencakup adapter pencarian, media, upload, session, dan pengujian akun nyata.
+Engine CAA Python dipilih sebagai fallback pertama karena dokumentasi upstream instagrapi menyediakan alur CAA bawaan dan API login yang terdokumentasi. Ini bukan pengganti otomatis engine Node: format session berbeda, dan login live belum dibuktikan berhasil pada akun ini.
 
 Referensi teknis:
 - https://github.com/dilame/instagram-private-api/blob/master/src/core/constants.ts
@@ -454,6 +498,11 @@ nexora-instagram-cli/
 ├── config/config.example.json  # template bawaan yang dilacak Git
 ├── config/config.json          # dibuat lokal; diabaikan Git
 ├── downloads/
+├── python/
+│   ├── auth_fallback.py
+│   ├── requirements.txt
+│   ├── nexora_instagram_auth/
+│   └── tests/
 ├── src/
 │   ├── cli.js
 │   ├── instagram-publish-policy.js
@@ -571,6 +620,6 @@ node src/cli.js autopilot --status
 - Jika terminal mati dan kembali aktif saat jendela slot yang sama masih terbuka, job dapat diproses segera. Jika seluruh jendela itu sudah lewat, job dipindahkan ke slot kosong berikutnya. Sistem tidak memborong semua jadwal yang terlewat dalam satu waktu.
 - Lock file mencegah dua instance autopilot berjalan bersamaan. Riwayat URL hanya ditandai selesai setelah upload sukses.
 
-**Verifikasi v1.13.7:** `npm run check` berhasil dan 78/78 unit test lulus (CI Node.js 20 dan 22). Login serta upload nyata ke akun Instagram belum diverifikasi pada proses build.
+**Verifikasi v1.13.7 sebelum penambahan fallback:** `npm run check` berhasil dan pengguna melaporkan 80/80 unit test Node lulus. Rilis v1.14.0 menambahkan CI Python 3.11/3.12/3.13 untuk tes offline; login dan upload nyata tetap memerlukan pengujian akun secara manual.
 
 **Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.

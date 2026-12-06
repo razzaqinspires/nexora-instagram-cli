@@ -1,9 +1,9 @@
 {
   "name": "nexora-instagram-cli",
-  "version": "1.13.7",
+  "version": "1.14.0",
   "private": true,
   "type": "module",
-  "description": "Standalone Instagram CLI with guarded legacy login diagnostics, persistent scheduling, autonomous Reel discovery and XARVIONEX branding.",
+  "description": "Standalone Instagram CLI with Node.js media workflows and an isolated Python CAA authentication fallback.",
   "engines": {
     "node": ">=20.0.0"
   },
@@ -21,7 +21,8 @@
     "autopilot:once": "node src/cli.js autopilot --once",
     "queue": "node src/cli.js queue",
     "auth:diagnose": "node src/cli.js auth diagnose",
-    "auth:probe": "node src/cli.js auth diagnose --probe"
+    "auth:probe": "node src/cli.js auth diagnose --probe",
+    "auth:python": "node src/cli.js auth python-login"
   },
   "dependencies": {
     "cheerio": "1.0.0",

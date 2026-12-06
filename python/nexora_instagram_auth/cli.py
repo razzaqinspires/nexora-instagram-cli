@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import argparse
+import getpass
+import os
+import platform
+import sys
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+
+from .core import (
+    default_session_path,
+    perform_login,
+    read_settings_file,
+    safe_error_summary,
+)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_SESSION = default_session_path(PROJECT_ROOT)
+PINNED_VERSION = "3.2.26"
+
+
+def _session_path(value: str | None) -> Path:
+    if not value:
+        return DEFAULT_SESSION
+    candidate = Path(value).expanduser()
+    return candidate if candidate.is_absolute() else (PROJECT_ROOT / candidate)
+
+
+def _diagnose(session_path: Path) -> int:
+    try:
+        installed = version("instagrapi")
+    except PackageNotFoundError:
+        installed = "not-installed"
+
+    print("[PYTHON AUTH DIAGNOSTICS]")
+    print(f"[ENV] Python: {platform.python_version()} ({sys.platform})")
+    print(f"[SDK] instagrapi: {installed} (pinned project version: {PINNED_VERSION})")
+    print(f"[SESSION] Python settings file: {'present' if session_path.is_file() else 'absent'}")
+    print("[INFO] Diagnostic is offline; it does not contact Instagram or read session contents.")
+    if sys.version_info < (3, 11):
+        print("[WARNING] Python 3.11 or newer is required.")
+        return 1
+    if installed == "not-installed":
+        print("[MISSING] Install dependencies with: python -m pip install -r python/requirements.txt")
+        return 1
+    return 0
+
+
+def _status(session_path: Path) -> int:
+    if session_path.is_symlink():
+        print("[ERROR] Session path is a symbolic link; refusing to inspect it.")
+        return 1
+    if not session_path.is_file():
+        print(f"[SESSION] No Python session found: {session_path}")
+        return 0
+    stat = session_path.stat()
+    print(f"[SESSION] Python session exists: {session_path}")
+    print(f"[SESSION] Size: {stat.st_size} bytes")
+    if os.name != "nt":
+        mode = stat.st_mode & 0o777
+        print(f"[SECURITY] File permissions: {mode:04o}")
+        if mode & 0o077:
+            print("[WARNING] Session permissions are broader than owner-only.")
+    print("[INFO] Session contents were not read or displayed.")
+    return 0
+
+
+def _login(args: argparse.Namespace, session_path: Path) -> int:
+    if sys.version_info < (3, 11):
+        print("[ERROR] Python 3.11 or newer is required for the pinned instagrapi release.")
+        return 1
+
+    username = args.username or os.environ.get("IG_USERNAME") or input("Instagram username: ").strip()
+    password = os.environ.get("IG_PASSWORD") or getpass.getpass("Instagram password (input hidden): ")
+    if not password:
+        print("[ERROR] Password is empty.")
+        return 1
+
+    verification_code = ""
+    if args.two_factor:
+        verification_code = getpass.getpass("Instagram 2FA / backup code (input hidden): ").strip()
+        if not verification_code:
+            print("[ERROR] Two-factor code is empty.")
+            return 1
+
+    print("[LOGIN] Starting one login attempt through instagrapi CAA (Bloks) default flow.")
+    print("[LOGIN] No legacy-first retry, proxy rotation, fingerprint override, or automatic retry is enabled.")
+    try:
+        actual_username = perform_login(
+            username=username,
+            password=password,
+            session_path=session_path,
+            verification_code=verification_code,
+        )
+    except KeyboardInterrupt:
+        print("\n[STOP] Login was interrupted. No success is assumed.")
+        return 130
+    except Exception as error:
+        summary = safe_error_summary(error)
+        details = [
+            f"HTTP {summary['status_code']}" if summary["status_code"] else None,
+            summary["error_type"],
+            summary["exception_class"],
+        ]
+        details = " · ".join(part for part in details if part) or "UnknownError"
+        if summary["status_code"] == 429 or summary["exception_class"] in {
+            "PleaseWaitFewMinutes",
+            "RateLimitError",
+        }:
+            print(f"[RATE LIMIT] Instagram is throttling this attempt. Stop; do not retry now. Safe details: {details}")
+        elif summary["exception_class"] in {
+            "ChallengeRequired",
+            "ChallengeError",
+            "ChallengeRedirection",
+            "TwoFactorRequired",
+        }:
+            print(f"[CHALLENGE] Instagram requires additional verification or manual review. Use the official app/site. Safe details: {details}")
+        else:
+            print(f"[ERROR] Python CAA login failed. Safe details: {details}")
+        print("[SECURITY] Raw exception text, response bodies, cookies, tokens, password and verification codes were not printed.")
+        return 1
+
+    print(f"[OK] Python CAA login verified for @{actual_username}.")
+    print(f"[OK] Python session saved privately: {session_path}")
+    print("[NOTICE] This Python session format is separate from the Node instagram-private-api session.")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Nexora Instagram Python CAA authentication fallback")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    login = subparsers.add_parser("login", help="Perform one CAA login attempt")
+    login.add_argument("username", nargs="?", help="Instagram username (not a password)")
+    login.add_argument("--two-factor", action="store_true", help="Prompt for a current 2FA/backup code before login")
+    login.add_argument("--session-file", help="Override the private settings file path")
+
+    status = subparsers.add_parser("status", help="Inspect Python session metadata only")
+    status.add_argument("--session-file", help="Override the private settings file path")
+
+    diagnose = subparsers.add_parser("diagnose", help="Run offline Python dependency diagnostics")
+    diagnose.add_argument("--session-file", help="Override the private settings file path")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    session_path = _session_path(getattr(args, "session_file", None))
+    if args.command == "diagnose":
+        return _diagnose(session_path)
+    if args.command == "status":
+        return _status(session_path)
+    if args.command == "login":
+        return _login(args, session_path)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

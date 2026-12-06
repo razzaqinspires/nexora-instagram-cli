@@ -19,3 +19,10 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 /config/config.json
+
+# Python authentication fallback
+.venv/
+.venv-*/
+__pycache__/
+*.py[cod]
+.pytest_cache/

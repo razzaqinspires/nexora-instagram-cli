@@ -6,7 +6,7 @@ import process from 'node:process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { execFile as execFileCallback } from 'node:child_process';
+import { execFile as execFileCallback, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import * as cheerio from 'cheerio';
@@ -32,6 +32,45 @@ import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
 
 const execFile = promisify(execFileCallback);
+
+async function runPythonAuth(action, args = []) {
+  const script = path.join(ROOT, 'python', 'auth_fallback.py');
+  if (!fs.existsSync(script)) throw new Error('Modul fallback Python tidak ditemukan.');
+
+  const candidates = process.env.NEXORA_PYTHON
+    ? [[process.env.NEXORA_PYTHON, []]]
+    : process.platform === 'win32'
+      ? [['py', ['-3']], ['python', []]]
+      : [['python3', []], ['python', []]];
+  const scriptArgs = ['-u', script, action, ...args];
+
+  return new Promise((resolve, reject) => {
+    const attempt = (index) => {
+      if (index >= candidates.length) {
+        reject(new Error('Python tidak ditemukan. Instal Python 3.11+ atau set NEXORA_PYTHON ke executable Python.'));
+        return;
+      }
+      const [command, prefix] = candidates[index];
+      const child = spawn(command, [...prefix, ...scriptArgs], {
+        cwd: ROOT, env: process.env, stdio: 'inherit', windowsHide: true
+      });
+      let didSpawn = false;
+      let settled = false;
+      child.once('spawn', () => { didSpawn = true; });
+      child.once('error', (error) => {
+        if (!didSpawn && error.code === 'ENOENT' && index + 1 < candidates.length) {
+          attempt(index + 1);
+          return;
+        }
+        if (!settled) { settled = true; reject(error); }
+      });
+      child.once('close', (code) => {
+        if (!settled) { settled = true; resolve(Number.isInteger(code) ? code : 1); }
+      });
+    };
+    attempt(0);
+  });
+}
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = path.join(ROOT, 'config', 'config.json');
 const CONFIG_TEMPLATE_PATH = path.join(ROOT, 'config', 'config.example.json');
@@ -1190,7 +1229,16 @@ Perintah:
       Logout dan hapus session lokal. --local hanya menghapus salinan lokal.
 
   node src/cli.js auth diagnose [--probe]
-      Periksa versi SDK; --probe hanya menguji launcher/sync tanpa mengirim password.
+      Periksa SDK Node; --probe hanya menguji launcher/sync tanpa mengirim password.
+
+  node src/cli.js auth python-login [username] [--two-factor]
+      Jalankan fallback Python CAA; session disimpan terpisah dari engine Node.
+
+  node src/cli.js auth python-status
+      Periksa metadata session Python tanpa membaca isi session.
+
+  node src/cli.js auth python-diagnose
+      Periksa runtime Python dan versi instagrapi secara offline.
 
   node src/cli.js search <keyword|#hashtag|@username> [--type all|reel|post|profile]
       Cari tautan publik; pencarian @username memakai sesi jika tersedia.
@@ -1292,6 +1340,22 @@ async function handleAuthCommand(args, config) {
     }
     return;
   }
+  if (action === 'python-login') {
+    const username = args.slice(1).find((value) => !value.startsWith('--')) || '';
+    const pythonArgs = [
+      ...(username ? [username] : []),
+      ...(args.includes('--two-factor') ? ['--two-factor'] : [])
+    ];
+    print('[AUTH] Mengaktifkan engine Python CAA secara eksplisit; engine Node tidak diubah.');
+    const code = await runPythonAuth('login', pythonArgs);
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
+  if (action === 'python-status' || action === 'python-diagnose') {
+    const code = await runPythonAuth(action === 'python-status' ? 'status' : 'diagnose');
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
   if (action === 'login') {
     const username = args[1] || '';
     const result = await loginInstagram(config, ROOT, username);
@@ -1333,7 +1397,7 @@ async function handleAuthCommand(args, config) {
     print(result.message);
     return;
   }
-  throw new Error('Gunakan: auth login [username] | auth status | auth import <path> | auth logout [--local]');
+  throw new Error('Gunakan: auth login [username] | auth python-login [username] [--two-factor] | auth python-status | auth python-diagnose | auth status | auth import <path> | auth logout [--local]');
 }
 
 async function interactiveMenu(config) {

@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from nexora_instagram_auth.core import (
+    atomic_save_settings,
+    default_session_path,
+    perform_login,
+    read_settings_file,
+    safe_error_summary,
+)
+
+
+class FakeResponse:
+    def __init__(self, status_code: int):
+        self.status_code = status_code
+
+
+class FakeInstagramError(Exception):
+    def __init__(self, message: str, status_code: int, error_type: str):
+        super().__init__(message)
+        self.response = FakeResponse(status_code)
+        self.error_type = error_type
+
+
+class FakeAccount:
+    def __init__(self, username: str):
+        self.username = username
+
+
+class FakeClient:
+    def __init__(self, username: str):
+        self.expected_username = username
+        self.login_calls = 0
+        self.challenge_code_handler = None
+
+    def login(self, username: str, password: str, verification_code: str = ""):
+        self.login_calls += 1
+        return username == self.expected_username and password == "secret"
+
+    def account_info(self):
+        return FakeAccount(self.expected_username)
+
+    def get_settings(self):
+        return {"uuid": "test-device", "authorization_data": {"test": "private"}}
+
+
+class AuthCoreTests(unittest.TestCase):
+    def test_safe_error_summary_keeps_allowlisted_metadata_only(self):
+        error = FakeInstagramError("private response and credential text", 400, "needs_upgrade")
+        result = safe_error_summary(error)
+        self.assertEqual(result["status_code"], 400)
+        self.assertEqual(result["error_type"], "needs_upgrade")
+        self.assertEqual(result["exception_class"], "FakeInstagramError")
+        self.assertNotIn("private response", json.dumps(result))
+
+    def test_safe_error_summary_reads_nested_status_and_class(self):
+        outer = RuntimeError("must not be logged")
+        outer.__cause__ = FakeInstagramError("secret body", 429, "rate_limit_error")
+        result = safe_error_summary(outer)
+        self.assertEqual(result["status_code"], 429)
+        self.assertEqual(result["error_type"], "rate_limit_error")
+        self.assertEqual(result["exception_class"], "FakeInstagramError")
+
+    def test_atomic_session_save_and_read(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "auth_ig" / "session.json"
+            saved = atomic_save_settings(path, {"uuids": {"device_id": "test"}, "authorization_data": {}})
+            self.assertEqual(read_settings_file(saved)["uuids"]["device_id"], "test")
+            if os.name != "nt":
+                self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(saved.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_refuses_symlink_session_target(self):
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks unavailable")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real = root / "real.json"
+            real.write_text("{}", encoding="utf-8")
+            link = root / "link.json"
+            try:
+                link.symlink_to(real)
+            except OSError:
+                self.skipTest("symlink creation not permitted")
+            with self.assertRaises(ValueError):
+                atomic_save_settings(link, {"test": True})
+            with self.assertRaises(ValueError):
+                read_settings_file(link)
+
+    def test_default_session_is_separate_from_node_session(self):
+        path = default_session_path("/tmp/nexora")
+        self.assertEqual(path.as_posix(), "/tmp/nexora/auth_ig/instagrapi-settings.json")
+        self.assertNotEqual(path.name, "session.json")
+
+    def test_login_verifies_identity_before_persisting_settings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            session_path = Path(temp) / "auth_ig" / "instagrapi-settings.json"
+            client = FakeClient("xarvionex")
+            username = perform_login(
+                "xarvionex",
+                "secret",
+                session_path,
+                client_factory=lambda: client,
+            )
+            self.assertEqual(username, "xarvionex")
+            self.assertEqual(client.login_calls, 1)
+            self.assertEqual(read_settings_file(session_path)["uuid"], "test-device")
+
+    def test_login_does_not_persist_session_for_wrong_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            session_path = Path(temp) / "auth_ig" / "instagrapi-settings.json"
+            client = FakeClient("another_account")
+            with self.assertRaisesRegex(RuntimeError, "identity does not match"):
+                perform_login(
+                    "xarvionex",
+                    "secret",
+                    session_path,
+                    client_factory=lambda: client,
+                )
+            self.assertFalse(session_path.exists())
+            self.assertEqual(client.login_calls, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
