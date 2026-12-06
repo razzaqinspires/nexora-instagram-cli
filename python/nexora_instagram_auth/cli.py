@@ -86,7 +86,7 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
             return 1
 
     print("[LOGIN] Starting one login attempt through instagrapi CAA (Bloks) default flow.")
-    print("[LOGIN] No legacy-first retry, proxy rotation, fingerprint override, or automatic retry is enabled.")
+    print("[LOGIN] No blind retry, proxy rotation, or fingerprint override is added by Nexora; instagrapi may follow an explicit CAA_LOGIN_FALLBACK marker returned by Instagram.")
     try:
         actual_username = perform_login(
             username=username,

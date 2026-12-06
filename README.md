@@ -239,7 +239,7 @@ Untuk akun yang memang meminta kode 2FA:
 node src/cli.js auth python-login xarvionex --two-factor
 ```
 
-Username dapat diberikan sebagai argumen; password dan kode verifikasi dimasukkan melalui prompt tersembunyi. Challenge email/SMS yang didukung library meminta kode melalui prompt. Checkpoint yang memerlukan tindakan manual harus diselesaikan lewat aplikasi/situs Instagram resmi. HTTP 429 berarti hentikan percobaan; tidak ada retry otomatis.
+Username dapat diberikan sebagai argumen; password dan kode verifikasi dimasukkan melalui prompt tersembunyi. Challenge email/SMS yang didukung library meminta kode melalui prompt. Checkpoint yang memerlukan tindakan manual harus diselesaikan lewat aplikasi/situs Instagram resmi. HTTP 429 berarti hentikan percobaan; Nexora tidak menambahkan retry buta. Sesuai dokumentasi upstream, instagrapi dapat melanjutkan ke tahap legacy hanya ketika respons CAA Instagram secara eksplisit mengandung marker CAA_LOGIN_FALLBACK.
 
 Session Python disimpan di auth_ig/instagrapi-settings.json dengan permission terbatas. File itu berbeda format dengan auth_ig/session.json milik instagram-private-api dan **tidak dapat langsung dipakai oleh modul download/upload Node**. Perintah ini menguji engine login CAA secara terpisah; integrasi sesi lintas-engine memerlukan adapter dan pengujian tersendiri. Login sukses dari Python belum membuktikan bahwa fitur publishing Node dapat menggunakan sesi tersebut.
 
