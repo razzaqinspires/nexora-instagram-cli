@@ -1,3 +1,9 @@
+# Release v1.14.1
+
+- Memperketat pemeriksaan symlink pada seluruh komponen jalur sesi Python, termasuk direktori induk sebelum dan sesudah pembuatan folder.
+- Menambahkan tes regresi untuk direktori sesi yang diarahkan melalui symlink; penulisan dan pembacaan sesi harus ditolak sebelum membuat file.
+- Tidak mengubah alur login, versi SDK, maupun format sesi.
+
 # Release v1.14.0
 
 - Menambahkan engine autentikasi Python terisolasi berbasis instagrapi==3.2.26 dengan CAA/Bloks sebagai jalur login default.

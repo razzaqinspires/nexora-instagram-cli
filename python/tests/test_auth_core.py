@@ -92,6 +92,26 @@ class AuthCoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read_settings_file(link)
 
+
+    def test_refuses_symlinked_parent_directory(self):
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks unavailable")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real_dir = root / "real"
+            real_dir.mkdir()
+            linked_dir = root / "linked"
+            try:
+                linked_dir.symlink_to(real_dir, target_is_directory=True)
+            except OSError:
+                self.skipTest("directory symlink creation not permitted")
+            target = linked_dir / "auth_ig" / "session.json"
+            with self.assertRaisesRegex(ValueError, "symbolic-link"):
+                atomic_save_settings(target, {"secret": "must-not-write"})
+            with self.assertRaisesRegex(ValueError, "symbolic-link"):
+                read_settings_file(target)
+            self.assertFalse((real_dir / "auth_ig").exists())
+
     def test_default_session_is_separate_from_node_session(self):
         path = default_session_path("/tmp/nexora")
         self.assertEqual(path.as_posix(), "/tmp/nexora/auth_ig/instagrapi-settings.json")

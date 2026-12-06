@@ -1,6 +1,10 @@
-# Nexora Instagram CLI v1.14.0
+# Nexora Instagram CLI v1.14.1
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
+
+# Perubahan v1.14.1
+
+- Pemeriksaan symlink kini mencakup seluruh komponen path sesi Python.
 
 # Perubahan v1.14.0
 

@@ -53,17 +53,33 @@ def safe_error_summary(error: BaseException) -> dict[str, Any]:
     }
 
 
+
+def _reject_symlink_components(path: str | Path) -> Path:
+    """Resolve an absolute lexical path while refusing symlinked components."""
+    target = Path(path).expanduser()
+    if not target.is_absolute():
+        target = Path.cwd() / target
+    target = Path(os.path.abspath(target))
+    current = Path(target.anchor)
+    for component in target.parts[1:]:
+        current = current / component
+        try:
+            metadata = current.lstat()
+        except FileNotFoundError:
+            continue
+        if os.path.islink(current):
+            raise ValueError("Session path contains a symbolic-link component.")
+    return target
+
+
 def atomic_save_settings(path: str | Path, settings: dict[str, Any]) -> Path:
     """Write private session settings atomically with restrictive permissions."""
-    target = Path(path).expanduser()
+    target = _reject_symlink_components(path)
     if not isinstance(settings, dict):
         raise TypeError("Session settings must be a JSON object.")
 
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if target.parent.is_symlink():
-        raise ValueError("Session directory must not be a symbolic link.")
-    if target.is_symlink():
-        raise ValueError("Session file must not be a symbolic link.")
+    target = _reject_symlink_components(target)
 
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{target.name}.",
@@ -92,9 +108,7 @@ def atomic_save_settings(path: str | Path, settings: dict[str, Any]) -> Path:
 
 
 def read_settings_file(path: str | Path) -> dict[str, Any] | None:
-    target = Path(path).expanduser()
-    if target.is_symlink():
-        raise ValueError("Session file must not be a symbolic link.")
+    target = _reject_symlink_components(path)
     if not target.exists():
         return None
     data = json.loads(target.read_text(encoding="utf-8"))
