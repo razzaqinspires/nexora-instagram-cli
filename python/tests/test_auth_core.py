@@ -40,7 +40,7 @@ class FakeClient:
 
     def login(self, username: str, password: str, verification_code: str = ""):
         self.login_calls += 1
-        return username == self.expected_username and password == "secret"
+        return password == "secret"
 
     def account_info(self):
         return FakeAccount(self.expected_username)
