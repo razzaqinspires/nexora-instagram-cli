@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+# Keep `python -m unittest discover -s python/tests` working from the repo root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nexora_instagram_auth.core import (
     atomic_save_settings,
