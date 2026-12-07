@@ -31,7 +31,7 @@ import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './in
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
-import { recordAuthSuccess, readAuthRegistry, recordAuthFailure } from './auth-registry.js';
+import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, isCompatibilityFailure } from './auth-registry.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -39,11 +39,15 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
   const script = path.join(ROOT, 'python', 'auth_fallback.py');
   if (!fs.existsSync(script)) throw new Error('Modul fallback Python tidak ditemukan.');
 
+  const localPython = process.platform === 'win32'
+    ? path.join(ROOT, '.venv', 'Scripts', 'python.exe')
+    : path.join(ROOT, '.venv', 'bin', 'python');
   const candidates = process.env.NEXORA_PYTHON
     ? [[process.env.NEXORA_PYTHON, []]]
-    : process.platform === 'win32'
-      ? [['py', ['-3']], ['python', []]]
-      : [['python3', []], ['python', []]];
+    : [
+      ...(fs.existsSync(localPython) ? [[localPython, []]] : []),
+      ...(process.platform === 'win32' ? [['py', ['-3']], ['python', []]] : [['python3', []], ['python', []]])
+    ];
   const scriptArgs = ['-u', script, action, ...args];
 
   return new Promise((resolve, reject) => {
@@ -1381,7 +1385,7 @@ async function handleAuthCommand(args, config) {
     } catch(error) {
       const safeMessage=safeConsoleText(error.message,320);
       await recordAuthFailure(ROOT,{provider:'node',username,reason:safeMessage});
-      if (!/needs_upgrade|out of date|menolak versi|identitas aplikasi klien|endpoint login legacy|HTTP 400/i.test(safeMessage)) {
+      if (!isCompatibilityFailure(safeMessage)) {
         print('[AUTH] Node.js gagal. Tidak ada fallback untuk challenge, rate limit, atau error ambigu.');
         process.exitCode=1; return;
       }

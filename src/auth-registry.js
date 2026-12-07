@@ -8,3 +8,8 @@ export async function readAuthRegistry(root){const p=await checked(path.join(awa
 export async function recordAuthSuccess(root,{provider,username,sessionFile}){if(!['node','python'].includes(provider))throw TypeError('Invalid provider.');const d=await dir(root),now=new Date().toISOString(),active={provider,username:usernameSafe(username),verifiedAt:now,sessionFile:String(sessionFile||'').slice(0,240)},data={schemaVersion:1,active,updatedAt:now},target=await checked(path.join(d,FILE)),tmp=await checked(path.join(d,'.'+FILE+'.'+process.pid+'.tmp'));await fs.writeFile(tmp,JSON.stringify(data,null,2)+'\n',{mode:0o600,flag:'wx'});if(process.platform!=='win32')await fs.chmod(tmp,0o600);await fs.rename(tmp,target);if(process.platform!=='win32')await fs.chmod(target,0o600);await event(root,{event:'provider_verified',...active});return data;}
 export async function recordAuthFailure(root,{provider,username,reason}){if(!['node','python'].includes(provider))throw TypeError('Invalid provider.');await event(root,{event:'provider_failed',provider,username:usernameSafe(username),reasonCode:/needs_upgrade|out of date|kompatibilitas/i.test(String(reason))?'client_incompatible':'authentication_failed'});}
 async function event(root,e){const p=await checked(path.join(await dir(root),LEDGER));await fs.appendFile(p,JSON.stringify({schemaVersion:1,timestamp:new Date().toISOString(),...e})+'\n',{encoding:'utf8',mode:0o600});if(process.platform!=='win32')await fs.chmod(p,0o600);}
+
+export function isCompatibilityFailure(value) {
+  const text = String(value || '');
+  return /needs_upgrade|ClientNeedsUpgradeError|version of Instagram is out of date|menolak versi|launcher\/sync.{0,80}404|404.{0,80}launcher\/sync/i.test(text);
+}

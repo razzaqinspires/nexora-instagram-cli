@@ -164,7 +164,7 @@ export function formatInstagramLoginFailure(error, sdkInfo = {}) {
   ].filter(Boolean).join(' · ') || 'Instagram request failed';
 
   const message = [error, error?.cause, error?.response?.body].map(item => typeof item?.message === 'string' ? item.message : typeof item === 'string' ? item : '').join(' ');
-  if (/Your version of Instagram is out of date|version of Instagram is out of date/i.test(message)) {
+  if (summary.errorType === 'needs_upgrade' || /Your version of Instagram is out of date|version of Instagram is out of date/i.test(message)) {
     const app = sdkInfo.appVersion ? ` SDK melaporkan appVersion ${sdkInfo.appVersion}${sdkInfo.appVersionCode ? ` (build ${sdkInfo.appVersionCode})` : ''}.` : '';
     return [
       'Instagram menolak versi/identitas aplikasi klien dan protokol autentikasi yang dikirim SDK.',
