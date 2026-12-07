@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.15.1",
+    "version": "1.16.0",
     "language": "id",
     "logLevel": "info"
   },
