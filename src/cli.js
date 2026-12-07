@@ -32,6 +32,7 @@ import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, ge
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, isCompatibilityFailure } from './auth-registry.js';
+import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -1222,14 +1223,15 @@ Perintah:
   npm start
       Buka menu interaktif.
 
-  node src/cli.js auth login [username] [--two-factor] [--migrate-app-profile]
-      Node.js primary; Python CAA fallback untuk kegagalan kompatibilitas client.
+  node src/cli.js auth login [username] [--provider auto|node|python] [--two-factor]
+      Auto memakai failover terjaga; provider node/python dapat dipilih eksplisit.
+      Password diminta melalui prompt tersembunyi, bukan argumen command.
 
   node src/cli.js auth node-login [username]
       Pakai jalur Node legacy instagram-private-api (kompatibilitas; hindari bila mendapat needs_upgrade).
 
-  node src/cli.js auth status [--local]
-      Tampilkan status session; --local tidak menghubungi Instagram.
+  node src/cli.js auth status [--local] [--provider auto|node|python]
+      Tampilkan kedua status session dan verifikasi provider aktif; --local bersifat offline.
 
   node src/cli.js auth import <path-session.json>
       Impor dan validasi state session dari selfbot.zip / instagram-private-api.
@@ -1246,8 +1248,9 @@ Perintah:
   node src/cli.js auth python-login [username] [--two-factor]
       Jalankan provider Python manual; session terpisah dari Node.
 
-  node src/cli.js auth verify
-      Verifikasi session CAA tersimpan tanpa mengirim password atau memulai login.
+  node src/cli.js auth verify [--provider auto|node|python]
+      Verifikasi provider aktif dari registry; gunakan --provider bila perlu memilih.
+      Perintah ini tidak menjalankan password login.
 
   node src/cli.js auth python-status
       Periksa metadata session Python tanpa membaca isi session.
@@ -1356,48 +1359,97 @@ async function handleAuthCommand(args, config) {
     return;
   }
   if (action === 'login') {
-    const username = args.slice(1).find(v => !v.startsWith('--')) || process.env.IG_USERNAME || await askLine('Instagram username: ');
+    const provider = getRequestedAuthProvider(args);
+    const username = getAuthUsername(args) || process.env.IG_USERNAME || await askLine('Instagram username: ');
     if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) throw new Error('Username Instagram tidak valid.');
+    const twoFactor = args.includes('--two-factor');
+    const migrateAppProfile = args.includes('--migrate-app-profile');
+
     const nodeStatus = await getInstagramSessionStatus(config, ROOT);
-    if (nodeStatus.exists) {
-      print('[AUTH] Memvalidasi session Node yang sudah ada...');
+    const pythonSession = path.join(ROOT, 'auth_ig', 'instagrapi-settings.json');
+    const hasPythonSession = fs.existsSync(pythonSession);
+
+    // An explicitly selected provider is never silently replaced by the other provider.
+    if (provider !== 'python' && nodeStatus.exists) {
+      print('[AUTH] Memvalidasi session Node.js yang sudah ada...');
       try {
         const restored = await restoreInstagramSession(config, ROOT, { quiet: true });
-        if (restored?.user?.username?.toLowerCase() !== username.toLowerCase()) throw new Error('Username session tidak cocok.');
+        if (restored?.user?.username?.toLowerCase() !== username.toLowerCase()) {
+          throw new Error('Username session tidak cocok.');
+        }
         await recordAuthSuccess(ROOT, { provider: 'node', username: restored.user.username, sessionFile: nodeStatus.file });
-        print('[AUTH] Session Node valid; login baru dilewati.'); return;
-      } catch { print('[AUTH] Session Node tidak valid atau identitas berbeda. Tidak melakukan login otomatis.'); process.exitCode=1; return; }
+        print('[AUTH] Session Node.js valid; login baru dilewati.');
+        return;
+      } catch (error) {
+        print('[AUTH] Session Node.js tidak valid atau identitas berbeda: ' + safeConsoleText(error.message, 180));
+        print('[AUTH] Session tidak dihapus dan login ulang otomatis tidak dilakukan. Periksa dahulu atau gunakan provider lain secara eksplisit.');
+        process.exitCode = 1;
+        return;
+      }
     }
-    const pythonSession = path.join(ROOT, 'auth_ig', 'instagrapi-settings.json');
-    if (fs.existsSync(pythonSession)) {
+
+    if (provider !== 'node' && hasPythonSession) {
       print('[AUTH] Memvalidasi session Python yang sudah ada...');
       const code = await runPythonAuth('verify', ['--username', username]);
-      if (code === 0) { await recordAuthSuccess(ROOT,{provider:'python',username,sessionFile:pythonSession}); print('[AUTH] Session Python valid; login baru dilewati.'); return; }
-      print('[AUTH] Session Python gagal diverifikasi. Periksa challenge/rate limit sebelum login baru.'); process.exitCode=1; return;
+      if (code === 0) {
+        await recordAuthSuccess(ROOT, { provider: 'python', username, sessionFile: pythonSession });
+        print('[AUTH] Session Python valid; login baru dilewati.');
+      } else {
+        print('[AUTH] Session Python gagal diverifikasi. Session dipertahankan; tidak ada login ulang otomatis.');
+        process.exitCode = code || 1;
+      }
+      return;
     }
+
+    if (provider === 'python') {
+      print('[AUTH] Provider dipilih secara eksplisit: Python / instagrapi CAA.');
+      const pythonArgs = ['login', username, ...(twoFactor ? ['--two-factor'] : []), ...(migrateAppProfile ? ['--migrate-app-profile'] : [])];
+      const code = await runPythonAuth('login', pythonArgs, { IG_USERNAME: username });
+      if (code === 0) {
+        await recordAuthSuccess(ROOT, { provider: 'python', username, sessionFile: pythonSession });
+        print('[AUTH] Provider aktif: Python.');
+      } else {
+        process.exitCode = code;
+      }
+      return;
+    }
+
+    if (provider === 'node') {
+      print('[AUTH] Provider dipilih secara eksplisit: Node.js / instagram-private-api.');
+      const result = await loginInstagram(config, ROOT, username);
+      await recordAuthSuccess(ROOT, { provider: 'node', username: result.username, sessionFile: config.session.file });
+      print('[AUTH] Provider aktif: Node.js.');
+      return;
+    }
+
     const password = process.env.IG_PASSWORD || await askSecret('Instagram password (input disembunyikan): ');
     if (!password) throw new Error('Password kosong.');
-    print('[AUTH] Provider utama: JavaScript / instagram-private-api.');
+    print('[AUTH] Mode auto: mencoba Node.js dahulu, lalu Python CAA hanya untuk penolakan kompatibilitas client yang eksplisit.');
     try {
       const result = await loginInstagram(config, ROOT, username, { password });
-      await recordAuthSuccess(ROOT,{provider:'node',username:result.username,sessionFile:config.session.file});
-      print('[AUTH] Provider aktif: Node.js.'); return;
-    } catch(error) {
-      const safeMessage=safeConsoleText(error.message,320);
-      await recordAuthFailure(ROOT,{provider:'node',username,reason:safeMessage});
+      await recordAuthSuccess(ROOT, { provider: 'node', username: result.username, sessionFile: config.session.file });
+      print('[AUTH] Provider aktif: Node.js.');
+      return;
+    } catch (error) {
+      const safeMessage = safeConsoleText(error.message, 320);
+      await recordAuthFailure(ROOT, { provider: 'node', username, reason: safeMessage });
       if (!isCompatibilityFailure(safeMessage)) {
         print('[AUTH] Node.js gagal. Tidak ada fallback untuk challenge, rate limit, atau error ambigu.');
-        process.exitCode=1; return;
+        process.exitCode = 1;
+        return;
       }
-      print('[AUTH] Kegagalan kompatibilitas Node terdeteksi; mencoba Python CAA satu kali.');
+      print('[AUTH] Penolakan kompatibilitas Node terdeteksi; mencoba Python CAA satu kali.');
     }
-    const code=await runPythonAuth('login',[username,...(args.includes('--two-factor')?['--two-factor']:[])],{IG_PASSWORD:password,IG_USERNAME:username});
-    if(code===0) {
-      await recordAuthSuccess(ROOT,{provider:'python',username,sessionFile:pythonSession});
+
+    const pythonArgs = ['login', username, ...(twoFactor ? ['--two-factor'] : []), ...(migrateAppProfile ? ['--migrate-app-profile'] : [])];
+    const code = await runPythonAuth('login', pythonArgs, { IG_PASSWORD: password, IG_USERNAME: username });
+    if (code === 0) {
+      await recordAuthSuccess(ROOT, { provider: 'python', username, sessionFile: pythonSession });
       print('[AUTH] Provider aktif: Python / instagrapi.');
     } else {
-      await recordAuthFailure(ROOT,{provider:'python',username,reason:'Python CAA login failed.'});
-      print('[AUTH] Kedua provider gagal. Session lokal tidak dihapus.'); process.exitCode=code;
+      await recordAuthFailure(ROOT, { provider: 'python', username, reason: 'Python CAA login failed.' });
+      print('[AUTH] Kedua provider gagal. Session lokal tidak dihapus.');
+      process.exitCode = code || 1;
     }
     return;
   }
@@ -1417,8 +1469,41 @@ async function handleAuthCommand(args, config) {
     return;
   }
   if (action === 'verify' || action === 'python-verify') {
-    const code = await runPythonAuth('verify');
-    if (code !== 0) process.exitCode = code;
+    const registry = await readAuthRegistry(ROOT);
+    const nodeStatus = await getInstagramSessionStatus(config, ROOT);
+    const pythonSession = path.join(ROOT, 'auth_ig', 'instagrapi-settings.json');
+    const pythonSessionExists = fs.existsSync(pythonSession);
+    const requested = action === 'python-verify' ? 'python' : getRequestedAuthProvider(args);
+    const provider = resolveVerificationProvider({
+      requested,
+      activeProvider: registry?.active?.provider || null,
+      nodeSessionExists: nodeStatus.exists,
+      pythonSessionExists
+    });
+    if (!provider) {
+      print('[SESSION] Tidak ada sesi Node.js atau Python untuk diverifikasi.');
+      process.exitCode = 1;
+      return;
+    }
+    if (provider === 'python') {
+      const expectedUsername = registry?.active?.provider === 'python' ? registry.active.username : '';
+      const code = await runPythonAuth('verify', expectedUsername ? ['--username', expectedUsername] : []);
+      if (code === 0) {
+        await recordAuthSuccess(ROOT, { provider: 'python', username: expectedUsername || 'unknown', sessionFile: pythonSession });
+      } else {
+        process.exitCode = code || 1;
+      }
+      return;
+    }
+    try {
+      const restored = await restoreInstagramSession(config, ROOT, { quiet: true });
+      if (!restored?.user?.username) throw new Error('Session Node.js tidak mengembalikan identitas akun.');
+      await recordAuthSuccess(ROOT, { provider: 'node', username: restored.user.username, sessionFile: nodeStatus.file });
+      print('[OK] Session Node.js valid untuk @' + restored.user.username + '.');
+    } catch (error) {
+      print('[INVALID] Session Node.js: ' + safeConsoleText(error.message, 240));
+      process.exitCode = 1;
+    }
     return;
   }
   if (action === 'python-status' || action === 'python-diagnose') {
@@ -1440,28 +1525,54 @@ async function handleAuthCommand(args, config) {
     return;
   }
   if (action === 'status' || action === 'check') {
-    const registry=await readAuthRegistry(ROOT);
-    if(registry?.active) print(`[AUTH] Provider aktif: ${registry.active.provider} · @${registry.active.username} · ${registry.active.verifiedAt}`);
-    else print('[AUTH] Registry belum memiliki provider aktif.');
-    const pythonStatus = await runPythonAuth('status').catch(() => 1);
-    if (pythonStatus !== 0) print('[WARN] Status session Python tidak dapat dibaca; lanjut memeriksa session Node.');
-    const localOnly = args.includes('--local');
-    const status = await getInstagramSessionStatus(config, ROOT);
-    if (!status.exists) {
-      print('[SESSION] Belum ada sesi tersimpan. Jalankan: node src/cli.js auth login');
-      return;
+    const registry = await readAuthRegistry(ROOT);
+    const nodeStatus = await getInstagramSessionStatus(config, ROOT);
+    const pythonSession = path.join(ROOT, 'auth_ig', 'instagrapi-settings.json');
+    const pythonSessionExists = fs.existsSync(pythonSession);
+    if (registry?.active) {
+      print('[AUTH] Provider terakhir terverifikasi: ' + registry.active.provider + ' · @' + registry.active.username + ' · ' + registry.active.verifiedAt);
+    } else {
+      print('[AUTH] Registry provider aktif belum tersedia.');
     }
-    print(`[SESSION] File ditemukan: ${status.file}`);
-    print(`[SESSION] Terakhir diubah: ${status.modifiedAt.toISOString()}`);
+    print('[NODE] Session: ' + (nodeStatus.exists ? 'tersedia · ' + nodeStatus.file + ' · ' + nodeStatus.modifiedAt.toISOString() : 'tidak ada'));
+    const pythonStatusCode = await runPythonAuth('status').catch(() => 1);
+    if (pythonStatusCode !== 0) print('[PYTHON] Status metadata tidak dapat dibaca; periksa instalasi Python.');
+    const localOnly = args.includes('--local');
     if (localOnly) {
       print('[INFO] Pemeriksaan lokal saja; tidak ada request ke Instagram.');
       return;
     }
+    let provider;
     try {
-      const restored = await restoreInstagramSession(config, ROOT);
-      print(`[OK] Session valid untuk @${restored.user.username}`);
+      provider = resolveVerificationProvider({
+        requested: getRequestedAuthProvider(args),
+        activeProvider: registry?.active?.provider || null,
+        nodeSessionExists: nodeStatus.exists,
+        pythonSessionExists
+      });
     } catch (error) {
-      print(`[INVALID] ${error.message}`);
+      print('[AMBIGUOUS] ' + error.message);
+      process.exitCode = 2;
+      return;
+    }
+    if (!provider) {
+      print('[SESSION] Tidak ada session lokal. Impor session WB selfbot atau jalankan auth login.');
+      return;
+    }
+    if (provider === 'python') {
+      const expectedUsername = registry?.active?.provider === 'python' ? registry.active.username : '';
+      const code = await runPythonAuth('verify', expectedUsername ? ['--username', expectedUsername] : []);
+      if (code !== 0) process.exitCode = code || 1;
+      else print('[OK] Session Python terverifikasi.');
+      return;
+    }
+    try {
+      const restored = await restoreInstagramSession(config, ROOT, { quiet: true });
+      if (!restored?.user?.username) throw new Error('Session Node.js tidak mengembalikan identitas akun.');
+      await recordAuthSuccess(ROOT, { provider: 'node', username: restored.user.username, sessionFile: nodeStatus.file });
+      print('[OK] Session Node.js valid untuk @' + restored.user.username);
+    } catch (error) {
+      print('[INVALID] Session Node.js: ' + safeConsoleText(error.message, 240));
       process.exitCode = 1;
     }
     return;
