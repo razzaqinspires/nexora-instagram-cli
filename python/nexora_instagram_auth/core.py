@@ -117,6 +117,44 @@ def read_settings_file(path: str | Path) -> dict[str, Any] | None:
     return data
 
 
+def import_saved_session(
+    source_path: str | Path,
+    session_path: str | Path,
+    *,
+    replace: bool = False,
+) -> Path:
+    """Copy an existing instagrapi settings file into Nexora's private session store.
+
+    Import is offline: it never contacts Instagram or prints session material.
+    The source file is left untouched.
+    """
+    source = _reject_symlink_components(source_path)
+    target = _reject_symlink_components(session_path)
+    if source == target:
+        raise ValueError("Source file is already the active Python session.")
+    if not source.is_file():
+        raise FileNotFoundError("The source session file does not exist or is not a regular file.")
+    if target.exists() and not replace:
+        raise FileExistsError("A Python session already exists; pass --replace to replace it.")
+
+    settings = read_settings_file(source)
+    authorization = settings.get("authorization_data") if settings else None
+    if (
+        not isinstance(settings, dict)
+        or not isinstance(settings.get("uuids"), dict)
+        or not isinstance(settings.get("device_settings"), dict)
+        or not isinstance(authorization, dict)
+        or not isinstance(authorization.get("sessionid"), str)
+        or not authorization["sessionid"].strip()
+    ):
+        raise ValueError(
+            "The source is not an authenticated instagrapi settings file. "
+            "Expected uuids, device_settings, and authorization_data.sessionid."
+        )
+
+    return atomic_save_settings(target, settings)
+
+
 def default_session_path(project_root: str | Path) -> Path:
     return Path(project_root) / "auth_ig" / "instagrapi-settings.json"
 

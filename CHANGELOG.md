@@ -1,3 +1,12 @@
+# Release v1.15.1
+
+- Menambahkan `auth python-import` untuk mengimpor settings/session hasil login `instagrapi` ke penyimpanan CAA Python secara lokal.
+- Memvalidasi struktur `uuids`, `device_settings`, dan `authorization_data.sessionid`; file Node `instagram-private-api` ditolak agar dua format tidak tertukar.
+- Impor memakai atomic write dan permission owner-only, menolak symlink, tidak menghubungi Instagram, tidak menampilkan nilai session, dan tidak menimpa session lama tanpa opsi `--replace`.
+- Verifikasi server dipisah ke `auth verify`, yang tetap hanya memanggil `account_info()` dan tidak menjalankan password login.
+- Menambahkan tes Python offline untuk impor, penolakan format Node, perlindungan overwrite, dan symlink.
+- Tidak mengubah alur login CAA atau mengklaim login live berhasil; hasil verifikasi bergantung pada session yang masih aktif.
+
 # Release v1.15.0
 
 - Menjadikan autentikasi Python berbasis instagrapi CAA/Bloks sebagai jalur default untuk `auth login`; jalur Node lama tetap tersedia lewat `auth node-login`.

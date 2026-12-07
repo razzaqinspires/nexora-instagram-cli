@@ -1228,6 +1228,9 @@ Perintah:
   node src/cli.js auth import <path-session.json>
       Impor dan validasi state session dari selfbot.zip / instagram-private-api.
 
+  node src/cli.js auth python-import <instagrapi-settings.json> [--replace]
+      Impor settings/session instagrapi ke engine Python secara lokal; verifikasi terpisah.
+
   node src/cli.js auth logout [--local]
       Logout dan hapus session lokal. --local hanya menghapus salinan lokal.
 
@@ -1359,6 +1362,14 @@ async function handleAuthCommand(args, config) {
     if (code !== 0) process.exitCode = code;
     return;
   }
+  if (action === 'python-import') {
+    if (!args[1]) throw new Error('Gunakan: auth python-import <instagrapi-settings.json> [--replace]');
+    const source = path.isAbsolute(args[1]) ? args[1] : path.resolve(process.cwd(), args[1]);
+    const pythonArgs = [source, ...(args.includes('--replace') ? ['--replace'] : [])];
+    const code = await runPythonAuth('import-session', pythonArgs);
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
   if (action === 'verify' || action === 'python-verify') {
     const code = await runPythonAuth('verify');
     if (code !== 0) process.exitCode = code;
@@ -1412,7 +1423,7 @@ async function handleAuthCommand(args, config) {
     print(result.message);
     return;
   }
-  throw new Error('Gunakan: auth login [username] | auth python-login [username] [--two-factor] | auth python-status | auth python-diagnose | auth status | auth import <path> | auth logout [--local]');
+  throw new Error('Gunakan: auth login [username] | auth python-login [username] [--two-factor] | auth python-import <path> [--replace] | auth python-status | auth python-diagnose | auth verify | auth status | auth import <path> | auth logout [--local]');
 }
 
 async function interactiveMenu(config) {

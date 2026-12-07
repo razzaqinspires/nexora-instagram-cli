@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .core import (
     default_session_path,
+    import_saved_session,
     perform_login,
     read_settings_file,
     safe_error_summary,
@@ -137,6 +138,30 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
 
 
 
+def _import_session(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        imported_path = import_saved_session(
+            args.source,
+            session_path,
+            replace=args.replace,
+        )
+    except FileExistsError as error:
+        print(f"[EXISTS] {error}")
+        return 1
+    except FileNotFoundError as error:
+        print(f"[ERROR] {error}")
+        return 1
+    except (TypeError, ValueError) as error:
+        print(f"[INVALID] {error}")
+        return 1
+
+    print("[OK] Existing instagrapi settings copied into Nexora's private Python session store.")
+    print(f"[OK] Destination: {imported_path}")
+    print("[INFO] Import was offline; Instagram was not contacted and the source file was not changed.")
+    print("[NEXT] Run: node src/cli.js auth verify")
+    return 0
+
+
 def _verify(session_path: Path) -> int:
     try:
         username = verify_saved_session(session_path)
@@ -185,6 +210,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     login.add_argument("--session-file", help="Override the private settings file path")
 
+    import_session = subparsers.add_parser(
+        "import-session", help="Import an existing instagrapi settings file offline"
+    )
+    import_session.add_argument("source", help="Path to a local instagrapi settings JSON file")
+    import_session.add_argument("--replace", action="store_true", help="Replace an existing Python session")
+
     verify = subparsers.add_parser("verify", help="Validate a saved session without password login")
     verify.add_argument("--session-file", help="Override the private settings file path")
 
@@ -203,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
         return _diagnose(session_path)
     if args.command == "status":
         return _status(session_path)
+    if args.command == "import-session":
+        return _import_session(args, session_path)
     if args.command == "verify":
         return _verify(session_path)
     if args.command == "login":

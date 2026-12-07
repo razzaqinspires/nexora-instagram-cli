@@ -359,6 +359,24 @@ node src/cli.js auth import /path/ke/auth_ig/session.json
 
 CLI membaca JSON, memulihkan state, memvalidasi akun melalui `account.currentUser()`, lalu menyimpan salinan ke lokasi `session.file` di config. File sumber tidak dihapus atau diubah.
 
+### Impor session instagrapi (Python CAA)
+
+Perintah `auth import` di atas hanya untuk state milik Node `instagram-private-api`. Untuk file settings hasil login `instagrapi`/Python, gunakan jalur terpisah:
+
+```bash
+node src/cli.js auth python-import /path/ke/instagrapi-settings.json
+node src/cli.js auth verify
+node src/cli.js auth python-status
+```
+
+Impor Python hanya memvalidasi struktur JSON secara lokal dan menyalin settings ke `auth_ig/instagrapi-settings.json` dengan permission owner-only. Impor tidak menghubungi Instagram, tidak menjalankan login, dan tidak mengubah file sumber. Setelah impor, `auth verify` memanggil `account_info()` untuk memeriksa apakah session masih berlaku; tidak mengirim password dan tidak mencoba login ulang. Gunakan `--replace` hanya jika memang ingin mengganti session Python yang sudah ada:
+
+```bash
+node src/cli.js auth python-import /path/ke/instagrapi-settings.json --replace
+```
+
+Kedua format session tetap terpisah. File settings mengandung kredensial sesi yang dapat memberi akses ke akun; jangan unggah, commit, atau bagikan file tersebut.
+
 ## Penggunaan
 
 Menu interaktif:

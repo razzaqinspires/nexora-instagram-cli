@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nexora_instagram_auth.core import (
     atomic_save_settings,
     default_session_path,
+    import_saved_session,
     perform_login,
     read_settings_file,
     safe_error_summary,
@@ -125,6 +126,66 @@ class AuthCoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symbolic-link"):
                 read_settings_file(target)
             self.assertFalse((real_dir / "auth_ig").exists())
+
+    def test_import_saved_instagrapi_session_copies_private_settings_offline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "selfbot-session.json"
+            source_settings = {
+                "uuids": {"phone_id": "test-phone-id"},
+                "authorization_data": {"sessionid": "redacted-test-session"},
+                "device_settings": {"app_version": "449.0.0.52.84"},
+                "user_agent": "test-agent",
+            }
+            source.write_text(json.dumps(source_settings), encoding="utf-8")
+            target = root / "auth_ig" / "instagrapi-settings.json"
+            imported = import_saved_session(source, target)
+            self.assertEqual(imported, target)
+            self.assertEqual(read_settings_file(target), source_settings)
+            self.assertEqual(json.loads(source.read_text(encoding="utf-8")), source_settings)
+            if os.name != "nt":
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(target.parent.stat().st_mode & 0o777, 0o700)
+
+    def test_import_rejects_node_or_unauthed_session_format(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "node-session.json"
+            source.write_text(json.dumps({"cookies": [], "deviceString": "node"}), encoding="utf-8")
+            target = root / "auth_ig" / "instagrapi-settings.json"
+            with self.assertRaisesRegex(ValueError, "authenticated instagrapi settings"):
+                import_saved_session(source, target)
+            self.assertFalse(target.exists())
+
+    def test_import_does_not_replace_existing_session_without_opt_in(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.json"
+            source.write_text(json.dumps({
+                "uuids": {},
+                "authorization_data": {"sessionid": "redacted-test-session"},
+                "device_settings": {},
+            }), encoding="utf-8")
+            target = root / "auth_ig" / "instagrapi-settings.json"
+            atomic_save_settings(target, {"existing": "preserve"})
+            with self.assertRaises(FileExistsError):
+                import_saved_session(source, target)
+            self.assertEqual(read_settings_file(target), {"existing": "preserve"})
+
+    def test_import_rejects_symlinked_source(self):
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks unavailable")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source_file = root / "real.json"
+            source_file.write_text("{}", encoding="utf-8")
+            link = root / "linked.json"
+            try:
+                link.symlink_to(source_file)
+            except OSError:
+                self.skipTest("symlink creation not permitted")
+            with self.assertRaises(ValueError):
+                import_saved_session(link, root / "auth_ig" / "instagrapi-settings.json")
 
     def test_default_session_is_separate_from_node_session(self):
         path = default_session_path("/tmp/nexora")
