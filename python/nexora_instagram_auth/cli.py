@@ -162,9 +162,9 @@ def _import_session(args: argparse.Namespace, session_path: Path) -> int:
     return 0
 
 
-def _verify(session_path: Path) -> int:
+def _verify(session_path: Path, expected_username: str = '') -> int:
     try:
-        username = verify_saved_session(session_path)
+        username = verify_saved_session(session_path, expected_username=expected_username)
     except FileNotFoundError:
         print(f"[SESSION] No Python session found: {session_path}")
         print("[NEXT] Run: node src/cli.js auth login")
@@ -218,6 +218,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify = subparsers.add_parser("verify", help="Validate a saved session without password login")
     verify.add_argument("--session-file", help="Override the private settings file path")
+    verify.add_argument("--username", default="", help="Require a matching saved account identity")
 
     status = subparsers.add_parser("status", help="Inspect Python session metadata only")
     status.add_argument("--session-file", help="Override the private settings file path")
@@ -237,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "import-session":
         return _import_session(args, session_path)
     if args.command == "verify":
-        return _verify(session_path)
+        return _verify(session_path, args.username)
     if args.command == "login":
         return _login(args, session_path)
     return 2

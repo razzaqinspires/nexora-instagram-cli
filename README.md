@@ -1,10 +1,20 @@
-# Nexora Instagram CLI v1.15.0
+# Nexora Instagram CLI v1.16.0
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
 
+# Perubahan v1.16.0
+
+- `auth login` memvalidasi session yang ada, mencoba Node.js sebagai primary, lalu Python CAA sebagai fallback satu kali hanya untuk kegagalan kompatibilitas client.
+- Kredensial diminta sekali; password diteruskan ke child process lokal bila fallback diperlukan dan tidak disimpan ke registry/log.
+- Challenge, 2FA yang belum selesai, HTTP 429, pembatalan, dan error ambigu tidak memicu fallback.
+- Registry provider aktif dan event ledger hanya menyimpan metadata non-rahasia.
+- Session Node/Python tetap terpisah; verifikasi Python memeriksa username yang diminta.
+- Registry menggunakan permission owner-only dan pemeriksaan symlink.
+- Login live tetap harus diuji di perangkat pengguna.
+
 # Perubahan v1.15.0
 
-- `auth login` memakai instagrapi CAA/Bloks sebagai jalur default; jalur Node lama tersedia lewat `auth node-login`.
+- `auth login` memakai orchestrator Node-first dan Python CAA fallback terbatas untuk inkompatibilitas client.
 - `auth verify` memeriksa session CAA tanpa mengirim password atau memulai login baru.
 - `--migrate-app-profile` memperbarui profil aplikasi lama hanya atas permintaan eksplisit.
 - `auth status` menampilkan status session Python dan Node secara terpisah.

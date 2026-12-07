@@ -14,6 +14,7 @@ import dotenv from 'dotenv';
 import { normalizeInstagramUrl, parseSelection, formatBytes } from './instagram-utils.js';
 import {
   askLine,
+  askSecret,
   loginInstagram,
   restoreInstagramSession,
   getInstagramSessionStatus,
@@ -30,10 +31,11 @@ import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './in
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
+import { recordAuthSuccess, readAuthRegistry, recordAuthFailure } from './auth-registry.js';
 
 const execFile = promisify(execFileCallback);
 
-async function runPythonAuth(action, args = []) {
+async function runPythonAuth(action, args = [], extraEnv = {}) {
   const script = path.join(ROOT, 'python', 'auth_fallback.py');
   if (!fs.existsSync(script)) throw new Error('Modul fallback Python tidak ditemukan.');
 
@@ -52,7 +54,7 @@ async function runPythonAuth(action, args = []) {
       }
       const [command, prefix] = candidates[index];
       const child = spawn(command, [...prefix, ...scriptArgs], {
-        cwd: ROOT, env: process.env, stdio: 'inherit', windowsHide: true
+        cwd: ROOT, env: { ...process.env, ...extraEnv }, stdio: 'inherit', windowsHide: true
       });
       let didSpawn = false;
       let settled = false;
@@ -1217,7 +1219,7 @@ Perintah:
       Buka menu interaktif.
 
   node src/cli.js auth login [username] [--two-factor] [--migrate-app-profile]
-      Login melalui Python CAA/Bloks dan simpan session Python secara privat.
+      Node.js primary; Python CAA fallback untuk kegagalan kompatibilitas client.
 
   node src/cli.js auth node-login [username]
       Pakai jalur Node legacy instagram-private-api (kompatibilitas; hindari bila mendapat needs_upgrade).
@@ -1238,7 +1240,7 @@ Perintah:
       Periksa SDK Node; --probe hanya menguji launcher/sync tanpa mengirim password.
 
   node src/cli.js auth python-login [username] [--two-factor]
-      Jalankan fallback Python CAA; session disimpan terpisah dari engine Node.
+      Jalankan provider Python manual; session terpisah dari Node.
 
   node src/cli.js auth verify
       Verifikasi session CAA tersimpan tanpa mengirim password atau memulai login.
@@ -1349,19 +1351,59 @@ async function handleAuthCommand(args, config) {
     }
     return;
   }
-  if (action === 'login' || action === 'python-login') {
-    const username = args.slice(1).find((value) => !value.startsWith('--')) || '';
-    const pythonArgs = [
-      ...(username ? [username] : []),
-      ...(args.includes('--two-factor') ? ['--two-factor'] : []),
-      ...(args.includes('--migrate-app-profile') ? ['--migrate-app-profile'] : [])
-    ];
-    print('[AUTH] Login default memakai instagrapi CAA/Bloks melalui Python 3.11+.');
-    print('[AUTH] Session CAA disimpan terpisah; fitur Node lama belum memakai format session ini.');
-    const code = await runPythonAuth('login', pythonArgs);
-    if (code !== 0) process.exitCode = code;
+  if (action === 'login') {
+    const username = args.slice(1).find(v => !v.startsWith('--')) || process.env.IG_USERNAME || await askLine('Instagram username: ');
+    if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) throw new Error('Username Instagram tidak valid.');
+    const nodeStatus = await getInstagramSessionStatus(config, ROOT);
+    if (nodeStatus.exists) {
+      print('[AUTH] Memvalidasi session Node yang sudah ada...');
+      try {
+        const restored = await restoreInstagramSession(config, ROOT, { quiet: true });
+        if (restored?.user?.username?.toLowerCase() !== username.toLowerCase()) throw new Error('Username session tidak cocok.');
+        await recordAuthSuccess(ROOT, { provider: 'node', username: restored.user.username, sessionFile: nodeStatus.file });
+        print('[AUTH] Session Node valid; login baru dilewati.'); return;
+      } catch { print('[AUTH] Session Node tidak valid atau identitas berbeda. Tidak melakukan login otomatis.'); process.exitCode=1; return; }
+    }
+    const pythonSession = path.join(ROOT, 'auth_ig', 'instagrapi-settings.json');
+    if (fs.existsSync(pythonSession)) {
+      print('[AUTH] Memvalidasi session Python yang sudah ada...');
+      const code = await runPythonAuth('verify', ['--username', username]);
+      if (code === 0) { await recordAuthSuccess(ROOT,{provider:'python',username,sessionFile:pythonSession}); print('[AUTH] Session Python valid; login baru dilewati.'); return; }
+      print('[AUTH] Session Python gagal diverifikasi. Periksa challenge/rate limit sebelum login baru.'); process.exitCode=1; return;
+    }
+    const password = process.env.IG_PASSWORD || await askSecret('Instagram password (input disembunyikan): ');
+    if (!password) throw new Error('Password kosong.');
+    print('[AUTH] Provider utama: JavaScript / instagram-private-api.');
+    try {
+      const result = await loginInstagram(config, ROOT, username, { password });
+      await recordAuthSuccess(ROOT,{provider:'node',username:result.username,sessionFile:config.session.file});
+      print('[AUTH] Provider aktif: Node.js.'); return;
+    } catch(error) {
+      const safeMessage=safeConsoleText(error.message,320);
+      await recordAuthFailure(ROOT,{provider:'node',username,reason:safeMessage});
+      if (!/needs_upgrade|out of date|menolak versi|identitas aplikasi klien|endpoint login legacy|HTTP 400/i.test(safeMessage)) {
+        print('[AUTH] Node.js gagal. Tidak ada fallback untuk challenge, rate limit, atau error ambigu.');
+        process.exitCode=1; return;
+      }
+      print('[AUTH] Kegagalan kompatibilitas Node terdeteksi; mencoba Python CAA satu kali.');
+    }
+    const code=await runPythonAuth('login',[username,...(args.includes('--two-factor')?['--two-factor']:[])],{IG_PASSWORD:password,IG_USERNAME:username});
+    if(code===0) {
+      await recordAuthSuccess(ROOT,{provider:'python',username,sessionFile:pythonSession});
+      print('[AUTH] Provider aktif: Python / instagrapi.');
+    } else {
+      await recordAuthFailure(ROOT,{provider:'python',username,reason:'Python CAA login failed.'});
+      print('[AUTH] Kedua provider gagal. Session lokal tidak dihapus.'); process.exitCode=code;
+    }
     return;
   }
+  if (action === 'python-login') {
+    const username=args.slice(1).find(v=>!v.startsWith('--'))||'';
+    const code=await runPythonAuth('login',[...(username?[username]:[]),...(args.includes('--two-factor')?['--two-factor']:[])]);
+    if(code===0) await recordAuthSuccess(ROOT,{provider:'python',username:username||process.env.IG_USERNAME||'unknown',sessionFile:path.join(ROOT,'auth_ig','instagrapi-settings.json')});
+    if(code!==0) process.exitCode=code; return;
+  }
+
   if (action === 'python-import') {
     if (!args[1]) throw new Error('Gunakan: auth python-import <instagrapi-settings.json> [--replace]');
     const source = path.isAbsolute(args[1]) ? args[1] : path.resolve(process.cwd(), args[1]);
@@ -1394,6 +1436,9 @@ async function handleAuthCommand(args, config) {
     return;
   }
   if (action === 'status' || action === 'check') {
+    const registry=await readAuthRegistry(ROOT);
+    if(registry?.active) print(`[AUTH] Provider aktif: ${registry.active.provider} · @${registry.active.username} · ${registry.active.verifiedAt}`);
+    else print('[AUTH] Registry belum memiliki provider aktif.');
     const pythonStatus = await runPythonAuth('status').catch(() => 1);
     if (pythonStatus !== 0) print('[WARN] Status session Python tidak dapat dibaca; lanjut memeriksa session Node.');
     const localOnly = args.includes('--local');
@@ -1435,7 +1480,7 @@ async function interactiveMenu(config) {
     print('1. Search Instagram');
     print('2. Download URL');
     print('3. Jalankan target dari config');
-    print('4. Login Instagram via CAA/Bloks / simpan session Python');
+    print('4. Login Instagram dengan orchestrator Node-first / Python fallback');
     print('5. Status session');
     print('6. Logout Instagram');
     print('7. Lihat config');

@@ -1,9 +1,9 @@
 {
   "name": "nexora-instagram-cli",
-  "version": "1.15.1",
+  "version": "1.16.0",
   "private": true,
   "type": "module",
-  "description": "Standalone Instagram CLI with CAA/Bloks-first Python authentication and Node.js media workflows.",
+  "description": "Instagram CLI with Node.js primary authentication, Python CAA fallback, and private session registry.",
   "engines": {
     "node": ">=20.0.0"
   },
@@ -13,7 +13,7 @@
     "download": "node src/cli.js download",
     "target": "node src/cli.js target",
     "config": "node src/cli.js config",
-    "check": "node --check src/cli.js && node --check src/app-version.js && node --check src/config-loader.js && node --check src/instagram-session.js && node --check src/instagram-login-flow.js && node --check src/instagram-media.js && node --check src/instagram-upload.js && node --check src/instagram-publish-policy.js && node --check src/instagram-utils.js && node --check src/instagram-watermark.js && node --check src/instagram-caption.js && node --check src/instagram-discovery.js && node --check src/instagram-scheduler.js",
+    "check": "node --check src/cli.js && node --check src/app-version.js && node --check src/config-loader.js && node --check src/instagram-session.js && node --check src/instagram-login-flow.js && node --check src/instagram-media.js && node --check src/instagram-upload.js && node --check src/instagram-publish-policy.js && node --check src/instagram-utils.js && node --check src/instagram-watermark.js && node --check src/instagram-caption.js && node --check src/instagram-discovery.js && node --check src/instagram-scheduler.js && node --check src/auth-registry.js",
     "auth": "node src/cli.js auth",
     "test": "node --test",
     "upload": "node src/cli.js upload",

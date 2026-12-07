@@ -178,7 +178,7 @@ function getTwoFactorInfo(error) {
     || null;
 }
 
-export async function loginInstagram(config, root, usernameArg = '') {
+export async function loginInstagram(config, root, usernameArg = '', { password: suppliedPassword = '' } = {}) {
   if (config.session.enabled !== true) {
     throw new Error('Session dinonaktifkan. Ubah session.enabled menjadi true di config/config.json.');
   }
@@ -191,7 +191,7 @@ export async function loginInstagram(config, root, usernameArg = '') {
     throw new Error('Username Instagram tidak valid.');
   }
 
-  const password = process.env.IG_PASSWORD || await askSecret('Instagram password (input disembunyikan): ');
+  const password = suppliedPassword || process.env.IG_PASSWORD || await askSecret('Instagram password (input disembunyikan): ');
   if (!password) throw new Error('Password kosong.');
 
   const ig = createClient(username);
