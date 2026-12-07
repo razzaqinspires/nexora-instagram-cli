@@ -52,3 +52,8 @@ __pycache__/
 **/*.keystore
 **/provider-registry.json
 **/auth-events.jsonl
+
+# Additional NEXORA private authentication artifacts
+**/instagrapi-settings.json
+**/auth-state.json
+**/auth-ledger.jsonl
