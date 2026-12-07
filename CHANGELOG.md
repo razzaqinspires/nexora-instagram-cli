@@ -1,3 +1,13 @@
+# Release v1.17.0
+
+- Memperbaiki `auth status` agar melaporkan kedua session store (Node dan Python), bukan menganggap session Python tidak ada ketika file Node belum tersedia.
+- Membuat `auth verify` memilih provider berdasarkan registry aktif; tambah `--provider node|python` untuk pemilihan eksplisit dan cegah tebakan bila dua session ada tanpa metadata provider.
+- Menambahkan `auth login --provider auto|node|python`; provider yang dipilih eksplisit tidak diam-diam berganti ke provider lain.
+- Menambahkan parser argumen provider dan username dengan unit test.
+- Memperbarui petunjuk impor session WB selfbot Node (`ig.state.serialize()`) versus settings Python `instagrapi`; kedua format tidak dicampur.
+- Memperluas README dengan instalasi, diagnosa, login, verifikasi, impor session, perintah menu, search, download, dan upload.
+- Login live tetap harus diuji pada perangkat pengguna; perubahan ini memperbaiki routing dan observabilitas session, bukan mengklaim protokol login Instagram sudah diterima.
+
 # Release v1.15.1
 
 - Menambahkan `auth python-import` untuk mengimpor settings/session hasil login `instagrapi` ke penyimpanan CAA Python secara lokal.

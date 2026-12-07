@@ -1,4 +1,4 @@
-# Nexora Instagram CLI v1.16.1
+# Nexora Instagram CLI v1.17.0
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
 
@@ -33,38 +33,82 @@ Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session 
 - Penyimpanan session Python memakai atomic write dan permission owner-only. Error hanya menampilkan metadata aman.
 - Menambahkan unit test Python dan CI pada Python 3.11/3.12/3.13. Login live tetap harus diuji dari perangkat pengguna.
 
-## Login Instagram (CAA/Bloks)
+## Login, impor session, dan menjalankan CLI
 
-Jalur default:
-
-```bash
-node src/cli.js auth login
-```
-
-Masukkan username dan password pada prompt; password tidak menjadi argumen command. Untuk akun dengan 2FA:
+Password selalu dimasukkan melalui prompt tersembunyi; jangan menuliskannya sebagai argumen CLI.
 
 ```bash
-node src/cli.js auth login USERNAME --two-factor
-```
-
-Untuk session lama yang tidak memiliki Bloks hash yang cocok, migrasi profil hanya dilakukan secara eksplisit:
-
-```bash
-node src/cli.js auth login USERNAME --migrate-app-profile
-```
-
-Verifikasi session tersimpan tanpa password login:
-
-```bash
+node src/cli.js auth login xarvionex --provider auto
+node src/cli.js auth login xarvionex --provider python
+node src/cli.js auth login xarvionex --provider node
+node src/cli.js auth status --local
 node src/cli.js auth verify
+node src/cli.js auth verify --provider node
+node src/cli.js auth verify --provider python
+```
+
+### Memakai session dari WB selfbot
+
+Untuk session yang dibuat oleh `instagram-private-api` dan diekspor menggunakan `ig.state.serialize()`, gunakan importer Node. File sumber harus berupa JSON state mentah yang kompatibel. Jangan mengirimkan file `.env`, cookie browser, database SQLite, atau isi session ke chat.
+
+```bash
+# Ganti path ini dengan lokasi file ekspor WB selfbot yang benar
+node src/cli.js auth import "/path/absolut/wbself-session.json"
+node src/cli.js auth verify --provider node
 node src/cli.js auth status
 ```
 
-`auth verify` hanya memuat session lokal dan memanggil pembacaan identitas akun. Perintah ini tidak memanggil `login()`; jika session ditolak, Nexora berhenti dan tidak mencoba login ulang.
+Jika file WB selfbot adalah settings JSON milik `instagrapi` yang memiliki `uuids`, `device_settings`, dan `authorization_data.sessionid`, gunakan importer Python:
 
-Jalur Node lama tersedia melalui `node src/cli.js auth node-login`, tetapi SDK `instagram-private-api@1.46.1` menggunakan app profile Android lama yang sebelumnya menghasilkan `needs_upgrade`.
+```bash
+node src/cli.js auth python-import "/path/absolut/instagrapi-settings.json"
+node src/cli.js auth verify --provider python
+```
 
-**Batas penting:** session CAA Python disimpan di `auth_ig/instagrapi-settings.json` dan tidak kompatibel dengan session `instagram-private-api` di Node. Fitur download/upload Node belum otomatis memakai session CAA. Login CAA berhasil belum berarti upload Node sudah siap.
+Kedua format tidak dapat dipertukarkan. Import Node memulihkan state dengan `ig.state.deserialize()` dan memvalidasi `currentUser()`; import Python memeriksa struktur settings secara lokal, kemudian verifikasi server dilakukan terpisah dengan `account_info()`. File sumber tidak diubah.
+
+### Instalasi lengkap dari awal
+
+```bash
+git clone https://github.com/razzaqinspires/nexora-instagram-cli.git
+cd nexora-instagram-cli
+npm ci
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r python/requirements.txt
+npm run check
+npm test
+node src/cli.js doctor
+node src/cli.js auth python-diagnose
+```
+
+Di Windows PowerShell:
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r python/requirements.txt
+```
+
+### Menjalankan CLI
+
+```bash
+node src/cli.js --help
+node src/cli.js doctor
+node src/cli.js auth diagnose
+node src/cli.js auth python-diagnose
+node src/cli.js auth login xarvionex --provider auto
+node src/cli.js auth status
+node src/cli.js auth verify
+npm start
+node src/cli.js search "#robotics" --type reel
+node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/" --no-upload
+node src/cli.js upload "downloads/video.mp4" --caption "Caption video"
+```
+
+**Batas teknis:** login live masih bergantung pada protokol yang diterima Instagram. SDK Node `instagram-private-api@1.46.1` pernah mengirim app profile lama dan menerima `needs_upgrade`; provider Python `instagrapi` juga dapat ditolak Instagram. Mode `auto` tidak mengulang login untuk challenge, HTTP 429, password salah, atau error ambigu. Session Node dan Python tetap merupakan dua format terpisah. Login Python yang valid belum membuat fitur upload Node otomatis dapat memakai session tersebut.
 # Perubahan v1.13.7
 
 - Memperluas diagnostik autentikasi untuk menelusuri rantai `Error.cause` hingga tiga lapisan pembungkus.
