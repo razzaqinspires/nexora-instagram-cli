@@ -1,3 +1,20 @@
+# Nexora Instagram CLI v1.18.0
+
+> Release update: unified Python CAA session for authenticated account search, media download, caption lookup, and feed/Reel publishing. Public keyword search now tries DuckDuckGo, Bing, and Google with a curl transport fallback and manual search links if providers are unreachable.
+
+## v1.18.0 upgrade
+
+- Pull the latest `main` branch and run `npm ci`.
+- Install the pinned Python dependencies from `python/requirements.txt` in Python 3.11+.
+- The primary Python session remains at `auth_ig/instagrapi-settings.json`; never commit or share it.
+- Node `instagram-private-api` session files are separate and are not converted automatically.
+- Menu 1 is public-web discovery, not an official Instagram trending/FYP index. Authenticated account search is a separate operation.
+- If all public search engines fail, the CLI should show direct search links rather than claiming Instagram returned no results.
+
+See [docs/UPGRADE_V1.18.md](docs/UPGRADE_V1.18.md) for safe upgrade steps and [docs/MODULE_SELECTION.md](docs/MODULE_SELECTION.md) for the provider selection and integration boundaries.
+
+---
+
 # Nexora Instagram CLI v1.17.0
 
 Aplikasi terminal mandiri untuk pencarian publik, login dan penyimpanan session lokal, download media, serta publikasi video ke feed akun Instagram. Ini bukan plugin WhatsApp/Baileys.
