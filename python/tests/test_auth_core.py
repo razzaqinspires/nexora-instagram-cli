@@ -21,6 +21,201 @@ from nexora_instagram_auth.core import (
 )
 
 
+class FakeMediaUser:
+    def __init__(self, is_private=False):
+        self.is_private = is_private
+
+
+class FakeMedia:
+    def __init__(self, media_type=2, product_type="clips", is_private=False):
+        self.media_type = media_type
+        self.product_type = product_type
+        self.user = FakeMediaUser(is_private)
+        self.caption_text = "fixture caption"
+        self.code = "fixtureCode"
+        self.pk = "123456"
+
+
+class FakeSearchUser:
+    username = "example_account"
+    full_name = "Example Account"
+    is_private = False
+    follower_count = 1234
+
+
+class FakeOperationClient:
+    def __init__(self, media=None):
+        self.media = media or FakeMedia()
+        self.calls = []
+        self.settings_saves = 0
+
+    def load_settings(self, path):
+        self.calls.append(("load_settings", path))
+
+    def account_info(self):
+        return FakeAccount("xarvionex")
+
+    def get_settings(self):
+        self.settings_saves += 1
+        return {"uuids": {"device_id": "fixture"}, "authorization_data": {"sessionid": "redacted-fixture"}}
+
+    def search_users(self, query, count):
+        self.calls.append(("search_users", query, count))
+        return [FakeSearchUser()]
+
+    def media_pk_from_url(self, url):
+        self.calls.append(("media_pk_from_url", url))
+        return "123456"
+
+    def media_info(self, media_pk):
+        self.calls.append(("media_info", media_pk))
+        return self.media
+
+    def clip_download(self, media_pk, folder):
+        target = Path(folder) / "clip.mp4"
+        target.write_bytes(b"video-fixture")
+        self.calls.append(("clip_download", media_pk))
+        return target
+
+    def video_download(self, media_pk, folder, overwrite=False):
+        target = Path(folder) / "video.mp4"
+        target.write_bytes(b"video-fixture")
+        self.calls.append(("video_download", media_pk, overwrite))
+        return target
+
+    def photo_download(self, media_pk, folder, overwrite=False):
+        target = Path(folder) / "photo.jpg"
+        target.write_bytes(b"photo-fixture")
+        self.calls.append(("photo_download", media_pk, overwrite))
+        return target
+
+    def album_download(self, media_pk, folder, overwrite=False):
+        targets = [Path(folder) / "album-1.jpg", Path(folder) / "album-2.jpg"]
+        for target in targets:
+            target.write_bytes(b"photo-fixture")
+        self.calls.append(("album_download", media_pk, overwrite))
+        return targets
+
+    def clip_upload(self, file_path, caption, thumbnail):
+        self.calls.append(("clip_upload", file_path, caption, thumbnail))
+        return FakeMedia()
+
+    def video_upload(self, file_path, caption, thumbnail):
+        self.calls.append(("video_upload", file_path, caption, thumbnail))
+        return FakeMedia()
+
+    def logout(self):
+        self.calls.append(("logout",))
+
+
+class AuthenticatedOperationsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.session = self.root / "auth_ig" / "instagrapi-settings.json"
+        atomic_save_settings(self.session, {"fixture": True})
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_search_users_uses_existing_session_without_password_login(self):
+        from nexora_instagram_auth.core import search_users_with_session
+        client = FakeOperationClient()
+        result = search_users_with_session(self.session, "@example", client_factory=lambda: client)
+        self.assertEqual(result["username"], "xarvionex")
+        self.assertEqual(result["results"][0]["username"], "example_account")
+        self.assertIn(("search_users", "example", 10), client.calls)
+        self.assertEqual(client.settings_saves, 1)
+        self.assertFalse(any(call[0] == "login" for call in client.calls))
+
+    def test_download_routes_reels_to_clip_downloader(self):
+        from nexora_instagram_auth.core import download_media_with_session
+        client = FakeOperationClient(FakeMedia(media_type=2, product_type="clips"))
+        result = download_media_with_session(
+            self.session, "https://www.instagram.com/reel/fixture/", self.root / "downloads",
+            client_factory=lambda: client,
+        )
+        self.assertEqual(result["files"][0].endswith("clip.mp4"), True)
+        self.assertIn(("clip_download", "123456"), client.calls)
+        self.assertEqual(result["caption"], "fixture caption")
+
+    def test_download_routes_carousels_to_album_downloader(self):
+        from nexora_instagram_auth.core import download_media_with_session
+        client = FakeOperationClient(FakeMedia(media_type=8, product_type=""))
+        result = download_media_with_session(
+            self.session, "https://www.instagram.com/p/fixture/", self.root / "downloads",
+            client_factory=lambda: client,
+        )
+        self.assertEqual(len(result["files"]), 2)
+        self.assertTrue(any(call[0] == "album_download" for call in client.calls))
+
+    def test_download_refuses_private_media_by_default(self):
+        from nexora_instagram_auth.core import download_media_with_session
+        client = FakeOperationClient(FakeMedia(is_private=True))
+        with self.assertRaises(PermissionError):
+            download_media_with_session(
+                self.session, "https://www.instagram.com/reel/fixture/", self.root / "downloads",
+                client_factory=lambda: client,
+            )
+        self.assertFalse(any(call[0] in {"clip_download", "video_download"} for call in client.calls))
+
+
+    def test_private_content_uses_a_distinct_safe_error_type(self):
+        from nexora_instagram_auth.core import PrivateMediaError, download_media_with_session
+        client = FakeOperationClient(FakeMedia(is_private=True))
+        with self.assertRaises(PrivateMediaError):
+            download_media_with_session(
+                self.session, "https://www.instagram.com/reel/fixture/", self.root / "downloads",
+                client_factory=lambda: client,
+            )
+
+    def test_upload_reel_uses_clip_upload_and_persists_session(self):
+        from nexora_instagram_auth.core import upload_video_with_session
+        video = self.root / "fixture.mp4"
+        video.write_bytes(b"video-fixture")
+        thumb = self.root / "thumb.jpg"
+        thumb.write_bytes(b"\xff\xd8\xfffixture")
+        client = FakeOperationClient()
+        publish_started = []
+        result = upload_video_with_session(
+            self.session, video, "fixture caption", thumb, "reel",
+            client_factory=lambda: client,
+            on_publish_start=lambda: publish_started.append(True),
+        )
+        self.assertEqual(publish_started, [True])
+        self.assertIn(("clip_upload", str(video), "fixture caption", str(thumb)), client.calls)
+        self.assertEqual(result["permalink"], "https://www.instagram.com/reel/fixtureCode/")
+        self.assertEqual(client.settings_saves, 1)
+
+    def test_upload_feed_uses_video_upload(self):
+        from nexora_instagram_auth.core import upload_video_with_session
+        video = self.root / "fixture.mp4"
+        video.write_bytes(b"video-fixture")
+        thumb = self.root / "thumb.jpg"
+        thumb.write_bytes(b"\xff\xd8\xfffixture")
+        client = FakeOperationClient()
+        result = upload_video_with_session(
+            self.session, video, "caption", thumb, "feed",
+            client_factory=lambda: client,
+        )
+        self.assertEqual(result["permalink"], "https://www.instagram.com/p/fixtureCode/")
+        self.assertTrue(any(call[0] == "video_upload" for call in client.calls))
+
+    def test_upload_rejects_symlinked_video(self):
+        from nexora_instagram_auth.core import upload_video_with_session
+        video = self.root / "fixture.mp4"
+        video.write_bytes(b"video-fixture")
+        linked = self.root / "linked.mp4"
+        try:
+            linked.symlink_to(video)
+        except OSError:
+            self.skipTest("symlink creation not permitted")
+        thumb = self.root / "thumb.jpg"
+        thumb.write_bytes(b"\xff\xd8\xfffixture")
+        with self.assertRaises(ValueError):
+            upload_video_with_session(self.session, linked, "", thumb, "feed", client_factory=FakeOperationClient)
+
+
 class FakeResponse:
     def __init__(self, status_code: int):
         self.status_code = status_code
