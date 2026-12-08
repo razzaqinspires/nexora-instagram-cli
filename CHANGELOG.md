@@ -1,3 +1,17 @@
+# Release v1.18.0
+
+- Menyatukan operasi Instagram terautentikasi pada satu provider Python CAA (`instagrapi`): login, verifikasi, pencarian akun, download media, pengambilan caption, upload feed/Reels, dan logout.
+- Menambahkan adapter Node-to-Python dengan structured result, timeout, pembatasan output, dan perlindungan status publikasi ambigu.
+- Memperbaiki helper `commandExists` yang sebelumnya dipanggil tanpa definisi.
+- Menambahkan fallback pencarian publik DuckDuckGo → Bing → Google, transport curl ketika Node fetch gagal, dan hasil tautan langsung ketika mesin pencari tidak dapat diakses atau markup berubah.
+- Menambahkan prompt interaktif untuk target kosong; target baru disimpan ke config lokal.
+- Menambahkan validasi media type dan timeout publikasi; menyamakan versi manifest, lockfile, serta config template.
+- Menyamakan discovery autopilot dengan pilihan mesin pencari DDG/Bing/Google dan filter hasil Reel.
+- Memperhalus status publikasi ambigu menggunakan marker yang hanya dicetak tepat sebelum request upload; kegagalan setup lokal tidak lagi otomatis menahan retry.
+- Menambahkan panduan upgrade v1.17.x yang mempertahankan konfigurasi dan session pribadi.
+- Menambahkan tes operasi Python dengan fake client dan kontrak adapter Node tanpa request Instagram live.
+- Login dan publikasi live tetap memerlukan pemeriksaan akun pengguna; challenge, 2FA, rate-limit, dan status upload ambigu tidak dilewati atau di-retry otomatis.
+
 # Release v1.17.0
 
 - Memperbaiki `auth status` agar melaporkan kedua session store (Node dan Python), bukan menganggap session Python tidak ada ketika file Node belum tersedia.
