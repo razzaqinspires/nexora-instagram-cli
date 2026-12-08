@@ -15,6 +15,11 @@ from .core import (
     read_settings_file,
     safe_error_summary,
     verify_saved_session,
+    search_users_with_session,
+    download_media_with_session,
+    upload_video_with_session,
+    logout_session,
+    get_media_caption_with_session,
 )
 
 
@@ -137,7 +142,6 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
 
 
 
-
 def _import_session(args: argparse.Namespace, session_path: Path) -> int:
     try:
         imported_path = import_saved_session(
@@ -196,6 +200,102 @@ def _verify(session_path: Path, expected_username: str = '') -> int:
     return 0
 
 
+
+def _emit_result(payload: dict) -> None:
+    import json
+    print("NEXORA_RESULT:" + json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
+def _operation_error(error: BaseException, operation: str) -> int:
+    summary = safe_error_summary(error)
+    details = [
+        f"HTTP {summary['status_code']}" if summary["status_code"] else None,
+        summary["error_type"],
+        summary["exception_class"],
+    ]
+    safe_details = " · ".join(value for value in details if value) or "UnknownError"
+    if summary["status_code"] == 429 or summary["exception_class"] in {
+        "PleaseWaitFewMinutes", "RateLimitError", "ClientThrottledError"
+    }:
+        print(f"[RATE LIMIT] Instagram is throttling {operation}. Stop and do not retry now. Safe details: {safe_details}")
+    elif summary["exception_class"] in {"ChallengeRequired", "ChallengeError", "ChallengeRedirection", "TwoFactorRequired"}:
+        print(f"[CHALLENGE] Instagram requires manual verification in the official app/site. Safe details: {safe_details}")
+    else:
+        print(f"[ERROR] {operation} failed. Safe details: {safe_details}")
+    print("[SECURITY] Raw exception text, cookies, tokens and session contents were not printed.")
+    return 1
+
+
+def _download(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        result = download_media_with_session(
+            session_path=session_path,
+            url=args.url,
+            output_dir=args.directory,
+            max_files=args.max_files,
+            max_file_size_mb=args.max_size_mb,
+            allow_private=args.allow_private,
+        )
+        _emit_result(result)
+        return 0
+    except KeyboardInterrupt:
+        print("\n[STOP] Download interrupted. Partial files, if any, remain in the task directory.")
+        return 130
+    except Exception as error:
+        return _operation_error(error, "authenticated download")
+
+
+def _search_users(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        result = search_users_with_session(session_path, args.query, args.limit)
+        _emit_result(result)
+        return 0
+    except KeyboardInterrupt:
+        print("\n[STOP] Search interrupted.")
+        return 130
+    except Exception as error:
+        return _operation_error(error, "authenticated account search")
+
+
+def _upload(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        result = upload_video_with_session(
+            session_path=session_path,
+            video_path=args.file,
+            caption=args.caption,
+            thumbnail_path=args.thumbnail,
+            media_type=args.media_type,
+            max_file_size_mb=args.max_size_mb,
+            on_publish_start=lambda: print("NEXORA_UPLOAD_REQUEST_STARTED", flush=True),
+        )
+        _emit_result(result)
+        return 0
+    except KeyboardInterrupt:
+        print("\n[STOP] Upload interrupted. Check the Instagram profile before retrying because publication status may be ambiguous.")
+        return 130
+    except Exception as error:
+        return _operation_error(error, "video upload")
+
+
+
+def _caption(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        _emit_result(get_media_caption_with_session(session_path, args.url))
+        return 0
+    except KeyboardInterrupt:
+        print("\n[STOP] Caption lookup interrupted.")
+        return 130
+    except Exception as error:
+        return _operation_error(error, "caption lookup")
+
+def _logout(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        removed = logout_session(session_path, local_only=args.local)
+        print("[OK] Python session removed." if removed else "[SESSION] No Python session file found.")
+        return 0
+    except Exception as error:
+        return _operation_error(error, "logout")
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Nexora Instagram Python CAA authentication fallback")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -225,6 +325,35 @@ def build_parser() -> argparse.ArgumentParser:
 
     diagnose = subparsers.add_parser("diagnose", help="Run offline Python dependency diagnostics")
     diagnose.add_argument("--session-file", help="Override the private settings file path")
+
+    download = subparsers.add_parser("download", help="Download a publication through the saved authenticated session")
+    download.add_argument("--url", required=True)
+    download.add_argument("--directory", required=True)
+    download.add_argument("--max-files", type=int, default=20)
+    download.add_argument("--max-size-mb", type=float, default=250)
+    download.add_argument("--allow-private", action="store_true")
+    download.add_argument("--session-file")
+
+    search_users = subparsers.add_parser("search-users", help="Search Instagram accounts through the saved session")
+    search_users.add_argument("--query", required=True)
+    search_users.add_argument("--limit", type=int, default=10)
+    search_users.add_argument("--session-file")
+
+    upload = subparsers.add_parser("upload", help="Publish a local video through the saved authenticated session")
+    upload.add_argument("--file", required=True)
+    upload.add_argument("--caption", default="")
+    upload.add_argument("--thumbnail", required=True)
+    upload.add_argument("--media-type", choices=("feed", "reel"), default="feed")
+    upload.add_argument("--max-size-mb", type=float, default=250)
+    upload.add_argument("--session-file")
+
+    caption = subparsers.add_parser("caption", help="Read a media caption using the saved session")
+    caption.add_argument("--url", required=True)
+    caption.add_argument("--session-file")
+
+    logout = subparsers.add_parser("logout", help="Revoke and remove the saved Python session")
+    logout.add_argument("--local", action="store_true", help="Remove local settings without calling Instagram")
+    logout.add_argument("--session-file")
     return parser
 
 
@@ -241,6 +370,16 @@ def main(argv: list[str] | None = None) -> int:
         return _verify(session_path, args.username)
     if args.command == "login":
         return _login(args, session_path)
+    if args.command == "download":
+        return _download(args, session_path)
+    if args.command == "search-users":
+        return _search_users(args, session_path)
+    if args.command == "upload":
+        return _upload(args, session_path)
+    if args.command == "caption":
+        return _caption(args, session_path)
+    if args.command == "logout":
+        return _logout(args, session_path)
     return 2
 
 
