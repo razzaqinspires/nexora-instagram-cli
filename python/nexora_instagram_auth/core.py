@@ -14,6 +14,11 @@ _SAFE_CLASS = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 _GENERIC_CLASSES = {"BaseException", "Exception", "RuntimeError", "Error"}
 
 
+class PrivateMediaError(PermissionError):
+    """Raised when private media is blocked by the configured default policy."""
+
+
+
 def safe_error_summary(error: BaseException) -> dict[str, Any]:
     """Return allow-listed error metadata; never expose messages or payloads."""
     status_code: int | None = None
@@ -271,3 +276,235 @@ def verify_saved_session(
     # Update local session only after the server confirms the account identity.
     atomic_save_settings(session_path, client.get_settings())
     return actual_username
+
+
+
+def _authenticated_client(session_path: str | Path, client_factory=None):
+    """Load an existing instagrapi session without ever attempting password login."""
+    settings = read_settings_file(session_path)
+    if settings is None:
+        raise FileNotFoundError("No saved Python Instagram session was found.")
+    if client_factory is None:
+        _require_supported_instagrapi()
+        try:
+            from instagrapi import Client
+        except ImportError as exc:
+            raise RuntimeError("instagrapi is not installed. Install python/requirements.txt first.") from exc
+        client_factory = Client
+    client = client_factory()
+    client.load_settings(str(session_path))
+    account = client.account_info()
+    username = getattr(account, "username", None)
+    if not isinstance(username, str) or not username:
+        raise RuntimeError("Instagram did not return an authenticated account identity.")
+    return client, username
+
+
+def _save_client_settings(client, session_path: str | Path) -> None:
+    atomic_save_settings(session_path, client.get_settings())
+
+
+def search_users_with_session(
+    session_path: str | Path,
+    query: str,
+    limit: int = 10,
+    *,
+    client_factory=None,
+) -> dict[str, Any]:
+    """Search Instagram accounts with an existing CAA session."""
+    clean = str(query or "").strip().lstrip("@").strip()
+    if not clean:
+        raise ValueError("Search query is empty.")
+    if not 1 <= int(limit) <= 50:
+        raise ValueError("Search limit must be between 1 and 50.")
+    client, account_username = _authenticated_client(session_path, client_factory=client_factory)
+    users = client.search_users(clean, count=int(limit)) or []
+    rows = []
+    for user in users[: int(limit)]:
+        username = getattr(user, "username", "") or ""
+        if not username:
+            continue
+        rows.append({
+            "username": username,
+            "fullName": getattr(user, "full_name", "") or "",
+            "isPrivate": bool(getattr(user, "is_private", False)),
+            "followers": getattr(user, "follower_count", None),
+            "profileUrl": f"https://www.instagram.com/{username}/",
+        })
+    _save_client_settings(client, session_path)
+    return {"username": account_username, "results": rows}
+
+
+def download_media_with_session(
+    session_path: str | Path,
+    url: str,
+    output_dir: str | Path,
+    max_files: int = 20,
+    max_file_size_mb: float = 250,
+    allow_private: bool = False,
+    *,
+    client_factory=None,
+) -> dict[str, Any]:
+    """Download one Instagram publication using the authenticated instagrapi client."""
+    from pathlib import Path
+
+    clean_url = str(url or "").strip()
+    if not clean_url.startswith(("https://www.instagram.com/", "https://instagram.com/", "https://m.instagram.com/")):
+        raise ValueError("Only HTTPS Instagram publication URLs are supported.")
+    if not 1 <= int(max_files) <= 100:
+        raise ValueError("Maximum file count must be between 1 and 100.")
+    max_bytes = int(float(max_file_size_mb) * 1024 * 1024)
+    if max_bytes <= 0:
+        raise ValueError("Maximum file size must be greater than zero.")
+
+    folder = _reject_symlink_components(output_dir)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    client, account_username = _authenticated_client(session_path, client_factory=client_factory)
+    media_pk = client.media_pk_from_url(clean_url)
+    media = client.media_info(media_pk)
+
+    media_user = getattr(media, "user", None)
+    is_private = bool(getattr(media_user, "is_private", False))
+    if is_private and not allow_private:
+        raise PrivateMediaError(
+            "The publication belongs to a private account. Download is disabled unless the owner has granted access and the config explicitly allows it."
+        )
+
+    media_type = int(getattr(media, "media_type", 0) or 0)
+    product_type = str(getattr(media, "product_type", "") or "")
+    if media_type == 8:
+        downloaded = client.album_download(media_pk, folder=folder, overwrite=False)
+    elif media_type == 2 and product_type == "clips":
+        downloaded = client.clip_download(media_pk, folder=folder)
+    elif media_type == 2:
+        downloaded = client.video_download(media_pk, folder=folder, overwrite=False)
+    elif media_type == 1:
+        downloaded = client.photo_download(media_pk, folder=folder, overwrite=False)
+    else:
+        raise RuntimeError(f"Unsupported Instagram media type: {media_type}.")
+
+    if downloaded is None:
+        paths = []
+    elif isinstance(downloaded, (list, tuple)):
+        paths = [Path(item) for item in downloaded]
+    else:
+        paths = [Path(downloaded)]
+
+    safe_paths = []
+    for item in paths:
+        lexical_candidate = _reject_symlink_components(item)
+        candidate = lexical_candidate.resolve()
+        if candidate != folder.resolve() and folder.resolve() not in candidate.parents:
+            raise RuntimeError("Downloader returned a file outside the requested output directory.")
+        if candidate.is_symlink() or not candidate.is_file():
+            continue
+        if candidate.stat().st_size > max_bytes:
+            candidate.unlink(missing_ok=True)
+            continue
+        safe_paths.append(candidate)
+
+    # Keep the configured upper bound and remove extras produced by album helpers.
+    for extra in safe_paths[int(max_files):]:
+        extra.unlink(missing_ok=True)
+    safe_paths = safe_paths[: int(max_files)]
+    if not safe_paths:
+        raise RuntimeError("Instagram returned no usable media files within the configured limits.")
+
+    caption = getattr(media, "caption_text", "") or ""
+    if not caption:
+        caption_obj = getattr(media, "caption", None)
+        caption = getattr(caption_obj, "text", "") or ""
+    _save_client_settings(client, session_path)
+    return {
+        "username": account_username,
+        "caption": str(caption),
+        "mediaType": media_type,
+        "productType": product_type,
+        "code": str(getattr(media, "code", "") or ""),
+        "files": [str(item) for item in safe_paths],
+    }
+
+
+def upload_video_with_session(
+    session_path: str | Path,
+    video_path: str | Path,
+    caption: str = "",
+    thumbnail_path: str | Path | None = None,
+    media_type: str = "feed",
+    max_file_size_mb: float = 250,
+    *,
+    client_factory=None,
+    on_publish_start=None,
+) -> dict[str, Any]:
+    """Publish a local MP4 using the current Python CAA session."""
+    from pathlib import Path
+
+    video = _reject_symlink_components(video_path)
+    if not video.is_file():
+        raise FileNotFoundError("Video file is missing or is not a regular file.")
+    if video.suffix.lower() not in {".mp4", ".mov", ".m4v"}:
+        raise ValueError("Upload requires an MP4, MOV, or M4V video file.")
+    max_bytes = int(float(max_file_size_mb) * 1024 * 1024)
+    if video.stat().st_size > max_bytes:
+        raise ValueError("Video exceeds the configured maximum upload size.")
+    if media_type not in {"feed", "reel"}:
+        raise ValueError("Media type must be 'feed' or 'reel'.")
+
+    thumbnail = _reject_symlink_components(thumbnail_path) if thumbnail_path else None
+    if thumbnail is None or not thumbnail.is_file():
+        raise FileNotFoundError("A generated or supplied JPEG thumbnail is required for video publishing.")
+    with thumbnail.open("rb") as handle:
+        if handle.read(3) != b"\xff\xd8\xff":
+            raise ValueError("Thumbnail must be a JPEG image.")
+
+    client, account_username = _authenticated_client(session_path, client_factory=client_factory)
+    if on_publish_start is not None:
+        on_publish_start()
+    if media_type == "reel":
+        media = client.clip_upload(str(video), str(caption or ""), thumbnail=str(thumbnail))
+        prefix = "reel"
+    else:
+        media = client.video_upload(str(video), str(caption or ""), thumbnail=str(thumbnail))
+        prefix = "p"
+    _save_client_settings(client, session_path)
+
+    code = str(getattr(media, "code", "") or "")
+    media_pk = str(getattr(media, "pk", "") or "")
+    permalink = f"https://www.instagram.com/{prefix}/{code}/" if code else ""
+    return {
+        "username": account_username,
+        "mediaType": media_type,
+        "code": code,
+        "mediaPk": media_pk,
+        "permalink": permalink,
+    }
+
+
+def logout_session(session_path: str | Path, local_only: bool = False) -> bool:
+    """Revoke the active session unless local_only is requested, then remove local settings."""
+    target = _reject_symlink_components(session_path)
+    if not target.is_file():
+        return False
+    if not local_only:
+        client, _username = _authenticated_client(target)
+        client.logout()
+    target.unlink(missing_ok=True)
+    return True
+
+
+
+def get_media_caption_with_session(
+    session_path: str | Path, url: str, *, client_factory=None
+) -> dict[str, Any]:
+    """Read a publication caption via the saved session without downloading media."""
+    clean_url = str(url or "").strip()
+    if not clean_url.startswith(("https://www.instagram.com/", "https://instagram.com/", "https://m.instagram.com/")):
+        raise ValueError("Only HTTPS Instagram publication URLs are supported.")
+    client, account_username = _authenticated_client(session_path, client_factory=client_factory)
+    media_pk = client.media_pk_from_url(clean_url)
+    media = client.media_info(media_pk)
+    caption = getattr(media, "caption_text", "") or ""
+    if not caption:
+        caption = getattr(getattr(media, "caption", None), "text", "") or ""
+    _save_client_settings(client, session_path)
+    return {"username": account_username, "caption": str(caption)}
