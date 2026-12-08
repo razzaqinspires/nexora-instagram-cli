@@ -31,7 +31,7 @@ import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './in
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
-import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, isCompatibilityFailure } from './auth-registry.js';
+import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, isCompatibilityFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
 
@@ -1764,8 +1764,27 @@ async function handleAuthCommand(args, config) {
   }
   if (action === 'logout') {
     const localOnly = args.includes('--local');
-    const result = await logoutInstagram(config, ROOT, { localOnly });
-    print(result.message);
+    const pythonSession = getPythonSessionPath(ROOT);
+    const nodeStatus = await getInstagramSessionStatus(config, ROOT);
+    let removedAny = false;
+    if (fs.existsSync(pythonSession)) {
+      const pythonArgs = localOnly ? ['--local'] : [];
+      const code = await runPythonAuth('logout', pythonArgs);
+      if (code !== 0) {
+        process.exitCode = code || 1;
+        return;
+      }
+      removedAny = true;
+      print('[OK] Python CAA session logged out and removed.');
+    }
+    if (nodeStatus.exists) {
+      const result = await logoutInstagram(config, ROOT, { localOnly });
+      print(result.message);
+      removedAny = true;
+    }
+    await clearAuthRegistry(ROOT);
+    if (!removedAny) print('[SESSION] No Python or Node session file found.');
+    else print('[AUTH] Active provider registry cleared.');
     return;
   }
   throw new Error('Gunakan: auth login [username] | auth python-login [username] [--two-factor] | auth python-import <path> [--replace] | auth python-status | auth python-diagnose | auth verify | auth status | auth import <path> | auth logout [--local]');
