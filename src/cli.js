@@ -33,6 +33,7 @@ import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, isCompatibilityFailure } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
+import { getPythonSessionPath } from './python-instagram-provider.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -92,6 +93,34 @@ function safeConsoleText(value, maxLength = 200) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u001b]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
 }
 
+const VERSION_ARGS = new Map([
+  ['yt-dlp', ['--version']],
+  ['gallery-dl', ['--version']],
+  ['ffmpeg', ['-version']],
+  ['ffprobe', ['-version']],
+  ['curl', ['--version']]
+]);
+
+async function commandExists(command) {
+  try {
+    await execFile(command, VERSION_ARGS.get(command) || ['--version'], {
+      timeout: 8000,
+      maxBuffer: 1024 * 1024,
+      windowsHide: true
+    });
+    return true;
+  } catch (error) {
+    // A command returning a non-zero version/help result is still installed.
+    return error?.code !== 'ENOENT' && error?.code !== 'EACCES';
+  }
+}
+
+function summarizeFetchError(error) {
+  const code = error?.cause?.code || error?.code || '';
+  const allowed = /^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EAI_AGAIN|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE)$/;
+  return allowed.test(code) ? code : (error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK_ERROR');
+}
+
 function fail(message, code = 1) {
   print(`\n[ERROR] ${message}`);
   process.exitCode = code;
@@ -128,6 +157,8 @@ function loadConfig() {
     coverFrameSecond: 1.0,
     coverImagePath: '',
     transcodeDelayMs: 7000,
+    uploadTimeoutMs: 900000,
+    mediaType: 'feed',
     defaultCaption: '',
     preserveSourceCaption: true,
     ...(config.publish || {}),
@@ -189,8 +220,8 @@ function validateConfig(config) {
   for (const key of ['autoRestore', 'useForDownloads', 'saveAfterRequests']) {
     if (typeof config.session[key] !== 'boolean') throw new Error(`session.${key} harus boolean.`);
   }
-  if (!['duckduckgo', 'links'].includes(config.search?.engine)) {
-    throw new Error('search.engine harus duckduckgo atau links.');
+  if (!['duckduckgo', 'bing', 'google', 'links'].includes(config.search?.engine)) {
+    throw new Error('search.engine harus duckduckgo, bing, google, atau links.');
   }
   if (!Number.isFinite(config.search?.timeoutMs) || config.search.timeoutMs < 1000) {
     throw new Error('search.timeoutMs minimal 1000 ms.');
@@ -238,6 +269,12 @@ function validateConfig(config) {
   }
   if (!Number.isFinite(config.publish?.coverFrameSecond) || config.publish.coverFrameSecond < 0) {
     throw new Error('publish.coverFrameSecond harus berupa angka 0 atau lebih.');
+  }
+  if (!['feed', 'reel'].includes(config.publish?.mediaType)) {
+    throw new Error('publish.mediaType harus feed atau reel.');
+  }
+  if (!Number.isInteger(config.publish?.uploadTimeoutMs) || config.publish.uploadTimeoutMs < 60000 || config.publish.uploadTimeoutMs > 3600000) {
+    throw new Error('publish.uploadTimeoutMs harus 60000 sampai 3600000 ms.');
   }
   const branding = config.publish?.branding;
   if (!branding || typeof branding.enabled !== 'boolean' || typeof branding.deleteRawAfterUpload !== 'boolean' || typeof branding.deleteEditedAfterUpload !== 'boolean') {
@@ -361,8 +398,11 @@ function getSearchQuery(kind, value, contentType) {
 function unwrapSearchUrl(href) {
   try {
     const url = new URL(href, 'https://html.duckduckgo.com');
-    const target = url.searchParams.get('uddg');
-    return target ? decodeURIComponent(target) : url.toString();
+    for (const key of ['uddg', 'url', 'q']) {
+      const target = url.searchParams.get(key);
+      if (target && /^https:\/\/(?:www\.)?instagram\.com\//i.test(target)) return target;
+    }
+    return url.toString();
   } catch {
     return href;
   }
@@ -381,24 +421,62 @@ function isInstagramContentUrl(raw, config) {
   }
 }
 
-async function searchDuckDuckGo(query, config) {
+function matchesSearchContentType(raw, contentType = 'all') {
+  if (contentType === 'all') return true;
+  try {
+    const pathname = new URL(raw).pathname;
+    if (contentType === 'reel') return /^\/(reel|reels)\/[A-Za-z0-9_-]+\/?$/i.test(pathname);
+    if (contentType === 'post') return /^\/(p|tv)\/[A-Za-z0-9_-]+\/?$/i.test(pathname);
+    if (contentType === 'profile') return /^\/[A-Za-z0-9._]{1,30}\/?$/.test(pathname);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchSearchHtml(endpoint, config, providerName) {
+  try {
+    const response = await fetch(endpoint, {
+      headers: {
+        'user-agent': config.search.userAgent,
+        'accept': 'text/html,application/xhtml+xml',
+        'accept-language': 'id-ID,id;q=0.9,en;q=0.8'
+      },
+      signal: AbortSignal.timeout(config.search.timeoutMs)
+    });
+    if (!response.ok) throw new Error(`${providerName} HTTP ${response.status}`);
+    return await response.text();
+  } catch (fetchError) {
+    if (!(await commandExists('curl'))) throw fetchError;
+    try {
+      const timeoutSeconds = Math.max(5, Math.ceil(config.search.timeoutMs / 1000));
+      const { stdout } = await execFile('curl', [
+        '--fail', '--silent', '--show-error', '--location',
+        '--max-time', String(timeoutSeconds),
+        '--user-agent', config.search.userAgent,
+        '--header', 'accept: text/html,application/xhtml+xml',
+        '--header', 'accept-language: id-ID,id;q=0.9,en;q=0.8',
+        endpoint.toString()
+      ], {
+        timeout: config.search.timeoutMs + 5000,
+        maxBuffer: 8 * 1024 * 1024,
+        windowsHide: true
+      });
+      if (!stdout) throw new Error('curl returned an empty response');
+      return stdout;
+    } catch (curlError) {
+      const network = summarizeFetchError(fetchError);
+      const fallback = summarizeFetchError(curlError);
+      throw new Error(`${providerName} unavailable (fetch ${network}; curl ${fallback})`);
+    }
+  }
+}
+
+async function searchDuckDuckGo(query, config, contentType = 'all') {
   const endpoint = new URL('https://html.duckduckgo.com/html/');
   endpoint.searchParams.set('q', query);
 
-  const response = await fetch(endpoint, {
-    headers: {
-      'user-agent': config.search.userAgent,
-      'accept': 'text/html,application/xhtml+xml',
-      'accept-language': 'id-ID,id;q=0.9,en;q=0.8'
-    },
-    signal: AbortSignal.timeout(config.search.timeoutMs)
-  });
-
-  if (!response.ok) {
-    throw new Error(`Mesin pencari mengembalikan HTTP ${response.status}. Coba lagi nanti.`);
-  }
-
-  const html = await response.text();
+  const html = await fetchSearchHtml(endpoint, config, 'DuckDuckGo');
   const $ = cheerio.load(html);
   const results = [];
   const seen = new Set();
@@ -406,7 +484,7 @@ async function searchDuckDuckGo(query, config) {
   $('.result').each((_, element) => {
     const anchor = $(element).find('a.result__a').first();
     const href = unwrapSearchUrl(anchor.attr('href') || '');
-    if (!href || !isInstagramContentUrl(href, config)) return;
+    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) return;
 
     let normalized;
     try {
@@ -423,6 +501,81 @@ async function searchDuckDuckGo(query, config) {
   });
 
   return results.slice(0, config.target.maxResults);
+}
+
+async function searchBing(query, config, contentType = 'all') {
+  const endpoint = new URL('https://www.bing.com/search');
+  endpoint.searchParams.set('q', query);
+  const html = await fetchSearchHtml(endpoint, config, 'Bing');
+  const $ = cheerio.load(html);
+  const results = [];
+  const seen = new Set();
+  $('li.b_algo').each((_, element) => {
+    const anchor = $(element).find('h2 a').first();
+    const href = unwrapSearchUrl(anchor.attr('href') || '');
+    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) return;
+    let normalized;
+    try { normalized = normalizeUrl(href, config); } catch { return; }
+    if (seen.has(normalized)) return;
+    seen.add(normalized);
+    results.push({
+      title: anchor.text().trim() || normalized,
+      url: normalized,
+      snippet: $(element).find('.b_caption p').first().text().trim()
+    });
+  });
+  return results.slice(0, config.target.maxResults);
+}
+
+async function searchGoogle(query, config, contentType = 'all') {
+  const endpoint = new URL('https://www.google.com/search');
+  endpoint.searchParams.set('q', query);
+  endpoint.searchParams.set('num', String(Math.min(30, config.target.maxResults * 2)));
+  const $ = cheerio.load(await fetchSearchHtml(endpoint, config, 'Google'));
+  const results = [];
+  const seen = new Set();
+  $('a').each((_, element) => {
+    const anchor = $(element);
+    const heading = anchor.find('h3').first();
+    if (!heading.length) return;
+    const href = unwrapSearchUrl(anchor.attr('href') || '');
+    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) return;
+    let normalized;
+    try { normalized = normalizeUrl(href, config); } catch { return; }
+    if (seen.has(normalized)) return;
+    seen.add(normalized);
+    results.push({
+      title: heading.text().trim() || normalized,
+      url: normalized,
+      snippet: anchor.closest('div.MjjYud').find('.VwiC3b').first().text().trim()
+    });
+  });
+  return results.slice(0, config.target.maxResults);
+}
+
+async function searchPublicWeb(query, config, contentType = 'all') {
+  const providerOrder = {
+    duckduckgo: ['duckduckgo', 'bing', 'google'],
+    bing: ['bing', 'duckduckgo', 'google'],
+    google: ['google', 'bing', 'duckduckgo']
+  };
+  const providers = config.search.engine === 'links' ? [] : (providerOrder[config.search.engine] || providerOrder.duckduckgo);
+  const failures = [];
+  for (const provider of providers) {
+    try {
+      await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
+      const results = provider === 'duckduckgo'
+        ? await searchDuckDuckGo(query, config, contentType)
+        : provider === 'bing'
+          ? await searchBing(query, config, contentType)
+          : await searchGoogle(query, config, contentType);
+      if (results.length) return { results, provider, failures };
+      failures.push(`${provider}: no extractable results`);
+    } catch (error) {
+      failures.push(`${provider}: ${summarizeFetchError(error)}`);
+    }
+  }
+  return { results: [], provider: null, failures };
 }
 
 function buildSearchLinks(query, config) {
@@ -456,17 +609,13 @@ async function searchTarget(kind, value, contentType, config) {
     }
   }
 
-  if (config.search.engine !== 'duckduckgo') {
-    print('[INFO] Engine yang dikonfigurasi belum memiliki extractor langsung. Menampilkan tautan pencarian.');
-    buildSearchLinks(query, config).forEach(print);
-    return [];
-  }
-
-  await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
-  const results = await searchDuckDuckGo(query, config);
+  const searchResult = await searchPublicWeb(query, config, contentType);
+  const results = searchResult.results;
+  if (searchResult.provider) print(`[SEARCH] Sumber hasil: ${searchResult.provider}`);
 
   if (results.length === 0) {
-    print('\nTidak ada tautan Instagram yang berhasil diekstrak. Ini dapat terjadi karena hasil dibatasi mesin pencari.');
+    print('\n[WARN] Hasil tidak dapat diekstrak dari mesin pencari. Tautan pencarian langsung tersedia di bawah.');
+    if (searchResult.failures.length) print(`[DIAGNOSTIC] ${searchResult.failures.join(' | ')}`);
     buildSearchLinks(query, config).forEach(print);
     return [];
   }
@@ -723,7 +872,7 @@ async function publishDueQueueJobs(config, queue, history) {
 async function discoverAndQueue(config, queue, history) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
   if (config.download.uploadAfterDownload !== true || config.publish.enabled !== true) throw new Error('Autopilot membutuhkan download.uploadAfterDownload=true dan publish.enabled=true.');
-  if (config.search.engine !== 'duckduckgo') throw new Error('Autopilot saat ini membutuhkan search.engine=duckduckgo.');
+  if (!['duckduckgo', 'bing', 'google'].includes(config.search.engine)) throw new Error('Autopilot membutuhkan search.engine duckduckgo, bing, atau google (bukan links).');
   const hashtags = normalizeHashtags(config.discovery.hashtags);
   if (!hashtags.length) throw new Error('Tidak ada hashtag valid di discovery.hashtags.');
   const uploaded = new Set(history.data.uploaded || []);
@@ -735,8 +884,11 @@ async function discoverAndQueue(config, queue, history) {
     const query = `site:instagram.com/reel/ ${hashtag.slice(1)} Instagram Reel video`;
     await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
     let links = [];
-    try { links = await searchDuckDuckGo(query, { ...config, target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag } }); }
-    catch (error) { print(`[WARN] Pencarian ${hashtag} gagal: ${error.message}`); continue; }
+    try {
+      const search = await searchPublicWeb(query, { ...config, target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag } }, 'reel');
+      links = search.results;
+      if (!links.length && search.failures.length) print(`[WARN] Pencarian ${hashtag}: ${search.failures.join(' | ')}`);
+    } catch (error) { print(`[WARN] Pencarian ${hashtag} gagal: ${error.message}`); continue; }
     const reelLinks = [...new Set(links.map(item => item.url).filter(isInstagramReelUrl))];
     print(`[SEARCH] ${hashtag}: ${reelLinks.length} kandidat Reel.`);
     for (const url of reelLinks) {
@@ -1069,7 +1221,7 @@ async function downloadOne(rawUrl, config, uploadOptions = {}) {
     try {
       authenticatedFiles = await downloadWithSavedSession(url, config, ROOT, print);
     } catch (error) {
-      if (/akun privat/i.test(error.message) && config.safety.allowPrivateContent !== true) throw error;
+      if (/PrivateMediaError|private account|akun privat/i.test(error.message) && config.safety.allowPrivateContent !== true) throw error;
       print(`[WARN] Download melalui sesi Instagram gagal: ${error.message}`);
       print('[INFO] Mencoba provider downloader publik sebagai fallback.');
     }
@@ -1189,9 +1341,26 @@ async function chooseSearchResults(results, config) {
 }
 
 async function runConfiguredTarget(config) {
-  const { kind, value, contentType } = config.target;
+  let { kind, value, contentType } = config.target;
+  if (!value?.trim()) {
+    if (!input.isTTY) {
+      throw new Error('Target kosong. Isi target.value di config/config.json atau jalankan menu interaktif.');
+    }
+    value = await askLine('Target Instagram (keyword, #hashtag, @username, atau URL): ');
+    if (!value) {
+      print('[CANCELLED] Target tidak diisi.');
+      return;
+    }
+    if (/^https:\/\/(?:www\.)?instagram\.com\//i.test(value)) kind = 'url';
+    else if (value.startsWith('#')) kind = 'hashtag';
+    else if (value.startsWith('@')) kind = 'username';
+    else kind = 'keyword';
+    config.target.kind = kind;
+    config.target.value = value;
+    saveConfig(config);
+    print('[CONFIG] Target disimpan ke config/config.json.');
+  }
   if (kind === 'url') {
-    if (!value) throw new Error('Isi target.value dengan URL Instagram di config/config.json.');
     await downloadOne(value, config);
     return;
   }
@@ -1223,8 +1392,8 @@ Perintah:
   npm start
       Buka menu interaktif.
 
-  node src/cli.js auth login [username] [--provider auto|node|python] [--two-factor]
-      Auto memakai failover terjaga; provider node/python dapat dipilih eksplisit.
+  node src/cli.js auth login [username] [--provider python|node] [--two-factor]
+      Default memakai Python CAA; Node hanya provider legacy eksplisit.
       Password diminta melalui prompt tersembunyi, bukan argumen command.
 
   node src/cli.js auth node-login [username]
@@ -1246,7 +1415,7 @@ Perintah:
       Periksa SDK Node; --probe hanya menguji launcher/sync tanpa mengirim password.
 
   node src/cli.js auth python-login [username] [--two-factor]
-      Jalankan provider Python manual; session terpisah dari Node.
+      Alias untuk login CAA Python; operasi media memakai session ini.
 
   node src/cli.js auth verify [--provider auto|node|python]
       Verifikasi provider aktif dari registry; gunakan --provider bila perlu memilih.
@@ -1308,7 +1477,7 @@ Contoh:
 
 async function doctor(config) {
   print('\n[DOCTOR] Pemeriksaan dependensi');
-  for (const command of ['yt-dlp', 'gallery-dl', 'ffmpeg', 'ffprobe']) {
+  for (const command of ['yt-dlp', 'gallery-dl', 'ffmpeg', 'ffprobe', 'curl']) {
     const present = await commandExists(command);
     print(`${present ? '[OK]' : '[MISSING]'} ${command}`);
   }
@@ -1324,8 +1493,23 @@ async function doctor(config) {
   const watermarkFile = resolveFromRoot(config.publish.branding.watermarkPath);
   print(`${fs.existsSync(watermarkFile) ? '[OK]' : '[MISSING]'} Watermark asset: ${watermarkFile}`);
   const status = await getInstagramSessionStatus(config, ROOT);
-  print(`${status.exists ? '[FOUND]' : '[NO SESSION]'} Instagram session: ${status.file}`);
+  print(`${status.exists ? '[FOUND]' : '[NO SESSION]'} Legacy Node session: ${status.file}`);
   if (status.exists) print(`  Updated: ${status.modifiedAt.toISOString()}; ${formatBytes(status.size)}`);
+  const pythonSession = getPythonSessionPath(ROOT);
+  print(`${fs.existsSync(pythonSession) ? '[FOUND]' : '[NO SESSION]'} Primary Python CAA session: ${pythonSession}`);
+  try {
+    const result = await execFile(process.env.NEXORA_PYTHON || (process.platform === 'win32' ? 'py' : 'python3'), ['--version'], { timeout: 5000 });
+    print(`[OK] ${String(result.stdout || result.stderr).trim()}`);
+  } catch {
+    print('[MISSING] Python 3.11+ runtime or configured NEXORA_PYTHON');
+  }
+  print('[DOCTOR] Verifikasi dependency Python dan versi instagrapi:');
+  try {
+    const pythonDiagnosticCode = await runPythonAuth('diagnose');
+    if (pythonDiagnosticCode !== 0) print('[WARNING] Provider Python belum siap; install python/requirements.txt pada virtualenv proyek.');
+  } catch (error) {
+    print(`[MISSING] Python provider tidak dapat dijalankan: ${safeConsoleText(error.message, 180)}`);
+  }
 }
 
 async function handleAuthCommand(args, config) {
@@ -1359,7 +1543,8 @@ async function handleAuthCommand(args, config) {
     return;
   }
   if (action === 'login') {
-    const provider = getRequestedAuthProvider(args);
+    const requestedProvider = getRequestedAuthProvider(args);
+    const provider = requestedProvider === 'auto' ? 'python' : requestedProvider;
     const username = getAuthUsername(args) || process.env.IG_USERNAME || await askLine('Instagram username: ');
     if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) throw new Error('Username Instagram tidak valid.');
     const twoFactor = args.includes('--two-factor');
@@ -1424,7 +1609,7 @@ async function handleAuthCommand(args, config) {
 
     const password = process.env.IG_PASSWORD || await askSecret('Instagram password (input disembunyikan): ');
     if (!password) throw new Error('Password kosong.');
-    print('[AUTH] Mode auto: mencoba Node.js dahulu, lalu Python CAA hanya untuk penolakan kompatibilitas client yang eksplisit.');
+    print('[AUTH] Provider default: Python / instagrapi CAA. Node.js legacy hanya dipakai bila --provider node dipilih eksplisit.');
     try {
       const result = await loginInstagram(config, ROOT, username, { password });
       await recordAuthSuccess(ROOT, { provider: 'node', username: result.username, sessionFile: config.session.file });
@@ -1595,7 +1780,7 @@ async function interactiveMenu(config) {
     print('1. Search Instagram');
     print('2. Download URL');
     print('3. Jalankan target dari config');
-    print('4. Login Instagram dengan orchestrator Node-first / Python fallback');
+    print('4. Login Instagram (Python CAA sebagai provider utama)');
     print('5. Status session');
     print('6. Logout Instagram');
     print('7. Lihat config');
