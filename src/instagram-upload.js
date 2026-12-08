@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
-import { restoreInstagramSession, persistInstagramSession, getInstagramSessionStatus } from './instagram-session.js';
+import { getPythonSessionPath, runPythonInstagram } from './python-instagram-provider.js';
 import { formatBytes } from './instagram-utils.js';
 
 const execFile = promisify(execFileCallback);
@@ -15,6 +15,19 @@ function resolveFromRoot(root, value) {
 
 function isVideoFile(filePath) {
   return VIDEO_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+}
+
+async function inspectRegularFile(filePath, label) {
+  let stat;
+  try {
+    stat = await fs.promises.lstat(filePath);
+  } catch {
+    throw new Error(`${label} tidak ditemukan: ${filePath}`);
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`${label} harus berupa file reguler, bukan symbolic link atau direktori.`);
+  }
+  return stat;
 }
 
 async function runTool(command, args, timeout = 180000) {
@@ -126,17 +139,16 @@ export async function uploadInstagramVideo(filePath, config, root, { caption = '
   }
 
   const absolutePath = path.resolve(filePath);
-  const stat = await fs.promises.stat(absolutePath).catch(() => null);
-  if (!stat?.isFile()) throw new Error(`File video tidak ditemukan: ${absolutePath}`);
+  const stat = await inspectRegularFile(absolutePath, 'File video');
   if (!isVideoFile(absolutePath)) throw new Error('Format file bukan video yang didukung. Gunakan MP4, MOV, M4V, MKV, atau WEBM.');
 
   const maxBytes = Number(config.publish.maxFileSizeMB || 250) * 1024 * 1024;
   if (stat.size > maxBytes) throw new Error(`File video ${formatBytes(stat.size)} melebihi batas ${config.publish.maxFileSizeMB} MB.`);
 
-  const sessionStatus = await getInstagramSessionStatus(config, root);
-  if (!sessionStatus.exists) throw new Error('Session belum ada. Jalankan: node src/cli.js auth login');
-  const restored = await restoreInstagramSession(config, root, { quiet: true });
-  if (!restored) throw new Error('Session Instagram tidak dapat dipulihkan.');
+  const pythonSessionPath = getPythonSessionPath(root);
+  if (!fs.existsSync(pythonSessionPath)) {
+    throw new Error('Python CAA session belum ada. Jalankan: node src/cli.js auth login');
+  }
 
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'nexora-ig-publish-'));
   let uploadVideoPath = absolutePath;
@@ -166,14 +178,12 @@ export async function uploadInstagramVideo(filePath, config, root, { caption = '
     let finalCoverPath;
     if (coverPath) {
       finalCoverPath = path.resolve(coverPath);
-      const coverStat = await fs.promises.stat(finalCoverPath).catch(() => null);
-      if (!coverStat?.isFile()) throw new Error(`Cover tidak ditemukan: ${finalCoverPath}`);
+      const coverStat = await inspectRegularFile(finalCoverPath, 'Cover image');
       if (coverStat.size > 15 * 1024 * 1024) throw new Error('Ukuran cover JPEG melebihi batas 15 MB.');
       await ensureJpeg(finalCoverPath);
     } else if (config.publish.coverImagePath) {
       finalCoverPath = resolveFromRoot(root, config.publish.coverImagePath);
-      const coverStat = await fs.promises.stat(finalCoverPath).catch(() => null);
-      if (!coverStat?.isFile()) throw new Error(`Cover dari config tidak ditemukan: ${finalCoverPath}`);
+      const coverStat = await inspectRegularFile(finalCoverPath, 'Cover dari config');
       if (coverStat.size > 15 * 1024 * 1024) throw new Error('Ukuran cover JPEG melebihi batas 15 MB.');
       await ensureJpeg(finalCoverPath);
     } else {
@@ -182,41 +192,36 @@ export async function uploadInstagramVideo(filePath, config, root, { caption = '
       await createCover(uploadVideoPath, finalCoverPath, info.duration, config.publish.coverFrameSecond);
     }
 
-    if (typeof restored.ig.publish?.video !== 'function') {
-      throw new Error('Method publish.video tidak tersedia pada versi instagram-private-api yang terpasang. Jalankan npm install untuk memasang dependency yang sesuai.');
-    }
-
-    print(`[UPLOAD] Akun tujuan: @${restored.user.username}`);
+    const mediaType = config.publish.mediaType || 'feed';
+    const finalCaption = String(caption || config.publish.defaultCaption || '');
+    print(`[UPLOAD] Provider: instagrapi CAA · mode: ${mediaType}`);
     print(`[UPLOAD] Durasi: ${info.duration.toFixed(1)} detik · Resolusi: ${info.width}x${info.height}`);
-    print('[UPLOAD] Mengunggah dan memublikasikan video ke feed Instagram...');
+    print('[UPLOAD] Mengirim video ke Instagram. Jangan mengulang jika status publikasi belum dipastikan.');
 
-    const [videoBuffer, coverBuffer] = await Promise.all([
-      fs.promises.readFile(uploadVideoPath),
-      fs.promises.readFile(finalCoverPath)
-    ]);
-
-    publishRequestStarted = true;
-    const result = await restored.ig.publish.video({
-      video: videoBuffer,
-      coverImage: coverBuffer,
-      caption: String(caption || config.publish.defaultCaption || ''),
-      transcodeDelay: Number(config.publish.transcodeDelayMs || 7000)
+    const result = await runPythonInstagram('upload', [
+      '--file', uploadVideoPath,
+      '--caption', finalCaption,
+      '--thumbnail', finalCoverPath,
+      '--media-type', mediaType,
+      '--max-size-mb', String(config.publish.maxFileSizeMB || 250)
+    ], {
+      root,
+      timeoutMs: config.publish.uploadTimeoutMs || 900_000,
+      operation: 'Instagram video publication'
     });
 
-    if (config.session.saveAfterRequests === true) {
-      await persistInstagramSession(restored.ig, config, root);
-    }
-
-    const mediaCode = result?.code || result?.media?.code || '';
-    const permalink = mediaCode ? `https://www.instagram.com/p/${mediaCode}/` : '';
-    print('[OK] Video berhasil dipublikasikan ke Instagram.');
+    const permalink = result.permalink || '';
+    print(`[OK] Video berhasil dipublikasikan sebagai @${result.username || 'akun aktif'}.`);
     if (permalink) print(`[OK] URL: ${permalink}`);
-    return { result, permalink, account: restored.user.username };
+    return { result, permalink, account: result.username || '' };
   } catch (error) {
     const message = String(error?.message || error);
+    publishRequestStarted = error?.publishRequestStarted === true;
     const wrapped = /checkpoint|challenge|required|login_required|feedback_required|Please wait/i.test(message)
       ? new Error(`Instagram menolak atau meminta verifikasi untuk proses upload. Selesaikan verifikasi melalui aplikasi resmi; CLI tidak melewati checkpoint. Detail: ${message}`, { cause: error })
-      : new Error(message, { cause: error });
+      : publishRequestStarted
+        ? new Error(`Status publikasi perlu diverifikasi di profil Instagram sebelum mencoba ulang. Detail: ${message}`, { cause: error })
+        : new Error(message, { cause: error });
     wrapped.publishRequestStarted = publishRequestStarted;
     if (error?.statusCode) wrapped.statusCode = error.statusCode;
     if (error?.code) wrapped.code = error.code;
