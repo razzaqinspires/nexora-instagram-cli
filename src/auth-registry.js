@@ -13,3 +13,10 @@ export function isCompatibilityFailure(value) {
   const text = String(value || '');
   return /needs_upgrade|ClientNeedsUpgradeError|version of Instagram is out of date|menolak versi|launcher\/sync.{0,80}404|404.{0,80}launcher\/sync/i.test(text);
 }
+
+export async function clearAuthRegistry(root) {
+  const d = await dir(root);
+  const target = await checked(path.join(d, FILE));
+  await fs.rm(target, { force: true });
+  await event(root, { event: 'provider_logged_out' });
+}
