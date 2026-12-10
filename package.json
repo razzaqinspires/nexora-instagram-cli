@@ -13,7 +13,7 @@
     "download": "node src/cli.js download",
     "target": "node src/cli.js target",
     "config": "node src/cli.js config",
-    "check": "node --check src/cli.js && node --check src/app-version.js && node --check src/config-loader.js && node --check src/instagram-session.js && node --check src/instagram-login-flow.js && node --check src/instagram-media.js && node --check src/instagram-upload.js && node --check src/instagram-publish-policy.js && node --check src/instagram-utils.js && node --check src/instagram-watermark.js && node --check src/instagram-caption.js && node --check src/instagram-discovery.js && node --check src/instagram-scheduler.js && node --check src/auth-registry.js && node --check src/auth-provider.js && node --check src/python-instagram-provider.js",
+    "check": "node --check src/cli.js && node --check src/app-version.js && node --check src/config-loader.js && node --check src/instagram-session.js && node --check src/instagram-login-flow.js && node --check src/instagram-media.js && node --check src/instagram-upload.js && node --check src/instagram-publish-policy.js && node --check src/instagram-utils.js && node --check src/instagram-watermark.js && node --check src/instagram-caption.js && node --check src/instagram-discovery.js && node --check src/instagram-scheduler.js && node --check src/auth-registry.js && node --check src/auth-provider.js && node --check src/python-instagram-provider.js && node --check src/search-html.js",
     "auth": "node src/cli.js auth",
     "test": "node --test",
     "upload": "node src/cli.js upload",
@@ -25,7 +25,7 @@
     "auth:python": "node src/cli.js auth python-login"
   },
   "dependencies": {
-    "cheerio": "1.0.0",
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "htmlparser2": "9.1.0"
   }
 }

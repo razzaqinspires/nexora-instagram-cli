@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { execFile as execFileCallback, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
-import * as cheerio from 'cheerio';
+import { parseSearchHtml, findElements, findFirst, hasClass, textContent, closestElement } from './search-html.js';
 import dotenv from 'dotenv';
 import { normalizeInstagramUrl, parseSelection, formatBytes } from './instagram-utils.js';
 import {
@@ -474,55 +474,43 @@ async function fetchSearchHtml(endpoint, config, providerName) {
 async function searchDuckDuckGo(query, config, contentType = 'all') {
   const endpoint = new URL('https://html.duckduckgo.com/html/');
   endpoint.searchParams.set('q', query);
-
-  const html = await fetchSearchHtml(endpoint, config, 'DuckDuckGo');
-  const $ = cheerio.load(html);
+  const document = parseSearchHtml(await fetchSearchHtml(endpoint, config, 'DuckDuckGo'));
   const results = [];
   const seen = new Set();
 
-  $('.result').each((_, element) => {
-    const anchor = $(element).find('a.result__a').first();
-    const href = unwrapSearchUrl(anchor.attr('href') || '');
-    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) return;
-
+  for (const element of findElements(document, node => hasClass(node, 'result'))) {
+    const anchor = findFirst(element, node => node.name === 'a' && hasClass(node, 'result__a'));
+    const href = unwrapSearchUrl(anchor?.attribs?.href || '');
+    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) continue;
     let normalized;
-    try {
-      normalized = normalizeUrl(href, config);
-    } catch {
-      return;
-    }
-    if (seen.has(normalized)) return;
+    try { normalized = normalizeUrl(href, config); } catch { continue; }
+    if (seen.has(normalized)) continue;
     seen.add(normalized);
-
-    const title = anchor.text().trim() || normalized;
-    const snippet = $(element).find('.result__snippet').first().text().trim();
-    results.push({ title, url: normalized, snippet });
-  });
-
+    const snippetNode = findFirst(element, node => hasClass(node, 'result__snippet'));
+    results.push({ title: textContent(anchor).trim() || normalized, url: normalized, snippet: textContent(snippetNode).trim() });
+  }
   return results.slice(0, config.target.maxResults);
 }
 
 async function searchBing(query, config, contentType = 'all') {
   const endpoint = new URL('https://www.bing.com/search');
   endpoint.searchParams.set('q', query);
-  const html = await fetchSearchHtml(endpoint, config, 'Bing');
-  const $ = cheerio.load(html);
+  const document = parseSearchHtml(await fetchSearchHtml(endpoint, config, 'Bing'));
   const results = [];
   const seen = new Set();
-  $('li.b_algo').each((_, element) => {
-    const anchor = $(element).find('h2 a').first();
-    const href = unwrapSearchUrl(anchor.attr('href') || '');
-    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) return;
+  for (const element of findElements(document, node => node.name === 'li' && hasClass(node, 'b_algo'))) {
+    const heading = findFirst(element, node => node.name === 'h2');
+    const anchor = heading && findFirst(heading, node => node.name === 'a');
+    const href = unwrapSearchUrl(anchor?.attribs?.href || '');
+    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) continue;
     let normalized;
-    try { normalized = normalizeUrl(href, config); } catch { return; }
-    if (seen.has(normalized)) return;
+    try { normalized = normalizeUrl(href, config); } catch { continue; }
+    if (seen.has(normalized)) continue;
     seen.add(normalized);
-    results.push({
-      title: anchor.text().trim() || normalized,
-      url: normalized,
-      snippet: $(element).find('.b_caption p').first().text().trim()
-    });
-  });
+    const caption = findFirst(element, node => hasClass(node, 'b_caption'));
+    const snippetNode = caption && findFirst(caption, node => node.name === 'p');
+    results.push({ title: textContent(anchor).trim() || normalized, url: normalized, snippet: textContent(snippetNode).trim() });
+  }
   return results.slice(0, config.target.maxResults);
 }
 
@@ -530,25 +518,22 @@ async function searchGoogle(query, config, contentType = 'all') {
   const endpoint = new URL('https://www.google.com/search');
   endpoint.searchParams.set('q', query);
   endpoint.searchParams.set('num', String(Math.min(30, config.target.maxResults * 2)));
-  const $ = cheerio.load(await fetchSearchHtml(endpoint, config, 'Google'));
+  const document = parseSearchHtml(await fetchSearchHtml(endpoint, config, 'Google'));
   const results = [];
   const seen = new Set();
-  $('a').each((_, element) => {
-    const anchor = $(element);
-    const heading = anchor.find('h3').first();
-    if (!heading.length) return;
-    const href = unwrapSearchUrl(anchor.attr('href') || '');
-    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) return;
+  for (const anchor of findElements(document, node => node.name === 'a')) {
+    const heading = findFirst(anchor, node => node.name === 'h3');
+    if (!heading) continue;
+    const href = unwrapSearchUrl(anchor.attribs?.href || '');
+    if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) continue;
     let normalized;
-    try { normalized = normalizeUrl(href, config); } catch { return; }
-    if (seen.has(normalized)) return;
+    try { normalized = normalizeUrl(href, config); } catch { continue; }
+    if (seen.has(normalized)) continue;
     seen.add(normalized);
-    results.push({
-      title: heading.text().trim() || normalized,
-      url: normalized,
-      snippet: anchor.closest('div.MjjYud').find('.VwiC3b').first().text().trim()
-    });
-  });
+    const container = closestElement(anchor, node => node.name === 'div' && hasClass(node, 'MjjYud'));
+    const snippetNode = container && findFirst(container, node => hasClass(node, 'VwiC3b'));
+    results.push({ title: textContent(heading).trim() || normalized, url: normalized, snippet: textContent(snippetNode).trim() });
+  }
   return results.slice(0, config.target.maxResults);
 }
 

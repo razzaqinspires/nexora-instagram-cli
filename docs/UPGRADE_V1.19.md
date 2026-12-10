@@ -1,6 +1,6 @@
 # Upgrade Nexora Instagram CLI ke v1.19.0
 
-Rilis ini menghapus SDK Node legacy dari dependency utama. Python CAA (instagrapi 3.2.26) tetap menjadi provider autentikasi yang didukung. File session dan konfigurasi runtime pengguna tidak dihapus oleh git pull atau npm ci.
+Rilis ini menghapus SDK Node legacy dan Cheerio CSS-selector dependency chain dari dependency utama. Parsing HTML pencarian memakai htmlparser2. Python CAA (instagrapi 3.2.26) tetap menjadi provider autentikasi yang didukung. File session dan konfigurasi runtime pengguna tidak dihapus oleh git pull atau npm ci.
 
 ## 1. Perbarui source
 

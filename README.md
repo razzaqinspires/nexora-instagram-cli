@@ -1,6 +1,6 @@
 # Nexora Instagram CLI v1.19.0
 
-> Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK has been removed from the main dependency tree to eliminate its vulnerable transitive packages. Legacy Node session commands remain optional compatibility paths only.
+> Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
 ## v1.19.0 upgrade
 

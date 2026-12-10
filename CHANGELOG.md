@@ -1,7 +1,7 @@
 # Release v1.19.0
 
 - Menghapus instagram-private-api@1.46.1 dari dependency utama karena rantai dependensinya membawa kerentanan kritis/tinggi pada form-data, image-size, dan paket transitive lain.
-- Memangkas package-lock.json ke dependency yang masih terjangkau dari Cheerio dan dotenv; tidak menggunakan npm audit fix --force atau downgrade SDK breaking.
+- Memangkas package-lock.json ke dependency yang masih terjangkau dari htmlparser2 dan dotenv; mengganti Cheerio/CSS selector engine dengan traversal DOM htmlparser2 untuk menghapus temuan moderate css-what/css-select. Tidak menggunakan npm audit fix --force atau downgrade SDK breaking.
 - Mengubah pemuatan Node legacy menjadi dynamic/optional import. CLI, status session, dan diagnosis offline tetap dapat berjalan tanpa SDK tersebut.
 - Menjaga Python CAA / instagrapi==3.2.26 sebagai jalur autentikasi yang didukung dan default.
 - Menonaktifkan jalur fallback Node yang tidak terjangkau pada mode auto; kegagalan Python tidak lagi meminta password kedua atau berpindah diam-diam ke SDK legacy.
