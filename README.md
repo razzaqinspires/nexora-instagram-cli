@@ -1,17 +1,18 @@
-# Nexora Instagram CLI v1.18.0
+# Nexora Instagram CLI v1.19.0
 
-> Release update: unified Python CAA session for authenticated account search, media download, caption lookup, and feed/Reel publishing. Public keyword search now tries DuckDuckGo, Bing, and Google with a curl transport fallback and manual search links if providers are unreachable.
+> Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK has been removed from the main dependency tree to eliminate its vulnerable transitive packages. Legacy Node session commands remain optional compatibility paths only.
 
-## v1.18.0 upgrade
+## v1.19.0 upgrade
 
-- Pull the latest `main` branch and run `npm ci`.
-- Install the pinned Python dependencies from `python/requirements.txt` in Python 3.11+.
-- The primary Python session remains at `auth_ig/instagrapi-settings.json`; never commit or share it.
-- Node `instagram-private-api` session files are separate and are not converted automatically.
-- Menu 1 is public-web discovery, not an official Instagram trending/FYP index. Authenticated account search is a separate operation.
-- If all public search engines fail, the CLI should show direct search links rather than claiming Instagram returned no results.
+- Pull the latest main branch and run npm ci.
+- Install the pinned Python dependencies from python/requirements.txt in Python 3.11+.
+- The primary Python session remains at auth_ig/instagrapi-settings.json; it is not deleted, migrated, or rewritten by this release.
+- instagram-private-api is no longer a required npm dependency. Node legacy login/import/remote logout paths require that SDK to be installed separately and are not recommended.
+- Use auth login --provider python, auth verify --provider python, and auth python-import for the supported authentication path.
+- Existing Node session files are retained. They are not compatible with Python CAA and cannot be remotely verified without the optional legacy SDK.
+- Do not run npm audit fix --force; this release removes the obsolete dependency tree rather than forcing a breaking SDK downgrade.
 
-See [docs/UPGRADE_V1.18.md](docs/UPGRADE_V1.18.md) for safe upgrade steps and [docs/MODULE_SELECTION.md](docs/MODULE_SELECTION.md) for the provider selection and integration boundaries.
+See [docs/UPGRADE_V1.19.md](docs/UPGRADE_V1.19.md) for the update procedure, [docs/UPGRADE_V1.18.md](docs/UPGRADE_V1.18.md) for the historical v1.18 migration, and [docs/MODULE_SELECTION.md](docs/MODULE_SELECTION.md) for provider boundaries.
 
 ---
 
@@ -57,16 +58,13 @@ Password selalu dimasukkan melalui prompt tersembunyi; jangan menuliskannya seba
 ```bash
 node src/cli.js auth login xarvionex --provider auto
 node src/cli.js auth login xarvionex --provider python
-node src/cli.js auth login xarvionex --provider node
 node src/cli.js auth status --local
-node src/cli.js auth verify
-node src/cli.js auth verify --provider node
 node src/cli.js auth verify --provider python
 ```
 
 ### Memakai session dari WB selfbot
 
-Untuk session yang dibuat oleh `instagram-private-api` dan diekspor menggunakan `ig.state.serialize()`, gunakan importer Node. File sumber harus berupa JSON state mentah yang kompatibel. Jangan mengirimkan file `.env`, cookie browser, database SQLite, atau isi session ke chat.
+Untuk session lama yang dibuat oleh `instagram-private-api` dan diekspor menggunakan `ig.state.serialize()`, importer Node memerlukan SDK legacy yang tidak lagi termasuk dependency utama. Jalur ini hanya untuk pemulihan kompatibilitas. Untuk instalasi standar v1.19.0, gunakan session Python melalui `auth python-import`. File sumber harus berupa JSON state mentah yang kompatibel. Jangan mengirimkan file `.env`, cookie browser, database SQLite, atau isi session ke chat.
 
 ```bash
 # Ganti path ini dengan lokasi file ekspor WB selfbot yang benar
@@ -125,7 +123,7 @@ node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/" --no-upload
 node src/cli.js upload "downloads/video.mp4" --caption "Caption video"
 ```
 
-**Batas teknis:** login live masih bergantung pada protokol yang diterima Instagram. SDK Node `instagram-private-api@1.46.1` pernah mengirim app profile lama dan menerima `needs_upgrade`; provider Python `instagrapi` juga dapat ditolak Instagram. Mode `auto` tidak mengulang login untuk challenge, HTTP 429, password salah, atau error ambigu. Session Node dan Python tetap merupakan dua format terpisah. Login Python yang valid belum membuat fitur upload Node otomatis dapat memakai session tersebut.
+**Batas teknis:** login live masih bergantung pada protokol yang diterima Instagram. Provider Python `instagrapi` dapat ditolak Instagram atau meminta challenge. SDK Node `instagram-private-api@1.46.1` tidak lagi dipasang sebagai dependency utama karena rantai dependensinya memiliki kerentanan yang tidak dapat diperbaiki tanpa perubahan breaking pada SDK; jalur legacy hanya tersedia bila dipasang secara terpisah. Mode `auto` memilih Python CAA dan tidak mengulang login untuk challenge, HTTP 429, password salah, atau error ambigu. Session Node dan Python tetap merupakan dua format terpisah.
 # Perubahan v1.13.7
 
 - Memperluas diagnostik autentikasi untuk menelusuri rantai `Error.cause` hingga tiga lapisan pembungkus.

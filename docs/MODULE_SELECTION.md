@@ -2,13 +2,13 @@
 
 Tanggal pemeriksaan dokumentasi: 8 Desember 2026.
 
-Dokumen ini mencatat alasan pemilihan provider, apa yang digunakan pada rilis 1.18.0, dan batas yang tidak dapat dihilangkan oleh pergantian library. Status "utama" berarti provider yang dipilih di dalam Nexora setelah mempertimbangkan kematangan, cakupan fitur, dan kesesuaian arsitektur ini; bukan jaminan stabilitas Instagram.
+Dokumen ini mencatat alasan pemilihan provider, apa yang digunakan pada rilis 1.19.0, dan batas yang tidak dapat dihilangkan oleh pergantian library. Status "utama" berarti provider yang dipilih di dalam Nexora setelah mempertimbangkan kematangan, cakupan fitur, dan kesesuaian arsitektur ini; bukan jaminan stabilitas Instagram.
 
 ## Matriks pemilihan
 
-| Kapabilitas | Provider utama pada 1.18.0 | Alternatif / pembanding | Keputusan |
+| Kapabilitas | Provider utama pada 1.19.0 | Alternatif / pembanding | Keputusan |
 |---|---|---|---|
-| Login dan session | `instagrapi` 3.2.26, Python 3.11+ | `instagram-private-api` 1.46.1; `igflare` 0.1.0 | Pilih `instagrapi` untuk adapter terpadu karena CAA/Bloks menjadi alur login bawaannya dan sudah memiliki test suite Nexora. Node SDK dipertahankan hanya untuk impor/verifikasi session lama. `igflare` layak diuji di cabang terpisah, tetapi belum dipilih sebagai default karena rilis dan ekosistemnya jauh lebih muda. |
+| Login dan session | `instagrapi` 3.2.26, Python 3.11+ | `instagram-private-api` 1.46.1 (legacy opsional); `igflare` 0.1.0 | Pilih `instagrapi` untuk adapter terpadu karena CAA/Bloks menjadi alur login bawaannya dan sudah memiliki test suite Nexora. SDK Node dikeluarkan dari dependency utama pada v1.19.0 karena rantai dependensinya rentan; hanya dipasang terpisah untuk pemulihan kompatibilitas lama. `igflare` tetap kandidat riset terpisah. |
 | Search profil | `instagrapi.search_users()` memakai session | Search publik DDG/Bing/Google | Pencarian akun terautentikasi digunakan saat username dicari. Hasil keyword publik tidak dianggap sebagai indeks FYP resmi. |
 | Search keyword / Reel | DuckDuckGo → Bing → Google (Node fetch, lalu curl transport fallback) | Link pencarian langsung Instagram/Google | Parser HTML berisiko berubah dan dapat diblokir. Ketika semua provider gagal, CLI menunjukkan URL pencarian manual; tidak mengklaim hasil lengkap. |
 | Download publikasi dengan session | `instagrapi` media helpers | `yt-dlp`, `gallery-dl` | Jalur terautentikasi memakai satu session CAA. Pemilihan helper: carousel/album, Reel/clip, video feed, atau foto. |
@@ -23,7 +23,7 @@ Dokumen ini mencatat alasan pemilihan provider, apa yang digunakan pada rilis 1.
 
 Nexora mem-pin `instagrapi==3.2.26` dan mengharuskan Python 3.11 atau lebih baru. Dokumentasi rilis 3.x memindahkan alur default ke CAA/Bloks. Session disimpan pada `auth_ig/instagrapi-settings.json`. Mulai v1.18.0, operasi profil, media, caption, dan upload memuat session ini melalui adapter Python yang dipanggil Node.js.
 
-`instagram-private-api@1.46.1` masih disimpan sebagai jalur legacy untuk sesi lama. Ia tidak menjadi provider utama karena diagnosis proyek sebelumnya menunjukkan endpoint login legacy dan app profile Android lama. State Node tidak diubah menjadi settings `instagrapi`, dan sebaliknya.
+`instagram-private-api@1.46.1` tidak lagi menjadi dependency utama sejak v1.19.0. SDK ini memiliki rantai dependency lama (request, request-promise, form-data, image-size, qs, tough-cookie, dan uuid) yang memunculkan temuan audit kritis/tinggi. Modul Node legacy sekarang dimuat secara opsional dan hanya berfungsi bila SDK dipasang terpisah. State Node tidak diubah menjadi settings `instagrapi`, dan sebaliknya.
 
 `igflare` adalah kandidat TypeScript untuk pengujian mendatang. Walaupun dokumentasinya menjelaskan CAA, versi awal 0.1.0 belum dipilih sebagai provider produksi Nexora. Perbandingan ini tidak menyatakan bahwa satu library dapat menjamin login berhasil: Instagram dapat mengubah protokol, menolak permintaan, atau meminta tindakan manual.
 

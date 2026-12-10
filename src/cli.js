@@ -14,7 +14,6 @@ import dotenv from 'dotenv';
 import { normalizeInstagramUrl, parseSelection, formatBytes } from './instagram-utils.js';
 import {
   askLine,
-  askSecret,
   loginInstagram,
   restoreInstagramSession,
   getInstagramSessionStatus,
@@ -31,7 +30,7 @@ import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './in
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
-import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, isCompatibilityFailure, clearAuthRegistry } from './auth-registry.js';
+import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
 
@@ -1392,18 +1391,20 @@ Perintah:
   npm start
       Buka menu interaktif.
 
-  node src/cli.js auth login [username] [--provider python|node] [--two-factor]
-      Default memakai Python CAA; Node hanya provider legacy eksplisit.
-      Password diminta melalui prompt tersembunyi, bukan argumen command.
+  node src/cli.js auth login [username] [--provider auto|python] [--two-factor]
+      Default memakai Python CAA; ini adalah jalur autentikasi yang didukung.
+
+  node src/cli.js auth login [username] --provider node
+      Jalur kompatibilitas opsional; memerlukan SDK Node yang dipasang terpisah.
 
   node src/cli.js auth node-login [username]
-      Pakai jalur Node legacy instagram-private-api (kompatibilitas; hindari bila mendapat needs_upgrade).
+      Alias provider Node legacy opsional; tidak termasuk dependency utama.
 
   node src/cli.js auth status [--local] [--provider auto|node|python]
       Tampilkan kedua status session dan verifikasi provider aktif; --local bersifat offline.
 
   node src/cli.js auth import <path-session.json>
-      Impor dan validasi state session dari selfbot.zip / instagram-private-api.
+      Impor state Node legacy; memerlukan SDK opsional yang dipasang terpisah.
 
   node src/cli.js auth python-import <instagrapi-settings.json> [--replace]
       Impor settings/session instagrapi ke engine Python secara lokal; verifikasi terpisah.
@@ -1412,7 +1413,7 @@ Perintah:
       Logout dan hapus session lokal. --local hanya menghapus salinan lokal.
 
   node src/cli.js auth diagnose [--probe]
-      Periksa SDK Node; --probe hanya menguji launcher/sync tanpa mengirim password.
+      Periksa SDK Node opsional; diagnosis tetap berjalan tanpa SDK.
 
   node src/cli.js auth python-login [username] [--two-factor]
       Alias untuk login CAA Python; operasi media memakai session ini.
@@ -1481,11 +1482,17 @@ async function doctor(config) {
     const present = await commandExists(command);
     print(`${present ? '[OK]' : '[MISSING]'} ${command}`);
   }
+  let legacySdkAvailable = false;
   try {
     await import('instagram-private-api');
-    print('[OK] instagram-private-api');
-  } catch {
-    print('[MISSING] instagram-private-api — jalankan npm install');
+    legacySdkAvailable = true;
+    print('[OPTIONAL] instagram-private-api tersedia untuk kompatibilitas Node legacy.');
+  } catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND') {
+      print('[OK] SDK Node legacy tidak dipasang; Python CAA adalah provider utama.');
+    } else {
+      print('[WARNING] SDK Node legacy gagal dimuat: ' + safeConsoleText(error.message, 160));
+    }
   }
   print(`[OK] Node.js ${process.version}`);
   print(`[OK] Config ${CONFIG_PATH}`);
@@ -1494,7 +1501,10 @@ async function doctor(config) {
   print(`${fs.existsSync(watermarkFile) ? '[OK]' : '[MISSING]'} Watermark asset: ${watermarkFile}`);
   const status = await getInstagramSessionStatus(config, ROOT);
   print(`${status.exists ? '[FOUND]' : '[NO SESSION]'} Legacy Node session: ${status.file}`);
-  if (status.exists) print(`  Updated: ${status.modifiedAt.toISOString()}; ${formatBytes(status.size)}`);
+  if (status.exists) {
+    print(`  Updated: ${status.modifiedAt.toISOString()}; ${formatBytes(status.size)}`);
+    if (!legacySdkAvailable) print('[WARNING] Session Node lama dipertahankan, tetapi tidak dapat divalidasi tanpa SDK opsional.');
+  }
   const pythonSession = getPythonSessionPath(ROOT);
   print(`${fs.existsSync(pythonSession) ? '[FOUND]' : '[NO SESSION]'} Primary Python CAA session: ${pythonSession}`);
   try {
@@ -1607,35 +1617,6 @@ async function handleAuthCommand(args, config) {
       return;
     }
 
-    const password = process.env.IG_PASSWORD || await askSecret('Instagram password (input disembunyikan): ');
-    if (!password) throw new Error('Password kosong.');
-    print('[AUTH] Provider default: Python / instagrapi CAA. Node.js legacy hanya dipakai bila --provider node dipilih eksplisit.');
-    try {
-      const result = await loginInstagram(config, ROOT, username, { password });
-      await recordAuthSuccess(ROOT, { provider: 'node', username: result.username, sessionFile: config.session.file });
-      print('[AUTH] Provider aktif: Node.js.');
-      return;
-    } catch (error) {
-      const safeMessage = safeConsoleText(error.message, 320);
-      await recordAuthFailure(ROOT, { provider: 'node', username, reason: safeMessage });
-      if (!isCompatibilityFailure(safeMessage)) {
-        print('[AUTH] Node.js gagal. Tidak ada fallback untuk challenge, rate limit, atau error ambigu.');
-        process.exitCode = 1;
-        return;
-      }
-      print('[AUTH] Penolakan kompatibilitas Node terdeteksi; mencoba Python CAA satu kali.');
-    }
-
-    const pythonArgs = ['login', username, ...(twoFactor ? ['--two-factor'] : []), ...(migrateAppProfile ? ['--migrate-app-profile'] : [])];
-    const code = await runPythonAuth('login', pythonArgs, { IG_PASSWORD: password, IG_USERNAME: username });
-    if (code === 0) {
-      await recordAuthSuccess(ROOT, { provider: 'python', username, sessionFile: pythonSession });
-      print('[AUTH] Provider aktif: Python / instagrapi.');
-    } else {
-      await recordAuthFailure(ROOT, { provider: 'python', username, reason: 'Python CAA login failed.' });
-      print('[AUTH] Kedua provider gagal. Session lokal tidak dihapus.');
-      process.exitCode = code || 1;
-    }
     return;
   }
   if (action === 'python-login') {
