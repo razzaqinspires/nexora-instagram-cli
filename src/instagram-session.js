@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface, emitKeypressEvents } from 'node:readline';
 import { stdin, stdout } from 'node:process';
-import { IgApiClient } from 'instagram-private-api';
 import { performDirectInstagramLogin, formatInstagramLoginFailure, assertLoggedInIdentity, probeInstagramLoginBootstrap } from './instagram-login-flow.js';
 
 function resolveFromRoot(root, value) {
@@ -18,37 +17,50 @@ function deviceSeed(config, username = '') {
   return username || process.env.IG_USERNAME || 'nexora-instagram-cli';
 }
 
-function createClient(seed) {
-  const ig = new IgApiClient();
+const LEGACY_SDK_UNAVAILABLE = 'Provider Node.js legacy tidak disertakan dalam instalasi utama. Gunakan provider Python CAA dengan --provider python.';
+
+async function loadLegacyApi() {
+  try {
+    return await import('instagram-private-api');
+  } catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND'
+      && String(error.message).includes('instagram-private-api')) return null;
+    throw error;
+  }
+}
+
+async function createClient(seed, legacyApi = null) {
+  const api = legacyApi || await loadLegacyApi();
+  if (!api?.IgApiClient) throw new Error(LEGACY_SDK_UNAVAILABLE);
+  const ig = new api.IgApiClient();
   ig.state.generateDevice(seed);
   return ig;
 }
 
 export async function diagnoseInstagramLogin(config, root, { probe = false } = {}) {
   const packagePath = path.join(root, 'node_modules', 'instagram-private-api', 'package.json');
-  let sdkVersion = 'unknown';
-  try {
-    const packageInfo = JSON.parse(await fs.readFile(packagePath, 'utf8'));
-    sdkVersion = String(packageInfo.version || 'unknown');
-  } catch {
-    // The normal package installation check reports missing dependencies separately.
+  const legacyApi = await loadLegacyApi();
+  let sdkVersion = legacyApi ? 'unknown' : 'not installed (optional)';
+  if (legacyApi) {
+    try {
+      const packageInfo = JSON.parse(await fs.readFile(packagePath, 'utf8'));
+      sdkVersion = String(packageInfo.version || 'unknown');
+    } catch {
+      // A resolvable SDK can still be diagnosed when package metadata is unavailable.
+    }
   }
-
-  const ig = createClient('nexora-auth-diagnostic');
+  const ig = legacyApi ? await createClient('nexora-auth-diagnostic', legacyApi) : null;
   const session = await getInstagramSessionStatus(config, root);
   const result = {
-    nodeVersion: process.version,
-    platform: process.platform,
-    architecture: process.arch,
-    sdkVersion,
-    appVersion: ig.state.appVersion || 'unknown',
-    appVersionCode: ig.state.appVersionCode || 'unknown',
-    loginEndpoint: 'POST /api/v1/accounts/login/',
-    sessionExists: session.exists,
-    sessionFile: session.file,
-    bootstrap: null
+    nodeVersion: process.version, platform: process.platform, architecture: process.arch,
+    sdkVersion, appVersion: ig?.state.appVersion || 'unknown',
+    appVersionCode: ig?.state.appVersionCode || 'unknown',
+    loginEndpoint: 'POST /api/v1/accounts/login/', sessionExists: session.exists,
+    sessionFile: session.file, bootstrap: null
   };
-  if (probe) result.bootstrap = await probeInstagramLoginBootstrap(ig);
+  if (probe) result.bootstrap = ig
+    ? await probeInstagramLoginBootstrap(ig)
+    : { attempted: false, keyAvailable: false, summary: { errorClass: 'LegacySdkNotInstalled' } };
   return result;
 }
 
@@ -154,7 +166,7 @@ export async function restoreInstagramSession(config, root, { quiet = false } = 
     throw new Error(`Format file sesi tidak valid: ${file}`);
   }
 
-  const ig = createClient(deviceSeed(config));
+  const ig = await createClient(deviceSeed(config));
   try {
     // Compatible with the raw state JSON created by selfbot.zip:
     // ig.state.serialize() -> JSON file -> ig.state.deserialize().
@@ -194,7 +206,7 @@ export async function loginInstagram(config, root, usernameArg = '', { password:
   const password = suppliedPassword || process.env.IG_PASSWORD || await askSecret('Instagram password (input disembunyikan): ');
   if (!password) throw new Error('Password kosong.');
 
-  const ig = createClient(username);
+  const ig = await createClient(username);
   console.log('[LOGIN] Menyiapkan perangkat dan memulai login Instagram...');
   console.log('[LOGIN] Alur legacy: generateDevice() -> launcher/sync key bootstrap -> account.login().');
   console.log('[LOGIN] Password hanya dikirim jika password-encryption key berhasil diperoleh.');
@@ -265,7 +277,7 @@ export async function importInstagramSession(sourcePath, config, root) {
     throw new Error('Format file sesi tidak valid; diperlukan JSON hasil ig.state.serialize().');
   }
 
-  const ig = createClient(deviceSeed(config));
+  const ig = await createClient(deviceSeed(config));
   try {
     await ig.state.deserialize(serialized);
     const user = await ig.account.currentUser();
