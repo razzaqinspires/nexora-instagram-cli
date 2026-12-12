@@ -1,3 +1,9 @@
+# Release v1.20.1
+
+- Mengosongkan endpoint Reel API default; pengguna harus mengisi URL deployment Vercel yang mereka tinjau dan kendalikan.
+- Memigrasikan endpoint placeholder/assumed dari v1.20.0 menjadi kosong tanpa menimpa endpoint kustom.
+- Memperjelas README dan pemilihan modul bahwa repository upstream menyediakan kode API, bukan jaminan layanan hosting bersama.
+
 # Release v1.20.0
 
 - Menambahkan fallback opsional `reel-api` untuk download URL Reel Instagram publik menggunakan pola API dari sahaniajit410/ig-vid-downloader-.

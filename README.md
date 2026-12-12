@@ -483,14 +483,14 @@ Jika session aktif dan `download.authenticatedFirst=true`, CLI mencoba mengambil
 
 Nexora v1.20.0 menambahkan adapter `reel-api` sebagai fallback untuk URL Reel publik (`/reel/` atau `/reels/`). Adapter ini mengikuti pola endpoint dari [ig-vid-downloader](https://github.com/sahaniajit410/ig-vid-downloader-): mengirim URL Reel melalui parameter `url`, menerima direct media URL, lalu mengunduh file ke folder tugas Nexora. File tetap masuk ke alur watermark, caption, auto-upload, dan cleanup yang sudah ada.
 
-Provider ini **nonaktif secara default**. Endpoint bawaan mengikuti URL deployment yang dicantumkan oleh repository sumber; ketersediaan deployment pihak ketiga tidak dijamin. Ganti dengan deployment milik sendiri bila perlu. Tidak ada password, cookie, atau session Instagram yang dikirim ke endpoint. Provider ini hanya ditujukan untuk media publik dan tidak membuka konten privat.
+Provider ini **nonaktif secara default** dan endpoint dikosongkan. Repository sumber menyediakan kode untuk di-deploy sendiri melalui Vercel; README sumber tidak menjamin adanya layanan bersama yang aktif. Deploy fork/repository tersebut ke akun Vercel yang Anda kendalikan, lalu isi endpoint deployment Anda. Tidak ada password, cookie, atau session Instagram yang dikirim ke endpoint. Provider ini hanya ditujukan untuk media publik dan tidak membuka konten privat.
 
 Aktifkan setelah meninjau endpoint yang akan digunakan:
 
 ```bash
-node src/cli.js config set download.reelApi.enabled true
-# Ganti endpoint bila menggunakan deployment sendiri:
+# Deploy source API ke Vercel, lalu isi URL deployment milik Anda:
 node src/cli.js config set download.reelApi.endpoint '"https://DOMAIN-ANDA.vercel.app/api/instagram"'
+node src/cli.js config set download.reelApi.enabled true
 node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/"
 ```
 

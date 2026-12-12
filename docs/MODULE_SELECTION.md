@@ -30,7 +30,7 @@ Nexora mem-pin `instagrapi==3.2.26` dan mengharuskan Python 3.11 atau lebih baru
 
 ### Download
 
-Untuk URL Reel publik, `reel-api` dapat ditambahkan sebagai fallback setelah `yt-dlp` dan `gallery-dl`. Implementasi hanya memanggil endpoint HTTPS yang dikonfigurasi, memvalidasi response, direct media URL, redirect, tipe konten, dan ukuran streaming, lalu menghapus file parsial bila proses gagal. Provider ini dimatikan secara default karena mengirim URL publik ke layanan eksternal. Tidak ada session atau cookie yang diteruskan. Endpoint dari repository sumber dapat diganti dengan deployment milik sendiri.
+Untuk URL Reel publik, `reel-api` dapat ditambahkan sebagai fallback setelah `yt-dlp` dan `gallery-dl`. Implementasi hanya memanggil endpoint HTTPS yang dikonfigurasi, memvalidasi response, direct media URL, redirect, tipe konten, dan ukuran streaming, lalu menghapus file parsial bila proses gagal. Provider ini dimatikan secara default karena mengirim URL publik ke layanan eksternal. Tidak ada session atau cookie yang diteruskan. Repository sumber menyediakan kode deployment; Nexora tidak mengasumsikan adanya instance pihak ketiga yang aktif. Isi endpoint menggunakan deployment Vercel yang Anda kendalikan.
 
 Jika session valid tersedia, Nexora memakai helper autentikasi dari `instagrapi`. `media_type` dan `product_type` menentukan helper yang dipakai. Download konten privat ditolak secara default; konfigurasi `safety.allowPrivateContent` harus diubah secara sadar dan akun login harus memang memiliki akses.
 

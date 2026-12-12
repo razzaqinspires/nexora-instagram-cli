@@ -153,10 +153,12 @@ function loadConfig() {
     && !config.download.providerOrder.includes('reel-api');
   config.download.reelApi = {
     enabled: false,
-    endpoint: 'https://ig-vid-downloader-delta.vercel.app/api/instagram',
+    endpoint: '',
     timeoutMs: 30000,
     ...(config.download.reelApi || {})
   };
+  const needsReelApiEndpointCorrection = config.download.reelApi.endpoint === 'https://ig-vid-downloader-delta.vercel.app/api/instagram';
+  if (needsReelApiEndpointCorrection) config.download.reelApi.endpoint = '';
   if (needsReelProviderMigration) config.download.providerOrder.push('reel-api');
   config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
   config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };
@@ -197,7 +199,7 @@ function loadConfig() {
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsReelApiMigration || needsReelProviderMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsReelApiMigration || needsReelProviderMigration || needsReelApiEndpointCorrection || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 

@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.20.0",
+    "version": "1.20.1",
     "language": "id",
     "logLevel": "info"
   },
@@ -53,7 +53,7 @@
     "uploadAfterDownload": true,
     "reelApi": {
       "enabled": false,
-      "endpoint": "https://ig-vid-downloader-delta.vercel.app/api/instagram",
+      "endpoint": "",
       "timeoutMs": 30000
     }
   },
