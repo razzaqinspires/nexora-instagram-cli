@@ -197,7 +197,7 @@ function loadConfig() {
   }
   // v1.22.0 fixes direct render entry points that bypassed CLI config migration.
   if (needsWatermarkPolishMigration) {
-    const legacyFont = /^(?:interdisplay-bold|inter-display-bold)\\.(?:otf|ttf)$/i;
+    const legacyFont = /^(?:interdisplay-bold|inter-display-bold)\.(?:otf|ttf)$/i;
     if (!config.publish.branding.fontPath || legacyFont.test(path.basename(config.publish.branding.fontPath))) {
       config.publish.branding.fontPath = './assets/fonts/SpaceGrotesk-SemiBold.ttf';
     }
