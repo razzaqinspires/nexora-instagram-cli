@@ -29,7 +29,18 @@ export async function downloadWithSavedSession(rawUrl, config, root, print = con
   if (!files.length) throw new Error('Python session provider returned no existing media files.');
   files.forEach(file => print(`[OK] ${path.basename(file)}`));
   print(`[SESSION] Download berhasil melalui instagrapi CAA untuk @${result.username || 'akun aktif'}.`);
-  return { files, caption: result.caption || '' };
+  if (result.metadataPath) print(`[METADATA] ${result.metadataPath}`);
+  if (result.captionPath) print(`[CAPTION] Teks lengkap disimpan: ${result.captionPath}`);
+  const hashtags = Array.isArray(result.hashtags) ? result.hashtags : [];
+  print(`[HASHTAGS] ${hashtags.length} hashtag berhasil diekstrak.`);
+  return {
+    files,
+    caption: result.caption || '',
+    hashtags,
+    metadataPath: result.metadataPath || '',
+    captionPath: result.captionPath || '',
+    sourceMetadata: result.sourceMetadata || null
+  };
 }
 
 export async function fetchInstagramSourceCaption(rawUrl, config, root) {
