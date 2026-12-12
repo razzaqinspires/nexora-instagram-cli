@@ -140,6 +140,7 @@ function loadConfig() {
   const needsSchedulerMigration = compareVersions(previousVersion, '1.12.0') < 0;
   const needsWatermarkLockupMigration = compareVersions(previousVersion, '1.13.0') < 0;
   const needsWatermarkTypographyMigration = compareVersions(previousVersion, '1.20.0') < 0;
+  const needsWatermarkCircleMigration = compareVersions(previousVersion, '1.21.0') < 0;
   const versionState = applyApplicationVersion(config, APP_VERSION);
   const needsVersionUpdate = versionState.changed;
   const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
@@ -165,10 +166,11 @@ function loadConfig() {
     branding: {
       enabled: true,
       watermarkPath: './assets/xarvionex-lockup.png',
-      fontPath: './assets/fonts/InterDisplay-Bold.otf',
+      fontPath: './assets/fonts/SpaceGrotesk-SemiBold.ttf',
       opacity: 0.5,
       sizeRelative: 0.36,
       marginRelative: 0.035,
+      strokeWidthRelative: 0.01,
       deleteRawAfterUpload: true,
       deleteEditedAfterUpload: config.publish?.branding?.deleteEditedAfterUpload ?? config.publish?.branding?.deleteRawAfterUpload ?? true,
       ...(config.publish?.branding || {})
@@ -179,10 +181,17 @@ function loadConfig() {
     if (!config.publish.branding.watermarkPath || config.publish.branding.watermarkPath === './assets/xarvionex-watermark.png') config.publish.branding.watermarkPath = './assets/xarvionex-lockup.png';
     if (config.publish.branding.sizeRelative === 0.22) config.publish.branding.sizeRelative = 0.42;
   }
-  // v1.20.0 separates the XARVIONEX symbol from live Inter Display typography.
+  // v1.20.0 separated the XARVIONEX symbol from live text typography.
   if (needsWatermarkTypographyMigration) {
     if (!config.publish.branding.fontPath) config.publish.branding.fontPath = './assets/fonts/InterDisplay-Bold.otf';
     if (config.publish.branding.sizeRelative === 0.42) config.publish.branding.sizeRelative = 0.36;
+  }
+  // v1.21.0 switches the default watermark to Space Grotesk SemiBold and circular icon framing.
+  if (needsWatermarkCircleMigration) {
+    if (!config.publish.branding.fontPath || config.publish.branding.fontPath === './assets/fonts/InterDisplay-Bold.otf') {
+      config.publish.branding.fontPath = './assets/fonts/SpaceGrotesk-SemiBold.ttf';
+    }
+    if (config.publish.branding.strokeWidthRelative == null) config.publish.branding.strokeWidthRelative = 0.01;
   }
   // v1.9.2 deletes both temporary video files only after upload success.
   if (needsAutoUploadMigration) {
@@ -190,7 +199,7 @@ function loadConfig() {
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 

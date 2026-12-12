@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveWatermarkAssetPath } from '../src/instagram-watermark.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWatermarkRenderPlan, getBrandedOutputPath, getPostUploadCleanupTargets } from '../src/instagram-watermark.js';
+import { buildWatermarkRenderPlan, chooseAdaptiveStrokeColor, getBrandedOutputPath, getPostUploadCleanupTargets, resolveWatermarkAssetPath } from '../src/instagram-watermark.js';
 
-test('watermark sizing is based on the shorter edge for every aspect ratio', () => {
+test('watermark sizing stays proportional for square, portrait, and landscape video', () => {
   const square = buildWatermarkRenderPlan({ width: 1080, height: 1080 });
   const portrait = buildWatermarkRenderPlan({ width: 1080, height: 1920 });
   const landscape = buildWatermarkRenderPlan({ width: 1920, height: 1080 });
@@ -14,20 +13,34 @@ test('watermark sizing is based on the shorter edge for every aspect ratio', () 
   assert.equal(portrait.watermarkWidth, 388);
   assert.equal(landscape.watermarkWidth, 388);
   assert.equal(square.fontSize, 42);
-  assert.equal(square.typography, 'Inter Display Bold');
+  assert.equal(square.iconSize, 84);
+  assert.equal(square.strokeWidth, 1);
+  assert.equal(square.typography, 'Space Grotesk SemiBold');
+  assert.equal(square.circleIcon, true);
   assert.equal(square.singleLineLockup, true);
   assert.equal(square.margin, portrait.margin);
   assert.equal(portrait.margin, landscape.margin);
 });
 
-test('watermark filter applies 50 percent alpha and bottom-left placement', () => {
-  const plan = buildWatermarkRenderPlan({ width: 1080, height: 1920, opacity: 0.5 });
+test('adaptive stroke selects the opposite neutral color from sampled luminance', () => {
+  assert.equal(chooseAdaptiveStrokeColor(220), 'black');
+  assert.equal(chooseAdaptiveStrokeColor(140), 'black');
+  assert.equal(chooseAdaptiveStrokeColor(139), 'white');
+  assert.equal(chooseAdaptiveStrokeColor(32), 'white');
+  assert.equal(chooseAdaptiveStrokeColor(null), 'white');
+});
+
+test('watermark filter creates a circular logo crop and a one-percent adaptive ring', () => {
+  const plan = buildWatermarkRenderPlan({ width: 1080, height: 1920, opacity: 0.5, strokeColor: 'black' });
   assert.match(plan.filterComplex, /colorchannelmixer=aa=0\.5/);
   assert.match(plan.filterComplex, /overlay=x=38:y=main_h-overlay_h-38/);
-  assert.match(plan.filterComplex, /crop=w=iw\*0\.305/);
+  assert.match(plan.filterComplex, /crop=w=ih:h=ih/);
+  assert.match(plan.filterComplex, /geq=/);
+  assert.match(plan.filterComplex, /color=c=white/);
+  assert.match(plan.filterComplex, /geq=r='0':g='0':b='0'/);
   assert.match(plan.filterComplex, /drawtext=fontfile=/);
   assert.match(plan.filterComplex, /text='@xarvionex'/);
-  assert.match(plan.filterComplex, /InterDisplay-Bold\.otf/);
+  assert.match(plan.filterComplex, /SpaceGrotesk-SemiBold\.ttf/);
 });
 
 test('invalid watermark configuration is rejected', () => {
@@ -36,6 +49,8 @@ test('invalid watermark configuration is rejected', () => {
   assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, sizeRelative: 0.8 }), /sizeRelative/);
   assert.throws(() => buildWatermarkRenderPlan({ width: 0, height: 1920 }), /Resolusi/);
   assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, fontPath: '' }), /fontPath/);
+  assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, strokeWidthRelative: 0.2 }), /strokeWidthRelative/);
+  assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, strokeColor: 'red' }), /Warna stroke/);
 });
 
 test('branded output uses mp4 and avoids overwriting existing files', () => {
@@ -44,42 +59,18 @@ test('branded output uses mp4 and avoids overwriting existing files', () => {
   assert.equal(output, '/downloads/reel-xarvionex-2.mp4');
 });
 
-
 test('successful publish cleanup removes both raw and edited files by default', () => {
-  const targets = getPostUploadCleanupTargets('/downloads/raw.mov', '/downloads/raw-xarvionex.mp4', {
-    deleteRawAfterUpload: true,
-    deleteEditedAfterUpload: true
-  });
+  const targets = getPostUploadCleanupTargets('/downloads/raw.mov', '/downloads/raw-xarvionex.mp4', { deleteRawAfterUpload: true, deleteEditedAfterUpload: true });
   assert.deepEqual(targets, ['/downloads/raw.mov', '/downloads/raw-xarvionex.mp4']);
 });
 
 test('cleanup targets can independently preserve either file', () => {
-  assert.deepEqual(
-    getPostUploadCleanupTargets('/downloads/raw.mp4', '/downloads/edited.mp4', {
-      deleteRawAfterUpload: false,
-      deleteEditedAfterUpload: true
-    }),
-    ['/downloads/edited.mp4']
-  );
-  assert.deepEqual(
-    getPostUploadCleanupTargets('/downloads/raw.mp4', '/downloads/edited.mp4', {
-      deleteRawAfterUpload: true,
-      deleteEditedAfterUpload: false
-    }),
-    ['/downloads/raw.mp4']
-  );
-  assert.deepEqual(
-    getPostUploadCleanupTargets('/downloads/raw.mp4', '/downloads/edited.mp4', {
-      deleteRawAfterUpload: false,
-      deleteEditedAfterUpload: false
-    }),
-    []
-  );
+  assert.deepEqual(getPostUploadCleanupTargets('/downloads/raw.mp4', '/downloads/edited.mp4', { deleteRawAfterUpload: false, deleteEditedAfterUpload: true }), ['/downloads/edited.mp4']);
+  assert.deepEqual(getPostUploadCleanupTargets('/downloads/raw.mp4', '/downloads/edited.mp4', { deleteRawAfterUpload: true, deleteEditedAfterUpload: false }), ['/downloads/raw.mp4']);
+  assert.deepEqual(getPostUploadCleanupTargets('/downloads/raw.mp4', '/downloads/edited.mp4', { deleteRawAfterUpload: false, deleteEditedAfterUpload: false }), []);
 });
 
-test('XARVIONEX lock-up asset exists as a compact, single-line PNG', async () => {
-  const fs = await import('node:fs');
-  const path = await import('node:path');
+test('XARVIONEX lock-up asset exists as a compact, single-line PNG', () => {
   const lockup = path.resolve('assets/xarvionex-lockup.png');
   assert.equal(fs.existsSync(lockup), true);
   const bytes = fs.readFileSync(lockup);
@@ -89,7 +80,6 @@ test('XARVIONEX lock-up asset exists as a compact, single-line PNG', async () =>
   assert.ok(width / height > 4);
 });
 
-
 test('watermark asset path must remain inside the project and cannot be a symlink', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nexora-watermark-'));
   const assets = path.join(root, 'assets');
@@ -97,8 +87,7 @@ test('watermark asset path must remain inside the project and cannot be a symlin
   const valid = path.join(assets, 'xarvionex-lockup.png');
   fs.writeFileSync(valid, Buffer.from([137, 80, 78, 71]));
   assert.equal(await resolveWatermarkAssetPath('./assets/xarvionex-lockup.png', root), valid);
-
-  const outside = path.join(os.tmpdir(), `nexora-outside-${process.pid}.png`);
+  const outside = path.join(os.tmpdir(), 'nexora-outside-' + process.pid + '.png');
   fs.writeFileSync(outside, 'not a watermark');
   try {
     await assert.rejects(resolveWatermarkAssetPath(outside, root), /di dalam direktori proyek/);
@@ -116,8 +105,11 @@ test('watermark asset path must remain inside the project and cannot be a symlin
   }
 });
 
-test('bundled Inter Display Bold font exists for live watermark typography', () => {
-  const font = path.resolve('assets/fonts/InterDisplay-Bold.otf');
+test('bundled Space Grotesk SemiBold font and OFL license are present', () => {
+  const font = path.resolve('assets/fonts/SpaceGrotesk-SemiBold.ttf');
+  const license = path.resolve('assets/fonts/SpaceGrotesk-OFL.txt');
   assert.equal(fs.existsSync(font), true);
   assert.ok(fs.statSync(font).size > 1000);
+  assert.equal(fs.existsSync(license), true);
+  assert.match(fs.readFileSync(license, 'utf8'), /SIL OPEN FONT LICENSE Version 1\.1/);
 });
