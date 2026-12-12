@@ -149,6 +149,12 @@ export function rescheduleMissedJobs(jobs = [], now = Date.now(), options = {}) 
     // Expiry is based on the original slot start, not scheduledAt. Late-start
     // assignments must still expire at the fixed end of their slot window.
     if (!Number.isFinite(slotAt) || now < slotAt + window) continue;
+    if (job.manualSchedule === true) {
+      job.status = 'needs_review';
+      job.lastError = 'Jadwal manual terlewat saat terminal tidak aktif; tidak dipindahkan ke slot rutin agar waktu publikasi tidak berubah diam-diam.';
+      job.missedAt = new Date(now).toISOString();
+      continue;
+    }
     const occupiedWithoutThisJob = updated.filter(other => other.id !== job.id);
     occupiedWithoutThisJob.push({ status: 'queued', slotHistory: [...(job.slotHistory || []), job.slotKey].filter(Boolean) });
     const next = scheduleNextSlot(now, occupiedWithoutThisJob, options);
@@ -217,9 +223,11 @@ export function validatePublishingQueue(data, { windowMinutes = 120, slots = ['0
       if (urls.has(job.url)) throw new Error(`${label} menduplikasi URL video dalam antrean aktif.`);
       urls.add(job.url);
     }
+    if (job.manualSchedule !== undefined && typeof job.manualSchedule !== 'boolean') throw new Error(`${label} memiliki penanda manualSchedule yang tidak valid.`);
+    if (job.preserveFiles !== undefined && typeof job.preserveFiles !== 'boolean') throw new Error(`${label} memiliki penanda preserveFiles yang tidak valid.`);
     if (!isValidDateKey(job.date) || typeof job.time !== 'string' || !SLOT_PATTERN.test(job.time)) throw new Error(`${label} memiliki tanggal atau waktu slot yang tidak valid.`);
     if (job.slotKey !== `${job.date}@${job.time}`) throw new Error(`${label} memiliki slotKey yang tidak cocok dengan tanggal/waktunya.`);
-    if (!configuredSlots.includes(job.time)) throw new Error(`${label} menggunakan slot ${job.time} yang tidak ada dalam konfigurasi saat ini.`);
+    if (job.manualSchedule !== true && !configuredSlots.includes(job.time)) throw new Error(`${label} menggunakan slot ${job.time} yang tidak ada dalam konfigurasi saat ini.`);
     if (!Number.isSafeInteger(job.slotAt) || !Number.isSafeInteger(job.scheduledAt)) throw new Error(`${label} memiliki timestamp jadwal yang tidak valid atau bukan integer epoch yang aman.`);
     if (typeof job.timeZone !== 'string' || !job.timeZone.trim() || job.timeZone.length > 100) throw new Error(`${label} tidak memiliki zona waktu yang valid.`);
     try { new Intl.DateTimeFormat('en', { timeZone: job.timeZone }); }
@@ -249,7 +257,8 @@ export function validatePublishingQueue(data, { windowMinutes = 120, slots = ['0
     if (job.sourceCaption !== undefined && (typeof job.sourceCaption !== 'string' || job.sourceCaption.length > 2200)) throw new Error(`${label} memiliki caption dengan tipe data tidak valid atau melebihi 2200 karakter.`);
     if (job.title !== undefined && (typeof job.title !== 'string' || job.title.length > 500)) throw new Error(`${label} memiliki judul yang tidak valid.`);
     if (job.hashtag !== undefined && (typeof job.hashtag !== 'string' || !/^#[\p{L}\p{N}_]{2,50}$/u.test(job.hashtag))) throw new Error(`${label} memiliki hashtag yang tidak valid.`);
-    if (job.slotHistory !== undefined && !validateSlotHistory(job.slotHistory, configuredSlots)) throw new Error(`${label} memiliki slotHistory yang tidak valid, duplikat, atau menggunakan waktu yang bukan slot resmi.`);
+    if (job.manualSchedule === true && job.slotHistory !== undefined && (!Array.isArray(job.slotHistory) || job.slotHistory.length > 0)) throw new Error(`${label} adalah jadwal manual dan tidak boleh memiliki slotHistory rutin.`);
+    if (job.manualSchedule !== true && job.slotHistory !== undefined && !validateSlotHistory(job.slotHistory, configuredSlots)) throw new Error(`${label} memiliki slotHistory yang tidak valid, duplikat, atau menggunakan waktu yang bukan slot resmi.`);
     if (job.slotHistory?.includes(job.slotKey)) throw new Error(`${label} memakai slot saat ini sekaligus sebagai slot riwayat.`);
     if (job.status !== 'cancelled') {
       if (slotOwners.has(job.slotKey) || historicalSlotOwners.has(job.slotKey)) throw new Error(`${label} berbenturan dengan slot ${job.slotKey} yang sudah dipakai atau dicatat dalam riwayat.`);
@@ -258,9 +267,11 @@ export function validatePublishingQueue(data, { windowMinutes = 120, slots = ['0
         if (slotOwners.has(historyKey) || historicalSlotOwners.has(historyKey)) throw new Error(`${label} memiliki slot riwayat yang berbenturan: ${historyKey}.`);
         historicalSlotOwners.set(historyKey, job.id);
       }
-      const dayCount = (dayCounts.get(job.date) || 0) + 1;
-      if (dayCount > configuredSlots.length) throw new Error(`Tanggal ${job.date} memiliki lebih dari ${configuredSlots.length} pekerjaan aktif.`);
-      dayCounts.set(job.date, dayCount);
+      if (job.manualSchedule !== true) {
+        const dayCount = (dayCounts.get(job.date) || 0) + 1;
+        if (dayCount > configuredSlots.length) throw new Error(`Tanggal ${job.date} memiliki lebih dari ${configuredSlots.length} pekerjaan aktif.`);
+        dayCounts.set(job.date, dayCount);
+      }
     }
   }
   return { ...data, schemaVersion: Number.isInteger(data.schemaVersion) ? data.schemaVersion : 2 };
