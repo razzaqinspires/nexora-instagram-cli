@@ -260,3 +260,27 @@ test('accepts a fresh empty queue with a null updatedAt marker', () => {
 test('rejects a malformed queue updatedAt marker', () => {
   assert.throws(() => validatePublishingQueue({ schemaVersion: 2, jobs: [], updatedAt: 'not-a-date' }), /updatedAt/);
 });
+
+test('accepts a one-off manual upload at a custom minute outside the three daily slots', () => {
+  const slotAt = zonedDateTimeToEpoch('2026-12-05', '09:05', 'Asia/Jakarta');
+  const job = validQueueJob({
+    date: '2026-12-05', time: '09:05', slotKey: '2026-12-05@09:05',
+    slotAt, scheduledAt: slotAt + 30_000,
+    manualSchedule: true, preserveFiles: true
+  });
+  const result = validatePublishingQueue({ jobs: [job] }, options);
+  assert.equal(result.jobs[0].manualSchedule, true);
+  assert.equal(result.jobs[0].preserveFiles, true);
+});
+
+test('marks an overdue one-off manual upload for review instead of moving it to a routine slot', () => {
+  const slotAt = zonedDateTimeToEpoch('2026-12-05', '09:05', 'Asia/Jakarta');
+  const job = validQueueJob({
+    date: '2026-12-05', time: '09:05', slotKey: '2026-12-05@09:05',
+    slotAt, scheduledAt: slotAt + 30_000, manualSchedule: true
+  });
+  const result = rescheduleMissedJobs([job], slotAt + 121 * 60_000, options);
+  assert.equal(result[0].status, 'needs_review');
+  assert.equal(result[0].time, '09:05');
+  assert.match(result[0].lastError, /Jadwal manual terlewat/);
+});
