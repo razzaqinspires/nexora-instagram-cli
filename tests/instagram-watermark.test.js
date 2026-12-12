@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWatermarkRenderPlan, chooseAdaptiveStrokeColor, getBrandedOutputPath, getPostUploadCleanupTargets, resolveWatermarkAssetPath } from '../src/instagram-watermark.js';
+import { buildWatermarkRenderPlan, resolveWatermarkFontConfigPath, getBrandedOutputPath, getPostUploadCleanupTargets, resolveWatermarkAssetPath } from '../src/instagram-watermark.js';
 
 test('watermark sizing stays proportional for square, portrait, and landscape video', () => {
   const square = buildWatermarkRenderPlan({ width: 1080, height: 1080 });
@@ -15,6 +15,9 @@ test('watermark sizing stays proportional for square, portrait, and landscape vi
   assert.equal(square.fontSize, 42);
   assert.equal(square.iconSize, 84);
   assert.equal(square.strokeWidth, 1);
+  assert.equal(square.strokeColor, 'white');
+  assert.equal(square.strokeOpacity, 0.5);
+  assert.equal(square.textDrop, 6);
   assert.equal(square.typography, 'Space Grotesk SemiBold');
   assert.equal(square.circleIcon, true);
   assert.equal(square.singleLineLockup, true);
@@ -22,12 +25,11 @@ test('watermark sizing stays proportional for square, portrait, and landscape vi
   assert.equal(portrait.margin, landscape.margin);
 });
 
-test('adaptive stroke selects the opposite neutral color from sampled luminance', () => {
-  assert.equal(chooseAdaptiveStrokeColor(220), 'black');
-  assert.equal(chooseAdaptiveStrokeColor(140), 'black');
-  assert.equal(chooseAdaptiveStrokeColor(139), 'white');
-  assert.equal(chooseAdaptiveStrokeColor(32), 'white');
-  assert.equal(chooseAdaptiveStrokeColor(null), 'white');
+test('legacy font configuration resolves to bundled Space Grotesk', () => {
+  assert.equal(resolveWatermarkFontConfigPath(undefined), './assets/fonts/SpaceGrotesk-SemiBold.ttf');
+  assert.equal(resolveWatermarkFontConfigPath(''), './assets/fonts/SpaceGrotesk-SemiBold.ttf');
+  assert.equal(resolveWatermarkFontConfigPath('./assets/fonts/InterDisplay-Bold.otf'), './assets/fonts/SpaceGrotesk-SemiBold.ttf');
+  assert.equal(resolveWatermarkFontConfigPath('./custom/Brand-SemiBold.ttf'), './custom/Brand-SemiBold.ttf');
 });
 
 test('watermark filter creates a circular logo crop and a one-percent adaptive ring', () => {
@@ -37,7 +39,9 @@ test('watermark filter creates a circular logo crop and a one-percent adaptive r
   assert.match(plan.filterComplex, /crop=w=ih:h=ih/);
   assert.match(plan.filterComplex, /geq=/);
   assert.match(plan.filterComplex, /color=c=white/);
-  assert.match(plan.filterComplex, /geq=r='0':g='0':b='0'/);
+  assert.match(plan.filterComplex, /geq=r='255':g='255':b='255'/);
+  assert.match(plan.filterComplex, /,128,0/);
+  assert.match(plan.filterComplex, /:y=h-38-\\(84\\+text_h\\)\\/2\\+6/);
   assert.match(plan.filterComplex, /drawtext=fontfile=/);
   assert.match(plan.filterComplex, /text='@xarvionex'/);
   assert.match(plan.filterComplex, /SpaceGrotesk-SemiBold\.ttf/);
@@ -50,7 +54,7 @@ test('invalid watermark configuration is rejected', () => {
   assert.throws(() => buildWatermarkRenderPlan({ width: 0, height: 1920 }), /Resolusi/);
   assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, fontPath: '' }), /fontPath/);
   assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, strokeWidthRelative: 0.2 }), /strokeWidthRelative/);
-  assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, strokeColor: 'red' }), /Warna stroke/);
+  assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, strokeOpacity: 1.1 }), /strokeOpacity/);
 });
 
 test('branded output uses mp4 and avoids overwriting existing files', () => {
