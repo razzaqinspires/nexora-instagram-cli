@@ -27,7 +27,7 @@ import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
-import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
+import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
@@ -288,6 +288,9 @@ function validateConfig(config) {
   }
   if (typeof branding.watermarkPath !== 'string' || !branding.watermarkPath.trim()) {
     throw new Error('publish.branding.watermarkPath harus berupa path aset watermark.');
+  }
+  if (typeof branding.fontPath !== 'string' || !branding.fontPath.trim()) {
+    throw new Error('publish.branding.fontPath harus berupa path font watermark.');
   }
   if (!Number.isFinite(branding.opacity) || branding.opacity < 0 || branding.opacity > 1) {
     throw new Error('publish.branding.opacity harus berada pada rentang 0 sampai 1.');
@@ -738,7 +741,92 @@ function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption
   return job;
 }
 
+function parseScheduleDelay(value) {
+  const match = /^(\d{1,4})(s|m|h)$/i.exec(String(value || '').trim());
+  if (!match) throw new Error('Format --after tidak valid. Gunakan contoh 5m, 30s, atau 2h.');
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const milliseconds = amount * (unit === 's' ? 1000 : unit === 'm' ? 60_000 : 3_600_000);
+  if (!Number.isSafeInteger(milliseconds) || milliseconds < 10_000 || milliseconds > 86_400_000) {
+    throw new Error('Jadwal satu-kali harus berada antara 10 detik dan 24 jam dari sekarang.');
+  }
+  return milliseconds;
+}
+
+function scheduleLocalUpload(args, config) {
+  const editedArgument = args[0];
+  const valueAfter = flag => {
+    const index = args.indexOf(flag);
+    return index >= 0 ? String(args[index + 1] || '').trim() : '';
+  };
+  const rawArgument = valueAfter('--raw');
+  const sourceArgument = valueAfter('--source-url');
+  const delayArgument = valueAfter('--after');
+  const caption = valueAfter('--caption');
+
+  if (!editedArgument || !rawArgument || !sourceArgument || !delayArgument) {
+    throw new Error('Gunakan: node src/cli.js queue add <edited.mp4> --raw <source.mp4> --source-url <instagram-reel-url> --after 5m [--caption "teks"] [--keep-files]');
+  }
+
+  const editedFile = assertProjectStoragePath(path.resolve(process.cwd(), editedArgument), 'queue.editedFile');
+  const rawFile = assertProjectStoragePath(path.resolve(process.cwd(), rawArgument), 'queue.rawFile');
+  if (editedFile === rawFile) throw new Error('File sumber dan hasil edit harus berbeda.');
+  if (!fs.statSync(rawFile, { throwIfNoEntry: false })?.isFile()) throw new Error('File sumber tidak ditemukan atau bukan file biasa: ' + rawFile);
+  if (!fs.statSync(editedFile, { throwIfNoEntry: false })?.isFile()) throw new Error('File hasil edit tidak ditemukan atau bukan file biasa: ' + editedFile);
+  if (!/\.(mp4|mov|m4v|mkv|webm)$/i.test(rawFile)) throw new Error('File sumber harus berupa video.');
+  if (!/\.mp4$/i.test(editedFile)) throw new Error('File hasil watermark untuk antrean harus berupa MP4.');
+
+  const sourceUrl = normalizeUrl(sourceArgument, config);
+  if (!isInstagramReelUrl(sourceUrl)) throw new Error('--source-url harus berupa URL Instagram Reel HTTPS yang valid.');
+  if (caption.length > 2200) throw new Error('Caption maksimal 2200 karakter.');
+
+  const delayMs = parseScheduleDelay(delayArgument);
+  const scheduledAt = Date.now() + delayMs;
+  const local = getZonedParts(scheduledAt, config.scheduler.timeZone);
+  const slotAt = zonedDateTimeToEpoch(local.date, local.time, config.scheduler.timeZone);
+  const slotKey = local.date + '@' + local.time;
+  const queue = loadPublishingQueue(config);
+
+  if (queue.data.jobs.some(job => job.status !== 'cancelled' && (job.url === sourceUrl || job.slotKey === slotKey))) {
+    throw new Error('URL sumber atau menit jadwal sudah tercatat dalam antrean aktif. Periksa dengan: node src/cli.js queue');
+  }
+
+  const job = {
+    id: randomUUID(),
+    url: sourceUrl,
+    title: path.basename(editedFile),
+    sourceCaption: caption,
+    rawFile: relativeProjectPath(rawFile),
+    editedFile: relativeProjectPath(editedFile),
+    status: 'queued',
+    attempts: 0,
+    manualSchedule: true,
+    preserveFiles: args.includes('--keep-files'),
+    createdAt: new Date().toISOString(),
+    date: local.date,
+    time: local.time,
+    slotKey,
+    slotAt,
+    scheduledAt,
+    timeZone: config.scheduler.timeZone,
+    lateStart: false
+  };
+
+  queue.data.jobs.push(job);
+  savePublishingQueue(queue, config);
+  const second = String(local.second).padStart(2, '0');
+  print('[SCHEDULED] Upload satu-kali masuk antrean: ' + job.date + ' ' + job.time + ':' + second + ' ' + job.timeZone + '.');
+  print('[SCHEDULED] Target file: ' + path.relative(ROOT, editedFile));
+  print('[SCHEDULED] ID: ' + job.id.slice(0, 8) + ' · waktu tunda: ' + delayArgument + (job.preserveFiles ? ' · file dipertahankan' : ''));
+  print('[NEXT] Jalankan: node src/cli.js autopilot --queue-only');
+  return job;
+}
+
 function cleanupUploadedJob(job, config) {
+  if (job.preserveFiles === true) {
+    print('[KEEP] File sumber dan hasil edit dipertahankan sesuai opsi --keep-files.');
+    return;
+  }
   const branding = config.publish.branding;
   const targets = [];
   for (const [enabled, storedPath] of [
@@ -1012,10 +1100,11 @@ async function runAutopilot(config, args = []) {
     throw error;
   }
   const once = args.includes('--once');
+  const queueOnly = args.includes('--queue-only');
   if (once) {
     try {
       await publishDueQueueJobs(config, queue, history);
-      await discoverAndQueue(config, queue, history);
+      if (!queueOnly) await discoverAndQueue(config, queue, history);
       await publishDueQueueJobs(config, queue, history);
       printQueue(queue, config);
     } finally {
@@ -1029,7 +1118,7 @@ async function runAutopilot(config, args = []) {
   const stop = () => { stopping = true; print('\n[STOP] Menyelesaikan langkah aktif. Antrean tersimpan.'); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  let lastScan = 0;
+  let lastScan = queueOnly ? Date.now() : 0;
   try {
     // Reconcile any queued jobs whose original slot window elapsed while the terminal was offline.
     queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, Date.now(), {
@@ -1053,7 +1142,7 @@ async function runAutopilot(config, args = []) {
       await publishDueQueueJobs(config, queue, history);
       if (stopping) break;
       const now = Date.now();
-      if (now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000) {
+      if (!queueOnly && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000) {
         try { await discoverAndQueue(config, queue, history); }
         catch (error) { print(`[WARN] Siklus discovery gagal: ${error.message}`); }
         lastScan = Date.now();
@@ -1439,8 +1528,14 @@ Perintah:
   node src/cli.js autopilot --status
       Lihat antrean posting dan kapasitas slot harian.
 
+  node src/cli.js autopilot --queue-only
+      Proses antrean terjadwal tanpa discovery atau download kandidat baru.
+
   node src/cli.js queue
       Lihat antrean posting yang tersimpan.
+
+  node src/cli.js queue add <edited.mp4> --raw <source.mp4> --source-url <reel-url> --after 5m [--caption \"teks\"] [--keep-files]
+      Jadwalkan satu video lokal pada waktu bebas; jadwal disimpan di antrean persisten.
 
   node src/cli.js download <instagram-url> [url-lain...] [--no-upload] [--caption \"teks\"]
       Download video, edit watermark @xarvionex, lalu upload hasil edit secara otomatis.
@@ -1890,7 +1985,11 @@ async function main() {
   if (command === 'auth') return handleAuthCommand(args, config);
   if (command === 'target') return runConfiguredTarget(config);
   if (command === 'autopilot') return runAutopilot(config, args);
-  if (command === 'queue') return printQueue(loadPublishingQueue(config), config);
+  if (command === 'queue') {
+    if (args[0] === 'add') return scheduleLocalUpload(args.slice(1), config);
+    if (args.length && args[0] !== '--status') throw new Error('Gunakan: node src/cli.js queue [add <edited.mp4> --raw <source.mp4> --source-url <reel-url> --after 5m]');
+    return printQueue(loadPublishingQueue(config), config);
+  }
   if (command === 'download') {
     if (args.includes('--no-upload') && args.includes('--upload')) {
       throw new Error('Pilih salah satu: --no-upload atau --upload, jangan keduanya.');
