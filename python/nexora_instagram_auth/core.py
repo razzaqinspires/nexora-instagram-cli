@@ -335,6 +335,34 @@ def search_users_with_session(
     return {"username": account_username, "results": rows}
 
 
+
+def get_user_profile_with_session(
+    session_path: str | Path,
+    username: str,
+    *,
+    client_factory=None,
+) -> dict[str, Any]:
+    """Read a public or accessible Instagram profile through an existing session."""
+    clean = str(username or "").strip().lstrip("@").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._]{1,30}", clean):
+        raise ValueError("Instagram username format is invalid.")
+    client, account_username = _authenticated_client(session_path, client_factory=client_factory)
+    user = client.user_info_by_username(clean)
+    result = {
+        "username": str(getattr(user, "username", "") or clean),
+        "fullName": str(getattr(user, "full_name", "") or ""),
+        "biography": str(getattr(user, "biography", "") or ""),
+        "followers": getattr(user, "follower_count", None),
+        "following": getattr(user, "following_count", None),
+        "posts": getattr(user, "media_count", None),
+        "isPrivate": bool(getattr(user, "is_private", False)),
+        "isVerified": bool(getattr(user, "is_verified", False)),
+        "profileUrl": f"https://www.instagram.com/{clean}/",
+    }
+    _save_client_settings(client, session_path)
+    return {"authenticatedAs": account_username, "profile": result}
+
+
 def download_media_with_session(
     session_path: str | Path,
     url: str,
