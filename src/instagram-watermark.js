@@ -106,7 +106,7 @@ export function buildWatermarkRenderPlan({
   return {
     watermarkWidth, iconSize, iconWidth, iconHeight, fontSize, margin,
     strokeWidth, strokeColor: 'white', strokeOpacity, filterComplex,
-    textDrop: even(iconSize * 0.06), circleIcon: true, singleLineLockup: true,
+    textDrop: even(iconSize * 0.10), circleIcon: true, singleLineLockup: true,
     typography: 'Space Grotesk SemiBold', fontPath, opacity: alpha
   };
 }
