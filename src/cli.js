@@ -1106,6 +1106,9 @@ async function runAutopilot(config, args = []) {
   }
   const once = args.includes('--once');
   const queueOnly = args.includes('--queue-only');
+  const pollArgIndex = args.indexOf('--poll-seconds');
+  const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
+  if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) throw new Error('--poll-seconds harus berupa bilangan bulat 5 sampai 3600.');
   if (once) {
     try {
       await publishDueQueueJobs(config, queue, history);
@@ -1132,7 +1135,7 @@ async function runAutopilot(config, args = []) {
       windowMinutes: config.scheduler.windowMinutes
     });
     savePublishingQueue(queue, config);
-    print(`\n[AUTOPILOT] Berjalan terus-menerus. ${queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${config.scheduler.pollIntervalSeconds} detik.`);
+    print(`\n[AUTOPILOT] Berjalan terus-menerus. ${queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
     print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} posting per hari.`);
     print(`[WINDOW] Setiap slot aktif ${config.scheduler.windowMinutes} menit sejak jam slot; slot yang jendelanya tutup tidak akan dipakai ulang hari itu.`);
     const localNow = Date.now();
@@ -1153,7 +1156,7 @@ async function runAutopilot(config, args = []) {
         lastScan = Date.now();
         await publishDueQueueJobs(config, queue, history);
       }
-      if (!stopping) await sleep(config.scheduler.pollIntervalSeconds * 1000);
+      if (!stopping) await sleep(pollSeconds * 1000);
     }
   } finally {
     process.removeListener('SIGINT', stop);
@@ -1533,8 +1536,8 @@ Perintah:
   node src/cli.js autopilot --status
       Lihat antrean posting dan kapasitas slot harian.
 
-  node src/cli.js autopilot --queue-only
-      Proses antrean terjadwal tanpa discovery atau download kandidat baru.
+  node src/cli.js autopilot --queue-only [--poll-seconds 5]
+      Proses antrean terjadwal tanpa discovery; polling dapat diatur untuk ketepatan jadwal.
 
   node src/cli.js queue
       Lihat antrean posting yang tersimpan.
