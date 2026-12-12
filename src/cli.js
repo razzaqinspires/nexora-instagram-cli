@@ -1212,7 +1212,14 @@ async function downloadOne(rawUrl, config, uploadOptions = {}) {
     if (authenticatedFiles?.files?.length) {
       print(`\n[OK] ${authenticatedFiles.files.length} file tersimpan melalui sesi Instagram.`);
       if (!uploadOptions.deferPublish) await publishDownloadedFiles(authenticatedFiles.files, config, { ...uploadOptions, sourceCaption: authenticatedFiles.caption, fromDownload: true });
-      return uploadOptions.returnDetails ? { files: authenticatedFiles.files, caption: authenticatedFiles.caption || '' } : authenticatedFiles.files;
+      return uploadOptions.returnDetails ? {
+        files: authenticatedFiles.files,
+        caption: authenticatedFiles.caption || '',
+        hashtags: authenticatedFiles.hashtags || [],
+        metadataPath: authenticatedFiles.metadataPath || '',
+        captionPath: authenticatedFiles.captionPath || '',
+        sourceMetadata: authenticatedFiles.sourceMetadata || null
+      } : authenticatedFiles.files;
     }
   }
 
