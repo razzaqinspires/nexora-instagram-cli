@@ -68,7 +68,7 @@ export function buildWatermarkRenderPlan({
       + ':bordercolor=0x07182D@' + alpha
       + ':shadowcolor=0x000000@0.28:shadowx=1:shadowy=1'
       + ':x=' + (margin + iconWidth + gap)
-      + ':y=main_h-' + margin + '-(' + iconHeight + '+text_h)/2'
+      + ':y=h-' + margin + '-(' + iconHeight + '+text_h)/2'
       + ':fix_bounds=1[v]'
   ].join(';');
 
