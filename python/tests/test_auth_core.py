@@ -163,6 +163,30 @@ class AuthenticatedOperationsTests(unittest.TestCase):
         self.assertIn(("clip_download", "123456"), client.calls)
         self.assertEqual(result["caption"], "fixture caption")
 
+    def test_download_saves_complete_caption_hashtags_and_source_metadata(self):
+        from nexora_instagram_auth.core import download_media_with_session
+        media = FakeMedia(media_type=2, product_type="clips")
+        media.caption_text = "Line one ✨\\n\\n#robotik #AI #teknologi"
+        media.user.username = "source_creator"
+        media.user.full_name = "Source Creator"
+        client = FakeOperationClient(media)
+        result = download_media_with_session(
+            self.session, "https://www.instagram.com/reel/fixture/", self.root / "downloads",
+            client_factory=lambda: client,
+        )
+
+        self.assertEqual(result["caption"], media.caption_text)
+        self.assertEqual(result["hashtags"], ["#robotik", "#AI", "#teknologi"])
+        self.assertEqual(Path(result["captionPath"]).read_text(encoding="utf-8"), media.caption_text)
+        metadata = json.loads(Path(result["metadataPath"]).read_text(encoding="utf-8"))
+        self.assertEqual(metadata["caption"]["text"], media.caption_text)
+        self.assertEqual(metadata["caption"]["hashtags"], ["#robotik", "#AI", "#teknologi"])
+        self.assertEqual(metadata["owner"]["username"], "source_creator")
+        self.assertEqual(metadata["source"]["shortcode"], "fixtureCode")
+        if os.name != "nt":
+            self.assertEqual(Path(result["captionPath"]).stat().st_mode & 0o777, 0o600)
+            self.assertEqual(Path(result["metadataPath"]).stat().st_mode & 0o777, 0o600)
+
     def test_download_routes_carousels_to_album_downloader(self):
         from nexora_instagram_auth.core import download_media_with_session
         client = FakeOperationClient(FakeMedia(media_type=8, product_type=""))
