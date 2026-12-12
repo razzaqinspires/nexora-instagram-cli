@@ -11,12 +11,21 @@ function even(value) {
   return Math.max(2, rounded - (rounded % 2));
 }
 
+function escapeFilterPath(value) {
+  return String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/:/g, '\\:')
+    .replace(/,/g, '\\,')
+    .replace(/'/g, "\\'");
+}
+
 export function buildWatermarkRenderPlan({
   width,
   height,
   opacity = 0.5,
-  sizeRelative = 0.42,
-  marginRelative = 0.035
+  sizeRelative = 0.36,
+  marginRelative = 0.035,
+  fontPath = './assets/fonts/InterDisplay-Bold.otf'
 }) {
   const videoWidth = Number(width);
   const videoHeight = Number(height);
@@ -27,28 +36,54 @@ export function buildWatermarkRenderPlan({
     throw new Error('branding.opacity harus berada pada rentang 0 sampai 1.');
   }
   if (!Number.isFinite(sizeRelative) || sizeRelative < 0.2 || sizeRelative > 0.65) {
-    throw new Error('branding.sizeRelative harus berada pada rentang 0.20 sampai 0.65 agar lock-up satu baris tetap terbaca.');
+    throw new Error('branding.sizeRelative harus berada pada rentang 0.20 sampai 0.65.');
   }
   if (!Number.isFinite(marginRelative) || marginRelative < 0.005 || marginRelative > 0.2) {
     throw new Error('branding.marginRelative harus berada pada rentang 0.005 sampai 0.2.');
   }
+  if (typeof fontPath !== 'string' || !fontPath.trim()) {
+    throw new Error('branding.fontPath harus menunjuk ke font watermark yang valid.');
+  }
 
-  // Base watermark size and offset on the shorter video edge. This keeps the
-  // perceived logo scale consistent on 1:1, portrait/Reels, and landscape video.
+  // The watermark is now composed from the XARVIONEX symbol and live text.
+  // The symbol is cropped from the left side of the lock-up; the handle is
+  // rendered separately with the bundled Inter Display Bold font.
   const shortEdge = Math.min(videoWidth, videoHeight);
-  // Scale the complete pre-composed lock-up as one bitmap. The handle is
-  // part of a single-line asset, so FFmpeg cannot wrap or squeeze the text.
   const watermarkWidth = even(shortEdge * sizeRelative);
   const margin = even(shortEdge * marginRelative);
+  const iconWidth = even(watermarkWidth * 0.25);
+  const iconHeight = even(iconWidth * (240 / 347));
+  const gap = even(watermarkWidth * 0.032);
+  const fontSize = even(watermarkWidth * 0.11);
+  const borderWidth = Math.max(1, even(fontSize * 0.065));
   const alpha = Number(opacity.toFixed(3));
+  const escapedFontPath = escapeFilterPath(fontPath);
+
   const filterComplex = [
-    `[1:v]scale=${watermarkWidth}:-1,format=rgba,colorchannelmixer=aa=${alpha}[wm]`,
-    `[0:v][wm]overlay=x=${margin}:y=main_h-overlay_h-${margin}:format=auto[v]`
+    '[1:v]crop=w=iw*0.305:h=ih:x=0:y=0,scale=' + iconWidth + ':-1,format=rgba,colorchannelmixer=aa=' + alpha + '[wm]',
+    '[0:v][wm]overlay=x=' + margin + ':y=main_h-overlay_h-' + margin + ':format=auto[base]',
+    "[base]drawtext=fontfile='" + escapedFontPath + "':text='@xarvionex':fontcolor=white@" + alpha
+      + ':fontsize=' + fontSize
+      + ':borderw=' + borderWidth
+      + ':bordercolor=0x07182D@' + alpha
+      + ':shadowcolor=0x000000@0.28:shadowx=1:shadowy=1'
+      + ':x=' + (margin + iconWidth + gap)
+      + ':y=main_h-' + margin + '-(' + iconHeight + '+text_h)/2'
+      + ':fix_bounds=1[v]'
   ].join(';');
 
-  return { watermarkWidth, margin, filterComplex, singleLineLockup: true, opacity: alpha };
+  return {
+    watermarkWidth,
+    iconWidth,
+    iconHeight,
+    fontSize,
+    margin,
+    filterComplex,
+    singleLineLockup: true,
+    typography: 'Inter Display Bold',
+    opacity: alpha
+  };
 }
-
 
 export function getPostUploadCleanupTargets(sourcePath, editedPath, branding = {}) {
   // Files are removed only after the upload function resolves successfully.
@@ -61,12 +96,12 @@ export function getPostUploadCleanupTargets(sourcePath, editedPath, branding = {
 export function getBrandedOutputPath(sourcePath, exists = fs.existsSync) {
   const parsed = path.parse(path.resolve(sourcePath));
   const baseName = parsed.name.toLowerCase().endsWith('-xarvionex')
-    ? `${parsed.name}-final`
-    : `${parsed.name}-xarvionex`;
-  let outputPath = path.join(parsed.dir, `${baseName}.mp4`);
+    ? parsed.name + '-final'
+    : parsed.name + '-xarvionex';
+  let outputPath = path.join(parsed.dir, baseName + '.mp4');
   let counter = 2;
   while (exists(outputPath)) {
-    outputPath = path.join(parsed.dir, `${baseName}-${counter}.mp4`);
+    outputPath = path.join(parsed.dir, baseName + '-' + counter + '.mp4');
     counter += 1;
   }
   return outputPath;
@@ -84,7 +119,7 @@ async function run(command, args, timeout = 30 * 60 * 1000) {
       throw new Error('FFmpeg tidak ditemukan. Instal FFmpeg terlebih dahulu (Termux: pkg install ffmpeg).');
     }
     const detail = String(error.stderr || error.message || '').trim();
-    throw new Error(`Render watermark gagal${detail ? `: ${detail.slice(0, 1500)}` : '.'}`);
+    throw new Error('Render watermark gagal' + (detail ? ': ' + detail.slice(0, 1500) : '.'));
   }
 }
 
@@ -124,17 +159,18 @@ async function probeVideo(filePath) {
 
 export async function resolveWatermarkAssetPath(configuredPath, root) {
   if (typeof configuredPath !== 'string' || !configuredPath.trim()) {
-    throw new Error('publish.branding.watermarkPath harus menunjuk ke aset lock-up yang valid.');
+    throw new Error('Path aset watermark harus menunjuk ke file yang valid.');
   }
   const projectRoot = await fs.promises.realpath(path.resolve(root));
+  const projectPath = path.resolve(root);
   const candidate = path.resolve(root, configuredPath);
-  const rootPrefix = `${projectRoot}${path.sep}`;
-  if (!candidate.startsWith(path.resolve(root) + path.sep) && candidate !== path.resolve(root)) {
+  const rootPrefix = projectRoot + path.sep;
+  if (!candidate.startsWith(projectPath + path.sep) && candidate !== projectPath) {
     throw new Error('Aset watermark harus berada di dalam direktori proyek.');
   }
   const stat = await fs.promises.lstat(candidate).catch(() => null);
   if (!stat?.isFile() || stat.isSymbolicLink()) {
-    throw new Error(`Aset watermark tidak ditemukan, bukan file biasa, atau berupa symlink: ${candidate}`);
+    throw new Error('Aset watermark tidak ditemukan, bukan file biasa, atau berupa symlink: ' + candidate);
   }
   const realPath = await fs.promises.realpath(candidate);
   if (!realPath.startsWith(rootPrefix)) throw new Error('Aset watermark mengarah ke luar direktori proyek.');
@@ -147,7 +183,7 @@ export async function renderXarvionexWatermark(sourcePath, config, root, { print
 
   const absoluteSource = path.resolve(sourcePath);
   const sourceStat = await fs.promises.stat(absoluteSource).catch(() => null);
-  if (!sourceStat?.isFile()) throw new Error(`File video sumber tidak ditemukan: ${absoluteSource}`);
+  if (!sourceStat?.isFile()) throw new Error('File video sumber tidak ditemukan: ' + absoluteSource);
   if (!VIDEO_EXTENSIONS.has(path.extname(absoluteSource).toLowerCase())) {
     throw new Error('Watermark otomatis hanya mendukung file video MP4, MOV, M4V, MKV, atau WEBM.');
   }
@@ -156,14 +192,19 @@ export async function renderXarvionexWatermark(sourcePath, config, root, { print
     branding.watermarkPath || './assets/xarvionex-lockup.png',
     root
   );
+  const fontPath = await resolveWatermarkAssetPath(
+    branding.fontPath || './assets/fonts/InterDisplay-Bold.otf',
+    root
+  );
 
   const info = await probeVideo(absoluteSource);
   const plan = buildWatermarkRenderPlan({
     width: info.displayWidth,
     height: info.displayHeight,
     opacity: Number(branding.opacity ?? 0.5),
-    sizeRelative: Number(branding.sizeRelative ?? 0.42),
-    marginRelative: Number(branding.marginRelative ?? 0.035)
+    sizeRelative: Number(branding.sizeRelative ?? 0.36),
+    marginRelative: Number(branding.marginRelative ?? 0.035),
+    fontPath
   });
   const outputPath = getBrandedOutputPath(absoluteSource);
   const args = [
@@ -184,8 +225,8 @@ export async function renderXarvionexWatermark(sourcePath, config, root, { print
   else args.push('-an');
   args.push('-t', String(info.duration), outputPath);
 
-  print(`[EDIT] Mendeteksi format ${info.displayWidth}x${info.displayHeight} (${info.displayWidth === info.displayHeight ? '1:1' : info.displayHeight > info.displayWidth ? 'vertical' : 'landscape'}).`);
-  print(`[EDIT] Menambahkan lock-up [logo] @xarvionex satu baris · lock-up gambar satu baris · kiri bawah · opacity ${Math.round(Number(branding.opacity ?? 0.5) * 100)}% · ukuran proporsional.`);
+  print('[EDIT] Format ' + info.displayWidth + 'x' + info.displayHeight + ' (' + (info.displayWidth === info.displayHeight ? '1:1' : info.displayHeight > info.displayWidth ? 'vertical' : 'landscape') + ').');
+  print('[EDIT] XARVIONEX mark + @xarvionex · Inter Display Bold · single-line · kiri bawah · opacity ' + Math.round(Number(branding.opacity ?? 0.5) * 100) + '% · ukuran lebih ringkas.');
   try {
     await run('ffmpeg', args);
   } catch (error) {
@@ -201,12 +242,12 @@ export async function renderXarvionexWatermark(sourcePath, config, root, { print
   const outputInfo = await probeVideo(outputPath);
   if (outputInfo.displayWidth !== info.displayWidth || outputInfo.displayHeight !== info.displayHeight) {
     await fs.promises.rm(outputPath, { force: true }).catch(() => {});
-    throw new Error(`Resolusi tampilan berubah dari ${info.displayWidth}x${info.displayHeight} menjadi ${outputInfo.displayWidth}x${outputInfo.displayHeight}; file asli tetap dipertahankan.`);
+    throw new Error('Resolusi tampilan berubah dari ' + info.displayWidth + 'x' + info.displayHeight + ' menjadi ' + outputInfo.displayWidth + 'x' + outputInfo.displayHeight + '; file asli tetap dipertahankan.');
   }
   if (Math.abs(outputInfo.duration - info.duration) > 1) {
     await fs.promises.rm(outputPath, { force: true }).catch(() => {});
-    throw new Error(`Durasi hasil edit tidak cocok dengan sumber; file asli tetap dipertahankan.`);
+    throw new Error('Durasi hasil edit tidak cocok dengan sumber; file asli tetap dipertahankan.');
   }
-  print(`[OK] Video hasil edit disimpan: ${outputPath}`);
+  print('[OK] Video hasil edit disimpan: ' + outputPath);
   return outputPath;
 }
