@@ -139,6 +139,7 @@ function loadConfig() {
   const needsDiscoveryMigration = compareVersions(previousVersion, '1.11.0') < 0;
   const needsSchedulerMigration = compareVersions(previousVersion, '1.12.0') < 0;
   const needsWatermarkLockupMigration = compareVersions(previousVersion, '1.13.0') < 0;
+  const needsWatermarkTypographyMigration = compareVersions(previousVersion, '1.20.0') < 0;
   const versionState = applyApplicationVersion(config, APP_VERSION);
   const needsVersionUpdate = versionState.changed;
   const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
@@ -164,8 +165,9 @@ function loadConfig() {
     branding: {
       enabled: true,
       watermarkPath: './assets/xarvionex-lockup.png',
+      fontPath: './assets/fonts/InterDisplay-Bold.otf',
       opacity: 0.5,
-      sizeRelative: 0.42,
+      sizeRelative: 0.36,
       marginRelative: 0.035,
       deleteRawAfterUpload: true,
       deleteEditedAfterUpload: config.publish?.branding?.deleteEditedAfterUpload ?? config.publish?.branding?.deleteRawAfterUpload ?? true,
@@ -177,13 +179,18 @@ function loadConfig() {
     if (!config.publish.branding.watermarkPath || config.publish.branding.watermarkPath === './assets/xarvionex-watermark.png') config.publish.branding.watermarkPath = './assets/xarvionex-lockup.png';
     if (config.publish.branding.sizeRelative === 0.22) config.publish.branding.sizeRelative = 0.42;
   }
+  // v1.20.0 separates the XARVIONEX symbol from live Inter Display typography.
+  if (needsWatermarkTypographyMigration) {
+    if (!config.publish.branding.fontPath) config.publish.branding.fontPath = './assets/fonts/InterDisplay-Bold.otf';
+    if (config.publish.branding.sizeRelative === 0.42) config.publish.branding.sizeRelative = 0.36;
+  }
   // v1.9.2 deletes both temporary video files only after upload success.
   if (needsAutoUploadMigration) {
     config.download.uploadAfterDownload = true;
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 
@@ -1490,7 +1497,9 @@ async function doctor(config) {
   print(`[OK] Config ${CONFIG_PATH}`);
   print(`[OK] Download directory ${resolveFromRoot(config.download.directory)}`);
   const watermarkFile = resolveFromRoot(config.publish.branding.watermarkPath);
-  print(`${fs.existsSync(watermarkFile) ? '[OK]' : '[MISSING]'} Watermark asset: ${watermarkFile}`);
+  const watermarkFont = resolveFromRoot(config.publish.branding.fontPath);
+  print(`${fs.existsSync(watermarkFile) ? '[OK]' : '[MISSING]'} Watermark symbol asset: ${watermarkFile}`);
+  print(`${fs.existsSync(watermarkFont) ? '[OK]' : '[MISSING]'} Watermark font: ${watermarkFont}`);
   const status = await getInstagramSessionStatus(config, ROOT);
   print(`${status.exists ? '[FOUND]' : '[NO SESSION]'} Legacy Node session: ${status.file}`);
   if (status.exists) {
