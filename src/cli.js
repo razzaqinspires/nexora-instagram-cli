@@ -907,9 +907,12 @@ async function publishDueQueueJobs(config, queue, history) {
       job.failedAt = new Date().toISOString();
       const ambiguous = error.publishRequestStarted === true
         || /checkpoint|challenge|login_required|feedback_required|Please wait/i.test(error.message);
-      if (ambiguous || job.attempts >= config.scheduler.maxRetries) {
+      if (job.manualSchedule === true || ambiguous || job.attempts >= config.scheduler.maxRetries) {
         job.status = 'needs_review';
-        print(`[REVIEW] ${job.id.slice(0, 8)} tidak diulang otomatis untuk mencegah posting duplikat atau mengatasi verifikasi. File dipertahankan: ${error.message}`);
+        const reason = job.manualSchedule === true
+          ? 'Jadwal satu-kali gagal dan tidak akan dipindahkan ke slot lain secara otomatis.'
+          : 'Tidak diulang otomatis untuk mencegah posting duplikat atau mengatasi verifikasi.';
+        print(`[REVIEW] ${job.id.slice(0, 8)}. ${reason} File dipertahankan: ${error.message}`);
       } else {
         job.status = 'queued';
         job.slotHistory = [...new Set([...(job.slotHistory || []), job.slotKey].filter(Boolean))];
@@ -1023,7 +1026,7 @@ function printQueue(queue, config) {
     if (job.status === 'needs_review' && job.lastError) print(`  Perlu pemeriksaan: ${safeConsoleText(job.lastError, 400)}`);
   }
   const local = getZonedParts(now, config.scheduler.timeZone);
-  const todays = queue.data.jobs.filter(job => job.date === local.date && job.status !== 'cancelled');
+  const todays = queue.data.jobs.filter(job => job.date === local.date && job.status !== 'cancelled' && job.manualSchedule !== true);
   print(`[LOCAL TIME] ${local.date} ${local.time} ${config.scheduler.timeZone}`);
   print(`[CAPACITY] ${todays.length}/${config.scheduler.slots.length} slot sudah dipesan untuk ${local.date}.`);
   for (const slot of inspectDailySlots(now, queue.data.jobs, config.scheduler)) {
