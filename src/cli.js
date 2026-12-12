@@ -22,6 +22,7 @@ import {
   diagnoseInstagramLogin
 } from './instagram-session.js';
 import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers } from './instagram-media.js';
+import { downloadInstagramReelWithApi, isInstagramReelUrl } from './instagram-reel-api.js';
 import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
 import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
@@ -144,6 +145,19 @@ function loadConfig() {
   const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
   if (config.session && Object.hasOwn(config.session, 'username')) delete config.session.username;
   config.download ??= {};
+  const needsReelApiMigration = !config.download.reelApi
+    || typeof config.download.reelApi.enabled !== 'boolean'
+    || typeof config.download.reelApi.endpoint !== 'string'
+    || !Number.isFinite(config.download.reelApi.timeoutMs);
+  const needsReelProviderMigration = Array.isArray(config.download.providerOrder)
+    && !config.download.providerOrder.includes('reel-api');
+  config.download.reelApi = {
+    enabled: false,
+    endpoint: 'https://ig-vid-downloader-delta.vercel.app/api/instagram',
+    timeoutMs: 30000,
+    ...(config.download.reelApi || {})
+  };
+  if (needsReelProviderMigration) config.download.providerOrder.push('reel-api');
   config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
   config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };
   if (needsSchedulerMigration && config.discovery.maxPerRun === 1) config.discovery.maxPerRun = 3;
@@ -183,7 +197,7 @@ function loadConfig() {
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsReelApiMigration || needsReelProviderMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 
@@ -204,8 +218,8 @@ function validateConfig(config) {
   if (!Number.isInteger(config.target?.maxResults) || config.target.maxResults < 1 || config.target.maxResults > 50) {
     throw new Error('target.maxResults harus berupa angka 1 sampai 50.');
   }
-  if (!['auto', 'yt-dlp', 'gallery-dl'].includes(config.download?.provider)) {
-    throw new Error('download.provider harus auto, yt-dlp, atau gallery-dl.');
+  if (!['auto', 'yt-dlp', 'gallery-dl', 'reel-api'].includes(config.download?.provider)) {
+    throw new Error('download.provider harus auto, yt-dlp, gallery-dl, atau reel-api.');
   }
   if (!Number.isFinite(config.download?.maxFileSizeMB) || config.download.maxFileSizeMB <= 0) {
     throw new Error('download.maxFileSizeMB harus lebih besar dari 0.');
@@ -227,6 +241,26 @@ function validateConfig(config) {
   }
   if (!Array.isArray(config.download?.providerOrder) || config.download.providerOrder.length === 0) {
     throw new Error('download.providerOrder harus berisi minimal satu provider.');
+  }
+  if (!config.download.providerOrder.every(provider => ['yt-dlp', 'gallery-dl', 'reel-api'].includes(provider))) {
+    throw new Error('download.providerOrder hanya menerima yt-dlp, gallery-dl, dan reel-api.');
+  }
+  if (typeof config.download.reelApi?.enabled !== 'boolean') {
+    throw new Error('download.reelApi.enabled harus boolean.');
+  }
+  if (typeof config.download.reelApi?.endpoint !== 'string') {
+    throw new Error('download.reelApi.endpoint harus berupa URL string.');
+  }
+  if (!Number.isInteger(config.download.reelApi?.timeoutMs) || config.download.reelApi.timeoutMs < 1000 || config.download.reelApi.timeoutMs > 120000) {
+    throw new Error('download.reelApi.timeoutMs harus 1000 sampai 120000 ms.');
+  }
+  if (config.download.reelApi.enabled) {
+    try {
+      const endpoint = new URL(config.download.reelApi.endpoint);
+      if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || !endpoint.hostname) throw new Error('invalid');
+    } catch {
+      throw new Error('download.reelApi.endpoint harus URL HTTPS yang valid saat provider diaktifkan.');
+    }
   }
   if (!Number.isInteger(config.download?.maxFilesPerTarget) || config.download.maxFilesPerTarget < 1 || config.download.maxFilesPerTarget > 100) {
     throw new Error('download.maxFilesPerTarget harus berupa angka 1 sampai 100.');
@@ -1065,13 +1099,18 @@ async function runAutopilot(config, args = []) {
   }
 }
 
-async function getAvailableProviders(config) {
+async function getAvailableProviders(config, url) {
   const requested = config.download.provider === 'auto'
     ? config.download.providerOrder
     : [config.download.provider];
   const available = [];
 
   for (const provider of requested) {
+    if (provider === 'reel-api') {
+      if (isInstagramReelUrl(url) && config.download.reelApi?.enabled === true
+        && config.download.reelApi.endpoint) available.push(provider);
+      continue;
+    }
     if (!['yt-dlp', 'gallery-dl'].includes(provider)) continue;
     if (await commandExists(provider)) available.push(provider);
   }
@@ -1227,9 +1266,12 @@ async function downloadOne(rawUrl, config, uploadOptions = {}) {
     print(`[WARN] Caption dari session Instagram tidak tersedia: ${error.message}`);
   }
 
-  const providers = await getAvailableProviders(config);
+  const providers = await getAvailableProviders(config, url);
   if (providers.length === 0) {
-    throw new Error('Tidak menemukan yt-dlp atau gallery-dl. Jalankan instruksi instalasi di README.md.');
+    if (config.download.provider === 'reel-api') {
+      throw new Error('Provider reel-api hanya tersedia untuk URL Reel publik dan harus diaktifkan di download.reelApi.enabled dengan endpoint HTTPS.');
+    }
+    throw new Error('Tidak menemukan provider download yang tersedia. Periksa yt-dlp/gallery-dl atau aktifkan reel-api untuk URL Reel publik.');
   }
 
   const destinationRoot = resolveFromRoot(config.download.directory);
@@ -1252,14 +1294,23 @@ async function downloadOne(rawUrl, config, uploadOptions = {}) {
   for (const provider of ordered) {
     print(`\n[DOWNLOAD] Provider: ${provider}`);
     try {
-      const args = makeDownloadArgs(provider, url, taskDir, config);
-      const { stdout, stderr } = await execFile(provider, args, {
-        timeout: config.download.timeoutMs,
-        maxBuffer: 12 * 1024 * 1024,
-        windowsHide: true
-      });
-      if (stdout?.trim()) print(stdout.trim());
-      if (stderr?.trim()) print(stderr.trim());
+      if (provider === 'reel-api') {
+        await downloadInstagramReelWithApi(url, taskDir, {
+          endpoint: config.download.reelApi.endpoint,
+          timeoutMs: Math.min(config.download.reelApi.timeoutMs, config.download.timeoutMs),
+          maxFileSizeMB: config.download.maxFileSizeMB
+        });
+        print('[REEL API] Video Reel publik diterima dan disimpan lokal.');
+      } else {
+        const args = makeDownloadArgs(provider, url, taskDir, config);
+        const { stdout, stderr } = await execFile(provider, args, {
+          timeout: config.download.timeoutMs,
+          maxBuffer: 12 * 1024 * 1024,
+          windowsHide: true
+        });
+        if (stdout?.trim()) print(stdout.trim());
+        if (stderr?.trim()) print(stderr.trim());
+      }
 
       const allFiles = listFilesRecursive(taskDir);
       const metadataFiles = allFiles.filter(file => file.endsWith('.info.json'));
@@ -1482,6 +1533,7 @@ async function doctor(config) {
   print(`[OK] Node.js ${process.version}`);
   print(`[OK] Config ${CONFIG_PATH}`);
   print(`[OK] Download directory ${resolveFromRoot(config.download.directory)}`);
+  print(`${config.download.reelApi.enabled ? '[ENABLED]' : '[DISABLED]'} Public Reel API fallback: ${safeConsoleText(config.download.reelApi.endpoint || 'endpoint belum diatur', 180)}`);
   const watermarkFile = resolveFromRoot(config.publish.branding.watermarkPath);
   print(`${fs.existsSync(watermarkFile) ? '[OK]' : '[MISSING]'} Watermark asset: ${watermarkFile}`);
   const status = await getInstagramSessionStatus(config, ROOT);

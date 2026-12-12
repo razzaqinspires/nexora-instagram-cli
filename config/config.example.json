@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.19.0",
+    "version": "1.20.0",
     "language": "id",
     "logLevel": "info"
   },
@@ -38,7 +38,8 @@
     "provider": "auto",
     "providerOrder": [
       "yt-dlp",
-      "gallery-dl"
+      "gallery-dl",
+      "reel-api"
     ],
     "quality": "best",
     "maxFileSizeMB": 250,
@@ -49,7 +50,12 @@
     "overwrite": false,
     "authenticatedFirst": true,
     "keepFailedDownloads": false,
-    "uploadAfterDownload": true
+    "uploadAfterDownload": true,
+    "reelApi": {
+      "enabled": false,
+      "endpoint": "https://ig-vid-downloader-delta.vercel.app/api/instagram",
+      "timeoutMs": 30000
+    }
   },
   "safety": {
     "allowPrivateContent": false,

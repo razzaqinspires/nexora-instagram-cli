@@ -1,3 +1,11 @@
+# Release v1.20.0
+
+- Menambahkan fallback opsional `reel-api` untuk download URL Reel Instagram publik menggunakan pola API dari sahaniajit410/ig-vid-downloader-.
+- Memisahkan adapter HTTP dari engine session CAA; tidak mengirim password, cookie, atau session Instagram ke endpoint eksternal.
+- Mengunduh direct media URL secara streaming dengan batas ukuran, timeout, pemeriksaan HTTPS, redirect terbatas, dan penghapusan file parsial saat gagal.
+- Mempertahankan pipeline Nexora setelah download: watermark, caption, auto-upload, serta cleanup tetap ditangani modul yang sudah ada.
+- Menambahkan migrasi config v1.20.0 tanpa menimpa pengaturan lokal, regression tests, dokumentasi, dan pemeriksaan CLI.
+
 # Release v1.19.0
 
 - Menghapus instagram-private-api@1.46.1 dari dependency utama karena rantai dependensinya membawa kerentanan kritis/tinggi pada form-data, image-size, dan paket transitive lain.
