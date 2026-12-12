@@ -41,7 +41,7 @@ test('watermark filter creates a circular logo crop and a one-percent adaptive r
   assert.match(plan.filterComplex, /color=c=white/);
   assert.match(plan.filterComplex, /geq=r='255':g='255':b='255'/);
   assert.match(plan.filterComplex, /,128,0/);
-  assert.match(plan.filterComplex, /:y=h-38-\\(84\\+text_h\\)\\/2\\+6/);
+  assert.ok(plan.filterComplex.includes(':y=h-38-(84+text_h)/2+6'));
   assert.match(plan.filterComplex, /drawtext=fontfile=/);
   assert.match(plan.filterComplex, /text='@xarvionex'/);
   assert.match(plan.filterComplex, /SpaceGrotesk-SemiBold\.ttf/);
