@@ -166,7 +166,7 @@ class AuthenticatedOperationsTests(unittest.TestCase):
     def test_download_saves_complete_caption_hashtags_and_source_metadata(self):
         from nexora_instagram_auth.core import download_media_with_session
         media = FakeMedia(media_type=2, product_type="clips")
-        media.caption_text = "Line one ✨\\n\\n#robotik #AI #teknologi"
+        media.caption_text = "Line one ✨\n\n#robotik #AI #teknologi"
         media.user.username = "source_creator"
         media.user.full_name = "Source Creator"
         client = FakeOperationClient(media)
