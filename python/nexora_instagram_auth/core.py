@@ -311,14 +311,14 @@ def search_users_with_session(
     *,
     client_factory=None,
 ) -> dict[str, Any]:
-    """Search Instagram accounts with an existing CAA session."""
+    """Search Instagram accounts with an existing CAA session. Result limiting is local for instagrapi 3.2.26."""
     clean = str(query or "").strip().lstrip("@").strip()
     if not clean:
         raise ValueError("Search query is empty.")
     if not 1 <= int(limit) <= 50:
         raise ValueError("Search limit must be between 1 and 50.")
     client, account_username = _authenticated_client(session_path, client_factory=client_factory)
-    users = client.search_users(clean, count=int(limit)) or []
+    users = client.search_users(clean) or []
     rows = []
     for user in users[: int(limit)]:
         username = getattr(user, "username", "") or ""
