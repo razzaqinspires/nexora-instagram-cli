@@ -11,7 +11,7 @@ export function isInstagramReelUrl(rawUrl) {
   try {
     const url = new URL(rawUrl);
     return ['instagram.com', 'www.instagram.com', 'm.instagram.com'].includes(url.hostname.toLowerCase())
-      && /^\/reel\/([A-Za-z0-9_-]+)\/?$/i.test(url.pathname);
+      && /^\/(?:reel|reels)\/([A-Za-z0-9_-]+)\/?$/i.test(url.pathname);
   } catch { return false; }
 }
 

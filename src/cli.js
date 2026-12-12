@@ -22,7 +22,7 @@ import {
   diagnoseInstagramLogin
 } from './instagram-session.js';
 import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers } from './instagram-media.js';
-import { downloadInstagramReelWithApi, isInstagramReelUrl } from './instagram-reel-api.js';
+import { downloadInstagramReelWithApi } from './instagram-reel-api.js';
 import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
 import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
