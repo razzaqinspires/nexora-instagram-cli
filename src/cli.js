@@ -141,6 +141,7 @@ function loadConfig() {
   const needsWatermarkLockupMigration = compareVersions(previousVersion, '1.13.0') < 0;
   const needsWatermarkTypographyMigration = compareVersions(previousVersion, '1.20.0') < 0;
   const needsWatermarkCircleMigration = compareVersions(previousVersion, '1.21.0') < 0;
+  const needsWatermarkPolishMigration = compareVersions(previousVersion, '1.22.0') < 0;
   const versionState = applyApplicationVersion(config, APP_VERSION);
   const needsVersionUpdate = versionState.changed;
   const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
@@ -171,6 +172,7 @@ function loadConfig() {
       sizeRelative: 0.36,
       marginRelative: 0.035,
       strokeWidthRelative: 0.01,
+      strokeOpacity: 0.5,
       deleteRawAfterUpload: true,
       deleteEditedAfterUpload: config.publish?.branding?.deleteEditedAfterUpload ?? config.publish?.branding?.deleteRawAfterUpload ?? true,
       ...(config.publish?.branding || {})
@@ -193,13 +195,21 @@ function loadConfig() {
     }
     if (config.publish.branding.strokeWidthRelative == null) config.publish.branding.strokeWidthRelative = 0.01;
   }
+  // v1.22.0 fixes direct render entry points that bypassed CLI config migration.
+  if (needsWatermarkPolishMigration) {
+    const legacyFont = /^(?:interdisplay-bold|inter-display-bold)\\.(?:otf|ttf)$/i;
+    if (!config.publish.branding.fontPath || legacyFont.test(path.basename(config.publish.branding.fontPath))) {
+      config.publish.branding.fontPath = './assets/fonts/SpaceGrotesk-SemiBold.ttf';
+    }
+    if (config.publish.branding.strokeOpacity == null) config.publish.branding.strokeOpacity = 0.5;
+  }
   // v1.9.2 deletes both temporary video files only after upload success.
   if (needsAutoUploadMigration) {
     config.download.uploadAfterDownload = true;
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 
@@ -309,6 +319,9 @@ function validateConfig(config) {
   }
   if (!Number.isFinite(branding.marginRelative) || branding.marginRelative < 0.005 || branding.marginRelative > 0.2) {
     throw new Error('publish.branding.marginRelative harus berada pada rentang 0.005 sampai 0.2.');
+  }
+  if (!Number.isFinite(branding.strokeOpacity ?? 0.5) || (branding.strokeOpacity ?? 0.5) < 0 || (branding.strokeOpacity ?? 0.5) > 1) {
+    throw new Error('publish.branding.strokeOpacity harus berada pada rentang 0 sampai 1.');
   }
 }
 
