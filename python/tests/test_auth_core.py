@@ -59,8 +59,8 @@ class FakeOperationClient:
         self.settings_saves += 1
         return {"uuids": {"device_id": "fixture"}, "authorization_data": {"sessionid": "redacted-fixture"}}
 
-    def search_users(self, query, count):
-        self.calls.append(("search_users", query, count))
+    def search_users(self, query):
+        self.calls.append(("search_users", query))
         return [FakeSearchUser()]
 
     def media_pk_from_url(self, url):
@@ -124,7 +124,7 @@ class AuthenticatedOperationsTests(unittest.TestCase):
         result = search_users_with_session(self.session, "@example", client_factory=lambda: client)
         self.assertEqual(result["username"], "xarvionex")
         self.assertEqual(result["results"][0]["username"], "example_account")
-        self.assertIn(("search_users", "example", 10), client.calls)
+        self.assertIn(("search_users", "example"), client.calls)
         self.assertEqual(client.settings_saves, 1)
         self.assertFalse(any(call[0] == "login" for call in client.calls))
 
