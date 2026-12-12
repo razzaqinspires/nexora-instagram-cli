@@ -1127,7 +1127,7 @@ async function runAutopilot(config, args = []) {
       windowMinutes: config.scheduler.windowMinutes
     });
     savePublishingQueue(queue, config);
-    print(`\n[AUTOPILOT] Berjalan terus-menerus. Scan setiap ${config.scheduler.scanIntervalMinutes} menit; pemeriksaan jadwal setiap ${config.scheduler.pollIntervalSeconds} detik.`);
+    print(`\n[AUTOPILOT] Berjalan terus-menerus. ${queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${config.scheduler.pollIntervalSeconds} detik.`);
     print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} posting per hari.`);
     print(`[WINDOW] Setiap slot aktif ${config.scheduler.windowMinutes} menit sejak jam slot; slot yang jendelanya tutup tidak akan dipakai ulang hari itu.`);
     const localNow = Date.now();
