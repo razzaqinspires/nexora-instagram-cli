@@ -1,8 +1,12 @@
-# Nexora Instagram CLI v1.19.0
+# Nexora Instagram CLI v1.21.0
 
 > Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
-## v1.19.0 upgrade
+## v1.21.0 upgrade
+
+- Watermark memakai Space Grotesk SemiBold; simbol XARVIONEX dipotong berbentuk lingkaran dengan stroke adaptif 1% yang memilih hitam/putih dari luminansi latar video.
+- Konfigurasi lama yang memakai font Inter Display bawaan dimigrasikan otomatis. Font kustom dan pengaturan lain tetap dipertahankan.
+
 
 - Pull the latest main branch and run npm ci.
 - Install the pinned Python dependencies from python/requirements.txt in Python 3.11+.
@@ -563,6 +567,8 @@ Pengaturan publikasi berada di `config/config.json`:
   "branding": {
     "enabled": true,
     "watermarkPath": "./assets/xarvionex-lockup.png",
+    "fontPath": "./assets/fonts/SpaceGrotesk-SemiBold.ttf",
+    "strokeWidthRelative": 0.01,
     "opacity": 0.5,
     "sizeRelative": 0.42,
     "marginRelative": 0.035,
@@ -624,8 +630,8 @@ nexora-instagram-cli/
 │   ├── xarvionex-watermark.png
 │   ├── xarvionex-lockup.png
 │   └── fonts/
-│       ├── InterDisplay-Bold.otf
-│       └── InterDisplay-Bold-LICENSE.txt
+│       ├── SpaceGrotesk-SemiBold.ttf
+│       └── SpaceGrotesk-OFL.txt
 ├── auth_ig/                 # dibuat saat login; tidak masuk Git
 ├── config/config.example.json  # template bawaan yang dilacak Git
 ├── config/config.json          # dibuat lokal; diabaikan Git
