@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 
 const execFile = promisify(execFileCallback);
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm']);
+const DEFAULT_WATERMARK_FONT_PATH = './assets/fonts/SpaceGrotesk-SemiBold.ttf';
 
 function even(value) {
   const rounded = Math.round(Number(value));
@@ -25,14 +26,20 @@ export function chooseAdaptiveStrokeColor(luminance) {
   return value >= 140 ? 'black' : 'white';
 }
 
+export function resolveWatermarkFontConfigPath(configuredPath) {
+  const value = typeof configuredPath === 'string' ? configuredPath.trim() : '';
+  const legacyFont = /^(?:interdisplay-bold|inter-display-bold)\\.(?:otf|ttf)$/i;
+  return !value || legacyFont.test(path.basename(value)) ? DEFAULT_WATERMARK_FONT_PATH : value;
+}
+
 export function buildWatermarkRenderPlan({
   width,
   height,
   opacity = 0.5,
   sizeRelative = 0.36,
   marginRelative = 0.035,
-  fontPath = './assets/fonts/SpaceGrotesk-SemiBold.ttf',
-  strokeColor = 'white',
+  fontPath = DEFAULT_WATERMARK_FONT_PATH,
+  strokeOpacity = 0.5,
   strokeWidthRelative = 0.01
 }) {
   const videoWidth = Number(width);
@@ -52,8 +59,8 @@ export function buildWatermarkRenderPlan({
   if (typeof fontPath !== 'string' || !fontPath.trim()) {
     throw new Error('branding.fontPath harus menunjuk ke font watermark yang valid.');
   }
-  if (!['black', 'white'].includes(strokeColor)) {
-    throw new Error('Warna stroke adaptif hanya boleh black atau white.');
+  if (!Number.isFinite(strokeOpacity) || strokeOpacity < 0 || strokeOpacity > 1) {
+    throw new Error('branding.strokeOpacity harus berada pada rentang 0 sampai 1.');
   }
   if (!Number.isFinite(strokeWidthRelative) || strokeWidthRelative < 0.002 || strokeWidthRelative > 0.05) {
     throw new Error('branding.strokeWidthRelative harus berada pada rentang 0.002 sampai 0.05.');
@@ -70,8 +77,8 @@ export function buildWatermarkRenderPlan({
   const textBorderWidth = Math.max(1, even(fontSize * 0.045));
   const strokeWidth = Math.max(1, Math.round(iconSize * strokeWidthRelative));
   const alpha = Number(opacity.toFixed(3));
-  const strokeAlpha = Math.round(Math.min(0.95, Math.max(0.55, opacity + 0.2)) * 255);
-  const strokeChannel = strokeColor === 'black' ? 0 : 255;
+  const strokeAlpha = Math.round(strokeOpacity * 255);
+  const strokeChannel = 255;
   const escapedFontPath = escapeFilterPath(fontPath);
   const distance = '((X-W/2)*(X-W/2)+(Y-H/2)*(Y-H/2))';
   const innerRadiusSquared = '((W/2-' + strokeWidth + ')*(W/2-' + strokeWidth + '))';
@@ -92,15 +99,15 @@ export function buildWatermarkRenderPlan({
       + ':bordercolor=0x07182D@' + alpha
       + ':shadowcolor=0x000000@0.28:shadowx=1:shadowy=1'
       + ':x=' + (margin + iconSize + gap)
-      + ':y=h-' + margin + '-(' + (iconSize + fontSize) + '+text_h)/2'
+      + ':y=h-' + margin + '-(' + iconSize + '+text_h)/2+' + even(iconSize * 0.06)
       + ':fix_bounds=1[v]'
   ].join(';');
 
   return {
     watermarkWidth, iconSize, iconWidth, iconHeight, fontSize, margin,
-    strokeWidth, strokeColor, filterComplex,
-    circleIcon: true, singleLineLockup: true,
-    typography: 'Space Grotesk SemiBold', opacity: alpha
+    strokeWidth, strokeColor: 'white', strokeOpacity, filterComplex,
+    textDrop: even(iconSize * 0.06), circleIcon: true, singleLineLockup: true,
+    typography: 'Space Grotesk SemiBold', fontPath, opacity: alpha
   };
 }
 
@@ -207,22 +214,20 @@ export async function renderXarvionexWatermark(sourcePath, config, root, { print
     throw new Error('Watermark otomatis hanya mendukung file video MP4, MOV, M4V, MKV, atau WEBM.');
   }
   const watermarkPath = await resolveWatermarkAssetPath(branding.watermarkPath || './assets/xarvionex-lockup.png', root);
-  const fontPath = await resolveWatermarkAssetPath(branding.fontPath || './assets/fonts/SpaceGrotesk-SemiBold.ttf', root);
+  const configuredFontPath = resolveWatermarkFontConfigPath(branding.fontPath);
+  const fontPath = await resolveWatermarkAssetPath(configuredFontPath, root);
   const info = await probeVideo(absoluteSource);
   const shortEdge = Math.min(info.displayWidth, info.displayHeight);
   const watermarkWidth = even(shortEdge * Number(branding.sizeRelative ?? 0.36));
   const margin = even(shortEdge * Number(branding.marginRelative ?? 0.035));
   const iconSize = even(watermarkWidth * 0.22);
-  const sampleLuminance = await sampleWatermarkRegionLuminance(absoluteSource, info, margin, iconSize);
-  const strokeColor = chooseAdaptiveStrokeColor(sampleLuminance);
-  if (sampleLuminance === null) print('[WARN] Pembacaan luminansi latar gagal; stroke otomatis memakai putih sebagai fallback.');
   const plan = buildWatermarkRenderPlan({
     width: info.displayWidth, height: info.displayHeight,
     opacity: Number(branding.opacity ?? 0.5),
     sizeRelative: Number(branding.sizeRelative ?? 0.36),
     marginRelative: Number(branding.marginRelative ?? 0.035),
     strokeWidthRelative: Number(branding.strokeWidthRelative ?? 0.01),
-    strokeColor, fontPath
+    strokeOpacity: Number(branding.strokeOpacity ?? 0.5), fontPath
   });
   const outputPath = getBrandedOutputPath(absoluteSource);
   const args = [
@@ -238,8 +243,10 @@ export async function renderXarvionexWatermark(sourcePath, config, root, { print
   args.push('-t', String(info.duration), outputPath);
   print('[EDIT] Format ' + info.displayWidth + 'x' + info.displayHeight + ' (' +
     (info.displayWidth === info.displayHeight ? '1:1' : info.displayHeight > info.displayWidth ? 'vertical' : 'landscape') + ').');
-  print('[EDIT] XARVIONEX circle mark + @xarvionex · Space Grotesk SemiBold · stroke 1% ' +
-    plan.strokeColor + ' adaptif · kiri bawah · opacity ' + Math.round(Number(branding.opacity ?? 0.5) * 100) + '%.');
+  print('[EDIT] XARVIONEX circle mark + @xarvionex · font Space Grotesk SemiBold (' +
+    path.relative(root, fontPath) + ') · text turun ' + plan.textDrop + 'px · stroke putih 1% / ' +
+    Math.round(plan.strokeOpacity * 100) + '% opacity · watermark opacity ' +
+    Math.round(Number(branding.opacity ?? 0.5) * 100) + '%.');
   try { await run('ffmpeg', args); } catch (error) {
     await fs.promises.rm(outputPath, { force: true }).catch(() => {});
     throw error;
