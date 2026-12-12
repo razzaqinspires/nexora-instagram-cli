@@ -1,11 +1,12 @@
-# Nexora Instagram CLI v1.21.0
+# Nexora Instagram CLI v1.22.0
 
 > Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
-## v1.21.0 upgrade
+## v1.22.0 watermark refinement
 
-- Watermark memakai Space Grotesk SemiBold; simbol XARVIONEX dipotong berbentuk lingkaran dengan stroke adaptif 1% yang memilih hitam/putih dari luminansi latar video.
-- Konfigurasi lama yang memakai font Inter Display bawaan dimigrasikan otomatis. Font kustom dan pengaturan lain tetap dipertahankan.
+- Teks `@xarvionex` memakai Space Grotesk SemiBold secara eksplisit ketika konfigurasi lama masih menunjuk ke Inter Display; baseline teks diturunkan 10% dari diameter simbol agar sedikit lebih rendah.
+- Stroke lingkaran logo kini putih tetap dengan ketebalan 1% dan opacity 50%, tidak lagi berubah mengikuti luminansi video.
+- Perbaikan berjalan langsung di mesin render, termasuk saat render dipanggil tanpa migrasi konfigurasi CLI.
 
 
 - Pull the latest main branch and run npm ci.
