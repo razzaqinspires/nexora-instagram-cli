@@ -28,7 +28,7 @@ export function chooseAdaptiveStrokeColor(luminance) {
 
 export function resolveWatermarkFontConfigPath(configuredPath) {
   const value = typeof configuredPath === 'string' ? configuredPath.trim() : '';
-  const legacyFont = /^(?:interdisplay-bold|inter-display-bold)\\.(?:otf|ttf)$/i;
+  const legacyFont = /^(?:interdisplay-bold|inter-display-bold)\.(?:otf|ttf)$/i;
   return !value || legacyFont.test(path.basename(value)) ? DEFAULT_WATERMARK_FONT_PATH : value;
 }
 
