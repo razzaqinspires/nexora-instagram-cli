@@ -363,6 +363,83 @@ def get_user_profile_with_session(
     return {"authenticatedAs": account_username, "profile": result}
 
 
+
+def _write_private_artifact(path: str | Path, content: str) -> Path:
+    """Atomically write a download sidecar with owner-only permissions."""
+    target = _reject_symlink_components(path)
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+        dir=str(target.parent),
+    )
+    temporary = Path(temporary_name)
+    try:
+        if os.name != "nt":
+            os.chmod(temporary, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        if os.name != "nt":
+            os.chmod(target, 0o600)
+        return target
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _media_timestamp(value: Any) -> str | None:
+    if value is None:
+        return None
+    formatter = getattr(value, "isoformat", None)
+    if callable(formatter):
+        try:
+            return formatter()
+        except Exception:
+            return None
+    return str(value)
+
+
+def _caption_hashtags(caption: str) -> list[str]:
+    """Return hashtags in source order, preserving repeats and Unicode letters."""
+    return [f"#{tag}" for tag in re.findall(r"(?<![\\w#])#([\\w]+)", caption, flags=re.UNICODE)]
+
+
+def _build_source_metadata(media: Any, source_url: str, caption: str, media_type: int, product_type: str) -> dict[str, Any]:
+    user = getattr(media, "user", None)
+    username = str(getattr(user, "username", "") or "")
+    full_name = str(getattr(user, "full_name", "") or "")
+    return {
+        "schemaVersion": 1,
+        "source": {
+            "url": source_url,
+            "shortcode": str(getattr(media, "code", "") or ""),
+            "mediaPk": str(getattr(media, "pk", "") or ""),
+        },
+        "owner": {
+            "username": username,
+            "fullName": full_name,
+            "isPrivate": bool(getattr(user, "is_private", False)),
+            "profileUrl": f"https://www.instagram.com/{username}/" if username else "",
+        },
+        "caption": {
+            "text": caption,
+            "hashtags": _caption_hashtags(caption),
+        },
+        "media": {
+            "mediaType": media_type,
+            "productType": product_type,
+            "takenAt": _media_timestamp(getattr(media, "taken_at", None)),
+            "videoDuration": getattr(media, "video_duration", None),
+            "likeCount": getattr(media, "like_count", None),
+            "commentCount": getattr(media, "comment_count", None),
+            "viewCount": getattr(media, "view_count", None),
+            "videoViewCount": getattr(media, "video_view_count", None),
+        },
+    }
+
 def download_media_with_session(
     session_path: str | Path,
     url: str,
@@ -442,10 +519,21 @@ def download_media_with_session(
     if not caption:
         caption_obj = getattr(media, "caption", None)
         caption = getattr(caption_obj, "text", "") or ""
+    caption = str(caption)
+    source_metadata = _build_source_metadata(media, clean_url, caption, media_type, product_type)
+    metadata_path = _write_private_artifact(
+        folder / "instagram-source.json",
+        json.dumps(source_metadata, ensure_ascii=False, indent=2) + "\\n",
+    )
+    caption_path = _write_private_artifact(folder / "caption.txt", caption)
     _save_client_settings(client, session_path)
     return {
         "username": account_username,
-        "caption": str(caption),
+        "caption": caption,
+        "hashtags": source_metadata["caption"]["hashtags"],
+        "metadataPath": str(metadata_path),
+        "captionPath": str(caption_path),
+        "sourceMetadata": source_metadata,
         "mediaType": media_type,
         "productType": product_type,
         "code": str(getattr(media, "code", "") or ""),
