@@ -78,7 +78,8 @@
       "marginRelative": 0.035,
       "deleteRawAfterUpload": true,
       "deleteEditedAfterUpload": true,
-      "strokeWidthRelative": 0.01
+      "strokeWidthRelative": 0.01,
+      "strokeOpacity": 0.5
     },
     "uploadTimeoutMs": 900000,
     "mediaType": "feed"
