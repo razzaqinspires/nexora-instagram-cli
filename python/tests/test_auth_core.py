@@ -59,6 +59,19 @@ class FakeOperationClient:
         self.settings_saves += 1
         return {"uuids": {"device_id": "fixture"}, "authorization_data": {"sessionid": "redacted-fixture"}}
 
+    def user_info_by_username(self, username):
+        self.calls.append(("user_info_by_username", username))
+        return type("FakeProfile", (), {
+            "username": username,
+            "full_name": "Xarvionex",
+            "biography": "Profile fixture",
+            "follower_count": 100,
+            "following_count": 50,
+            "media_count": 12,
+            "is_private": False,
+            "is_verified": False,
+        })()
+
     def search_users(self, query):
         self.calls.append(("search_users", query))
         return [FakeSearchUser()]
@@ -125,6 +138,17 @@ class AuthenticatedOperationsTests(unittest.TestCase):
         self.assertEqual(result["username"], "xarvionex")
         self.assertEqual(result["results"][0]["username"], "example_account")
         self.assertIn(("search_users", "example"), client.calls)
+        self.assertEqual(client.settings_saves, 1)
+        self.assertFalse(any(call[0] == "login" for call in client.calls))
+
+    def test_profile_lookup_uses_existing_session_without_password_login(self):
+        from nexora_instagram_auth.core import get_user_profile_with_session
+        client = FakeOperationClient()
+        result = get_user_profile_with_session(self.session, "@xarvionex", client_factory=lambda: client)
+        self.assertEqual(result["authenticatedAs"], "xarvionex")
+        self.assertEqual(result["profile"]["username"], "xarvionex")
+        self.assertEqual(result["profile"]["followers"], 100)
+        self.assertIn(("user_info_by_username", "xarvionex"), client.calls)
         self.assertEqual(client.settings_saves, 1)
         self.assertFalse(any(call[0] == "login" for call in client.calls))
 
