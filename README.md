@@ -479,23 +479,6 @@ node src/cli.js download "https://www.instagram.com/p/SHORTCODE/"
 
 Jika session aktif dan `download.authenticatedFirst=true`, CLI mencoba mengambil media melalui session terlebih dahulu. Jika gagal dan kebijakan keselamatan mengizinkan, provider publik `yt-dlp`/`gallery-dl` dapat dicoba sebagai fallback. Ketersediaan media bergantung pada izin akun, respons Instagram, dan dukungan provider.
 
-### Fallback Reel API opsional
-
-Nexora v1.20.0 menambahkan adapter `reel-api` sebagai fallback untuk URL Reel publik (`/reel/` atau `/reels/`). Adapter ini mengikuti pola endpoint dari [ig-vid-downloader](https://github.com/sahaniajit410/ig-vid-downloader-): mengirim URL Reel melalui parameter `url`, menerima direct media URL, lalu mengunduh file ke folder tugas Nexora. File tetap masuk ke alur watermark, caption, auto-upload, dan cleanup yang sudah ada.
-
-Provider ini **nonaktif secara default** dan endpoint dikosongkan. Repository sumber menyediakan kode untuk di-deploy sendiri melalui Vercel; README sumber tidak menjamin adanya layanan bersama yang aktif. Deploy fork/repository tersebut ke akun Vercel yang Anda kendalikan, lalu isi endpoint deployment Anda. Tidak ada password, cookie, atau session Instagram yang dikirim ke endpoint. Provider ini hanya ditujukan untuk media publik dan tidak membuka konten privat.
-
-Aktifkan setelah meninjau endpoint yang akan digunakan:
-
-```bash
-# Deploy source API ke Vercel, lalu isi URL deployment milik Anda:
-node src/cli.js config set download.reelApi.endpoint '"https://DOMAIN-ANDA.vercel.app/api/instagram"'
-node src/cli.js config set download.reelApi.enabled true
-node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/"
-```
-
-Dalam mode `auto`, urutannya tetap `yt-dlp` → `gallery-dl` → `reel-api`. Provider ini hanya dipertimbangkan untuk URL Reel; post, profil, dan story tetap memakai provider yang sesuai.
-
 Target dari `config/config.json`:
 
 ```bash

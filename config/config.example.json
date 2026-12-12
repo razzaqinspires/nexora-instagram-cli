@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.20.1",
+    "version": "1.19.0",
     "language": "id",
     "logLevel": "info"
   },
@@ -38,8 +38,7 @@
     "provider": "auto",
     "providerOrder": [
       "yt-dlp",
-      "gallery-dl",
-      "reel-api"
+      "gallery-dl"
     ],
     "quality": "best",
     "maxFileSizeMB": 250,
@@ -50,12 +49,7 @@
     "overwrite": false,
     "authenticatedFirst": true,
     "keepFailedDownloads": false,
-    "uploadAfterDownload": true,
-    "reelApi": {
-      "enabled": false,
-      "endpoint": "",
-      "timeoutMs": 30000
-    }
+    "uploadAfterDownload": true
   },
   "safety": {
     "allowPrivateContent": false,

@@ -8,7 +8,6 @@ test('normalizes locked hashtags and removes duplicates', () => {
 
 test('accepts Instagram Reel URLs only, not photo posts', () => {
   assert.equal(isInstagramReelUrl('https://www.instagram.com/reel/ABC123/'), true);
-  assert.equal(isInstagramReelUrl('https://www.instagram.com/reels/ABC123/'), true);
   assert.equal(isInstagramReelUrl('https://www.instagram.com/p/ABC123/'), false);
   assert.equal(isInstagramReelUrl('https://example.com/reel/ABC123/'), false);
 });
