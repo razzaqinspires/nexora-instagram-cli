@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.19.0",
+    "version": "1.20.0",
     "language": "id",
     "logLevel": "info"
   },
@@ -72,8 +72,9 @@
     "branding": {
       "enabled": true,
       "watermarkPath": "./assets/xarvionex-lockup.png",
+      "fontPath": "./assets/fonts/InterDisplay-Bold.otf",
       "opacity": 0.5,
-      "sizeRelative": 0.42,
+      "sizeRelative": 0.36,
       "marginRelative": 0.035,
       "deleteRawAfterUpload": true,
       "deleteEditedAfterUpload": true
