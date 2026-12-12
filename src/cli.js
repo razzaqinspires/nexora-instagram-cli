@@ -1657,6 +1657,15 @@ async function handleAuthCommand(args, config) {
     }
     return;
   }
+  if (action === 'python-profile') {
+    const username = args.slice(1).find(value => !value.startsWith('--')) || '';
+    if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) {
+      throw new Error('Gunakan: auth python-profile <username>');
+    }
+    const code = await runPythonAuth('profile', [username]);
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
   if (action === 'python-status' || action === 'python-diagnose') {
     const code = await runPythonAuth(action === 'python-status' ? 'status' : 'diagnose');
     if (code !== 0) process.exitCode = code;
