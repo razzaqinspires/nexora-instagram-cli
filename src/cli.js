@@ -1093,6 +1093,11 @@ async function runAutopilot(config, args = []) {
     return;
   }
   if (config.scheduler.enabled !== true) throw new Error('scheduler.enabled=false. Aktifkan melalui config/config.json.');
+  const once = args.includes('--once');
+  const queueOnly = args.includes('--queue-only');
+  const pollArgIndex = args.indexOf('--poll-seconds');
+  const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
+  if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) throw new Error('--poll-seconds harus berupa bilangan bulat 5 sampai 3600.');
   const lockFile = acquireAutopilotLock(config);
   let queue;
   let history;
@@ -1104,11 +1109,6 @@ async function runAutopilot(config, args = []) {
     try { const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')); if (lock.pid === process.pid) fs.rmSync(lockFile, { force: true }); } catch { /* Keep an untrusted lock for manual inspection. */ }
     throw error;
   }
-  const once = args.includes('--once');
-  const queueOnly = args.includes('--queue-only');
-  const pollArgIndex = args.indexOf('--poll-seconds');
-  const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
-  if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) throw new Error('--poll-seconds harus berupa bilangan bulat 5 sampai 3600.');
   if (once) {
     try {
       await publishDueQueueJobs(config, queue, history);
