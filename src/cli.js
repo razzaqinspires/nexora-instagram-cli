@@ -773,6 +773,8 @@ function scheduleLocalUpload(args, config) {
   if (editedFile === rawFile) throw new Error('File sumber dan hasil edit harus berbeda.');
   if (!fs.statSync(rawFile, { throwIfNoEntry: false })?.isFile()) throw new Error('File sumber tidak ditemukan atau bukan file biasa: ' + rawFile);
   if (!fs.statSync(editedFile, { throwIfNoEntry: false })?.isFile()) throw new Error('File hasil edit tidak ditemukan atau bukan file biasa: ' + editedFile);
+  resolveQueuedMediaPath(relativeProjectPath(rawFile), config);
+  resolveQueuedMediaPath(relativeProjectPath(editedFile), config);
   if (!/\.(mp4|mov|m4v|mkv|webm)$/i.test(rawFile)) throw new Error('File sumber harus berupa video.');
   if (!/\.mp4$/i.test(editedFile)) throw new Error('File hasil watermark untuk antrean harus berupa MP4.');
 
@@ -1015,9 +1017,9 @@ function printQueue(queue, config) {
     const safeTitle = safeConsoleText(job.title || job.url);
     const missed = job.status === 'queued' && Number.isSafeInteger(job.slotAt)
       && now >= job.slotAt + config.scheduler.windowMinutes * 60_000;
-    const status = missed ? 'MISSED→MOVE' : job.status.toUpperCase();
+    const status = missed ? (job.manualSchedule ? 'MISSED→REVIEW' : 'MISSED→MOVE') : job.status.toUpperCase();
     print(`${status.padEnd(12)} ${job.date} ${job.time} ${job.timeZone || config.scheduler.timeZone} · ${safeConsoleText(job.hashtag, 60)} · ${safeTitle}`);
-    if (missed) print('  Slot asal sudah lewat; akan dipindahkan ke slot kosong berikutnya saat autopilot dijalankan.');
+    if (missed) print(job.manualSchedule ? '  Jadwal manual sudah terlewat; tidak akan dipindahkan otomatis.' : '  Slot asal sudah lewat; akan dipindahkan ke slot kosong berikutnya saat autopilot dijalankan.');
     if (job.status === 'needs_review' && job.lastError) print(`  Perlu pemeriksaan: ${safeConsoleText(job.lastError, 400)}`);
   }
   const local = getZonedParts(now, config.scheduler.timeZone);
