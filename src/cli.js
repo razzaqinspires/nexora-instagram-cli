@@ -158,7 +158,10 @@ function loadConfig() {
     ...(config.download.reelApi || {})
   };
   const needsReelApiEndpointCorrection = config.download.reelApi.endpoint === 'https://ig-vid-downloader-delta.vercel.app/api/instagram';
-  if (needsReelApiEndpointCorrection) config.download.reelApi.endpoint = '';
+  if (needsReelApiEndpointCorrection) {
+    config.download.reelApi.endpoint = '';
+    config.download.reelApi.enabled = false;
+  }
   if (needsReelProviderMigration) config.download.providerOrder.push('reel-api');
   config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
   config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };

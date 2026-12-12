@@ -1,7 +1,7 @@
 # Release v1.20.1
 
 - Mengosongkan endpoint Reel API default; pengguna harus mengisi URL deployment Vercel yang mereka tinjau dan kendalikan.
-- Memigrasikan endpoint placeholder/assumed dari v1.20.0 menjadi kosong tanpa menimpa endpoint kustom.
+- Memigrasikan endpoint placeholder/assumed dari v1.20.0 menjadi kosong dan menonaktifkan adapter lama sampai endpoint sah diisi, tanpa menimpa endpoint kustom.
 - Memperjelas README dan pemilihan modul bahwa repository upstream menyediakan kode API, bukan jaminan layanan hosting bersama.
 
 # Release v1.20.0
