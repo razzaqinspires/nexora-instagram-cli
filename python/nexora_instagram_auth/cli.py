@@ -20,6 +20,7 @@ from .core import (
     upload_video_with_session,
     logout_session,
     get_media_caption_with_session,
+    get_user_profile_with_session,
 )
 
 
@@ -257,6 +258,18 @@ def _search_users(args: argparse.Namespace, session_path: Path) -> int:
         return _operation_error(error, "authenticated account search")
 
 
+
+def _profile(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        _emit_result(get_user_profile_with_session(session_path, args.username))
+        return 0
+    except KeyboardInterrupt:
+        print("\\n[STOP] Profile lookup interrupted.")
+        return 130
+    except Exception as error:
+        return _operation_error(error, "authenticated profile lookup")
+
+
 def _upload(args: argparse.Namespace, session_path: Path) -> int:
     try:
         result = upload_video_with_session(
@@ -339,6 +352,10 @@ def build_parser() -> argparse.ArgumentParser:
     search_users.add_argument("--limit", type=int, default=10)
     search_users.add_argument("--session-file")
 
+    profile = subparsers.add_parser("profile", help="Read an Instagram profile through the saved session")
+    profile.add_argument("username")
+    profile.add_argument("--session-file")
+
     upload = subparsers.add_parser("upload", help="Publish a local video through the saved authenticated session")
     upload.add_argument("--file", required=True)
     upload.add_argument("--caption", default="")
@@ -374,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
         return _download(args, session_path)
     if args.command == "search-users":
         return _search_users(args, session_path)
+    if args.command == "profile":
+        return _profile(args, session_path)
     if args.command == "upload":
         return _upload(args, session_path)
     if args.command == "caption":
