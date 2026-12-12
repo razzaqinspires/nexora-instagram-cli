@@ -10,9 +10,11 @@ test('watermark sizing is based on the shorter edge for every aspect ratio', () 
   const square = buildWatermarkRenderPlan({ width: 1080, height: 1080 });
   const portrait = buildWatermarkRenderPlan({ width: 1080, height: 1920 });
   const landscape = buildWatermarkRenderPlan({ width: 1920, height: 1080 });
-  assert.equal(square.watermarkWidth, 454);
-  assert.equal(portrait.watermarkWidth, 454);
-  assert.equal(landscape.watermarkWidth, 454);
+  assert.equal(square.watermarkWidth, 388);
+  assert.equal(portrait.watermarkWidth, 388);
+  assert.equal(landscape.watermarkWidth, 388);
+  assert.equal(square.fontSize, 42);
+  assert.equal(square.typography, 'Inter Display Bold');
   assert.equal(square.singleLineLockup, true);
   assert.equal(square.margin, portrait.margin);
   assert.equal(portrait.margin, landscape.margin);
@@ -22,6 +24,10 @@ test('watermark filter applies 50 percent alpha and bottom-left placement', () =
   const plan = buildWatermarkRenderPlan({ width: 1080, height: 1920, opacity: 0.5 });
   assert.match(plan.filterComplex, /colorchannelmixer=aa=0\.5/);
   assert.match(plan.filterComplex, /overlay=x=38:y=main_h-overlay_h-38/);
+  assert.match(plan.filterComplex, /crop=w=iw\*0\.305/);
+  assert.match(plan.filterComplex, /drawtext=fontfile=/);
+  assert.match(plan.filterComplex, /text='@xarvionex'/);
+  assert.match(plan.filterComplex, /InterDisplay-Bold\.otf/);
 });
 
 test('invalid watermark configuration is rejected', () => {
@@ -29,6 +35,7 @@ test('invalid watermark configuration is rejected', () => {
   assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, sizeRelative: 0.01 }), /sizeRelative/);
   assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, sizeRelative: 0.8 }), /sizeRelative/);
   assert.throws(() => buildWatermarkRenderPlan({ width: 0, height: 1920 }), /Resolusi/);
+  assert.throws(() => buildWatermarkRenderPlan({ width: 1080, height: 1920, fontPath: '' }), /fontPath/);
 });
 
 test('branded output uses mp4 and avoids overwriting existing files', () => {
@@ -107,4 +114,10 @@ test('watermark asset path must remain inside the project and cannot be a symlin
     fs.rmSync(outside, { force: true });
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('bundled Inter Display Bold font exists for live watermark typography', () => {
+  const font = path.resolve('assets/fonts/InterDisplay-Bold.otf');
+  assert.equal(fs.existsSync(font), true);
+  assert.ok(fs.statSync(font).size > 1000);
 });
