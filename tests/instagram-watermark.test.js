@@ -17,7 +17,7 @@ test('watermark sizing stays proportional for square, portrait, and landscape vi
   assert.equal(square.strokeWidth, 1);
   assert.equal(square.strokeColor, 'white');
   assert.equal(square.strokeOpacity, 0.5);
-  assert.equal(square.textDrop, 6);
+  assert.equal(square.textDrop, 8);
   assert.equal(square.typography, 'Space Grotesk SemiBold');
   assert.equal(square.circleIcon, true);
   assert.equal(square.singleLineLockup, true);
@@ -32,8 +32,8 @@ test('legacy font configuration resolves to bundled Space Grotesk', () => {
   assert.equal(resolveWatermarkFontConfigPath('./custom/Brand-SemiBold.ttf'), './custom/Brand-SemiBold.ttf');
 });
 
-test('watermark filter creates a circular logo crop and a one-percent adaptive ring', () => {
-  const plan = buildWatermarkRenderPlan({ width: 1080, height: 1920, opacity: 0.5, strokeColor: 'black' });
+test('watermark filter creates a circular logo crop and a one-percent white ring at fifty-percent opacity', () => {
+  const plan = buildWatermarkRenderPlan({ width: 1080, height: 1920, opacity: 0.5 });
   assert.match(plan.filterComplex, /colorchannelmixer=aa=0\.5/);
   assert.match(plan.filterComplex, /overlay=x=38:y=main_h-overlay_h-38/);
   assert.match(plan.filterComplex, /crop=w=ih:h=ih/);
@@ -41,7 +41,7 @@ test('watermark filter creates a circular logo crop and a one-percent adaptive r
   assert.match(plan.filterComplex, /color=c=white/);
   assert.match(plan.filterComplex, /geq=r='255':g='255':b='255'/);
   assert.match(plan.filterComplex, /,128,0/);
-  assert.ok(plan.filterComplex.includes(':y=h-38-(84+text_h)/2+6'));
+  assert.ok(plan.filterComplex.includes(':y=h-38-(84+text_h)/2+8'));
   assert.match(plan.filterComplex, /drawtext=fontfile=/);
   assert.match(plan.filterComplex, /text='@xarvionex'/);
   assert.match(plan.filterComplex, /SpaceGrotesk-SemiBold\.ttf/);
