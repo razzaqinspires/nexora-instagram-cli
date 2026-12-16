@@ -214,9 +214,10 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 ### Verifikasi dan batas
 - Local device live request to Instagram Reels SERP has not yet been performed; do not claim real Reel results until the next Termux dry-run.
 - New unit tests use an offline fixture matching the upstream Reels SERP structure.
-- GitHub Actions run [#49796943982](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49796943982) for head `5b9a6f22dceb19dcda597dabff8e0047ac6aa060` completed successfully.
+- GitHub Actions run [#49797413686](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49797413686) for head `fdddbba0a5cef7c2e69dc088fa397efbcf80a1d5` completed successfully.
 - Node 20: 123/123 tests passed, 0 failed, 0 skipped. Node 22: 123/123 tests passed, 0 failed, 0 skipped.
 - Python 3.11, 3.12, and 3.13: 33 tests passed on each version; dependency installation, compile, and `pip check` passed.
+- A fixture test now explicitly verifies that a Reels SERP module with no valid `clips` list fails closed rather than being reported as an empty search.
 - One SERP page is requested per hashtag; pagination is intentionally not used in this pass to avoid expanding request volume.
 - No live Instagram upload is performed.
 
@@ -237,3 +238,6 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - `0dfa0fe72083bde7c9a95fbea76592a7974fbc19` — hashtag regex correction.
 - `59108841afec702d0dd2c8bc4e5a6f3bd6c869c9` — reject malformed result modules and missing timestamps.
 - `5b9a6f22dceb19dcda597dabff8e0047ac6aa060` — current state documentation and CI tracking.
+- `baf4a7a548e63a8b96996cb1bc509d1e8a4325f4` — fail closed when a Reels SERP module lacks a valid clips list.
+- `98c9768e6bbf48d3fe0ce4fe1f41c032507559b5` — add malformed-module test; first CI run exposed an invalid hashtag fixture.
+- `fdddbba0a5cef7c2e69dc088fa397efbcf80a1d5` — fix fixture to use valid hashtag `#missingclips`; latest full CI passed.
