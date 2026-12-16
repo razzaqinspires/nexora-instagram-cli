@@ -390,10 +390,12 @@ def search_hashtag_reels_batch_with_session(
         skipped_count = 0
         for module in payload["reels_serp_modules"]:
             if not isinstance(module, dict):
-                continue
-            clips = module.get("clips") or []
+                raise RuntimeError("Instagram Reels SERP contains a malformed module.")
+            clips = module.get("clips")
+            if clips is None:
+                clips = []
             if not isinstance(clips, list):
-                continue
+                raise RuntimeError("Instagram Reels SERP module contains malformed clips.")
             raw_clip_count += len(clips)
             for clip in clips:
                 media = clip.get("media") if isinstance(clip, dict) else None
@@ -429,6 +431,9 @@ def search_hashtag_reels_batch_with_session(
                         timestamp = float(parsed.timestamp())
                 except (OverflowError, OSError, TypeError, ValueError):
                     timestamp = None
+                if timestamp is None or timestamp <= 0:
+                    skipped_count += 1
+                    continue
 
                 user = media.get("user") if isinstance(media.get("user"), dict) else {}
                 username = str(user.get("username") or "")
