@@ -213,14 +213,27 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 
 ### Verifikasi dan batas
 - Local device live request to Instagram Reels SERP has not yet been performed; do not claim real Reel results until the next Termux dry-run.
-- New unit tests use an offline fixture matching the upstream Reels SERP structure. CI must pass before this is considered integrated.
+- New unit tests use an offline fixture matching the upstream Reels SERP structure.
+- GitHub Actions run [#49796943982](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49796943982) for head `5b9a6f22dceb19dcda597dabff8e0047ac6aa060` completed successfully.
+- Node 20: 123/123 tests passed, 0 failed, 0 skipped. Node 22: 123/123 tests passed, 0 failed, 0 skipped.
+- Python 3.11, 3.12, and 3.13: 33 tests passed on each version; dependency installation, compile, and `pip check` passed.
 - One SERP page is requested per hashtag; pagination is intentionally not used in this pass to avoid expanding request volume.
 - No live Instagram upload is performed.
 
 ### Langkah berikutnya
-1. Check GitHub Actions run for the latest head.
-2. After CI succeeds, run a fast-forward pull and `npm ci` in Termux.
+1. CI is successful on head `5b9a6f22dceb19dcda597dabff8e0047ac6aa060`.
+2. Run a fast-forward pull and `npm ci` in Termux.
 3. Run only `npm run autopilot:dry-run:once`.
 4. Confirm the log says `Instagram Reels SERP` and reports `rawClipCount`, valid videos, and skipped items.
 5. If `rawClipCount=0` on all queries, the new run proves the endpoint returned an empty Reels SERP for those queries/account; if raw count is positive but valid video count is zero, inspect the filtering reasons and metadata.
 6. The permission registry must continue to block candidates lacking actual creator permission; do not approve content just to test discovery.
+
+### Hasil koreksi Reels SERP
+- `d906e27fd5a9b0e1e849c8a2bd0f3142cad75432` — switched authenticated discovery to `fbsearch_reels_v2`.
+- `c65088d8a22c2422fb2e9278f608b027df047395` — Reels SERP parsing tests.
+- `2d68f0cb33ffb5104d2b2b653b020e654cd2ac80` — raw/valid/skipped result diagnostics.
+- `4134d5eceb9b780deb9ad8ab5a32d79d05a0d688` — play count metadata fallback.
+- `97765042454ddfa978d4bf6e9acfea70cedb46a5` — play count test.
+- `0dfa0fe72083bde7c9a95fbea76592a7974fbc19` — hashtag regex correction.
+- `59108841afec702d0dd2c8bc4e5a6f3bd6c869c9` — reject malformed result modules and missing timestamps.
+- `5b9a6f22dceb19dcda597dabff8e0047ac6aa060` — current state documentation and CI tracking.
