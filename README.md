@@ -796,7 +796,7 @@ limit dibatasi 1–50 item per siklus. Set enabled ke false untuk mematikan sumb
 Operasi Python metadata-only dapat diuji terpisah:
 
 ~~~bash
-node python/auth_fallback.py list-saved-reels --limit 20
+.venv/bin/python python/auth_fallback.py list-saved-reels --limit 20
 ~~~
 
 Perintah ini hanya membaca koleksi dan metadata; tidak mengunduh atau memublikasikan media. Autopilot dry-run tetap tidak menjalankan worker upload.
