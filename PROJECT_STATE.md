@@ -346,3 +346,11 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Tes fixture tidak menghubungi Instagram, tidak mengunduh media, dan tidak menjalankan worker publikasi.
 - PR #3 tetap draft dan belum di-merge.
 - Ketiga file backup lokal pengguna wajib dipertahankan.
+### Verifikasi Termux pengguna — 17 Desember 2026
+- Pengguna berhasil `git pull --ff-only`; branch lokal fast-forward dari `370b701` ke `bd9fb91`.
+- `npm ci` selesai dan audit melaporkan 0 vulnerabilities.
+- `npm test`: 135/135 lulus, 0 gagal, 0 skipped.
+- `npm run check`: selesai sukses, termasuk syntax check `src/instagram-candidate-gate.js`.
+- `git status -sb` menunjukkan branch sinkron dengan origin; tiga file backup lokal yang tidak terlacak tetap utuh.
+- HEAD lokal dan origin: `bd9fb91` (`docs(state): record candidate gate CI success`).
+- Belum menjalankan `permission status` atau Autopilot dry-run pada tahap verifikasi ini; tidak ada request live Instagram dan tidak ada publikasi.
