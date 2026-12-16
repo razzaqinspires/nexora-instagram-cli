@@ -336,6 +336,73 @@ def search_users_with_session(
 
 
 
+def search_hashtag_reels_with_session(
+    session_path: str | Path,
+    hashtag: str,
+    limit: int = 8,
+    *,
+    client_factory=None,
+) -> dict[str, Any]:
+    """Search recent Reel/clip media for one hashtag through an existing CAA session.
+
+    Uses instagrapi 3.2.26's hashtag_medias_reels_v1 method. It does not
+    log in, rotate proxies, retry challenge responses, or download media.
+    """
+    clean = str(hashtag or "").strip().lstrip("#").strip()
+    if not re.fullmatch(r"[\\w]{1,100}", clean, flags=re.UNICODE):
+        raise ValueError("Hashtag format is invalid.")
+    if not 1 <= int(limit) <= 50:
+        raise ValueError("Hashtag Reel search limit must be between 1 and 50.")
+
+    client, account_username = _authenticated_client(session_path, client_factory=client_factory)
+    medias = client.hashtag_medias_reels_v1(clean, amount=int(limit)) or []
+    rows = []
+    seen = set()
+    for media in medias:
+        code = str(getattr(media, "code", "") or "").strip()
+        if not code or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code) or code in seen:
+            continue
+        media_type = int(getattr(media, "media_type", 0) or 0)
+        product_type = str(getattr(media, "product_type", "") or "").casefold()
+        if media_type != 2 or (product_type and product_type not in {"clips", "clip"}):
+            continue
+
+        seen.add(code)
+        user = getattr(media, "user", None)
+        username = str(getattr(user, "username", "") or "")
+        caption = str(getattr(media, "caption_text", "") or "")
+        taken_at = getattr(media, "taken_at", None)
+        try:
+            timestamp = float(taken_at.timestamp()) if callable(getattr(taken_at, "timestamp", None)) else (
+                float(taken_at) if isinstance(taken_at, (int, float)) else None
+            )
+        except (OverflowError, OSError, TypeError, ValueError):
+            timestamp = None
+
+        view_count = getattr(media, "view_count", None)
+        if view_count is None:
+            view_count = getattr(media, "video_view_count", None)
+        rows.append({
+            "url": f"https://www.instagram.com/reel/{code}/",
+            "shortcode": code,
+            "username": username,
+            "title": caption.splitlines()[0][:120] if caption.strip() else (f"Reel by @{username}" if username else "Instagram Reel"),
+            "caption": caption,
+            "timestamp": timestamp,
+            "viewCount": view_count,
+            "likeCount": getattr(media, "like_count", None),
+            "commentCount": getattr(media, "comment_count", None),
+            "isVideo": True,
+        })
+
+    _save_client_settings(client, session_path)
+    return {
+        "username": account_username,
+        "hashtag": f"#{clean}",
+        "results": rows[: int(limit)],
+    }
+
+
 def get_user_profile_with_session(
     session_path: str | Path,
     username: str,
