@@ -404,7 +404,7 @@ def _media_timestamp(value: Any) -> str | None:
 
 def _caption_hashtags(caption: str) -> list[str]:
     """Return hashtags in source order, preserving repeats and Unicode letters."""
-    return [f"#{tag}" for tag in re.findall(r"(?<![\\w#])#([\\w]+)", caption, flags=re.UNICODE)]
+    return [f"#{tag}" for tag in re.findall(r"(?<![\w#])#([\w]+)", caption, flags=re.UNICODE)]
 
 
 def _build_source_metadata(media: Any, source_url: str, caption: str, media_type: int, product_type: str) -> dict[str, Any]:
