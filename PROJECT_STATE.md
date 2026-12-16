@@ -1,6 +1,6 @@
 # NEXORA Instagram CLI — Project State
 
-Terakhir diperbarui: 16 Desember 2026  
+Terakhir diperbarui: 17 Desember 2026  
 Zona waktu: Asia/Jakarta
 
 ## Repository
@@ -273,12 +273,15 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 ### Verifikasi
 - Pengujian Python baru untuk collection selection, filter Reel, deduplikasi, batas item, dan sesi tersimpan ditambahkan.
 - Pengujian CLI untuk operasi list-saved-reels ditambahkan.
-- CI setelah commit implementasi: menunggu hasil.
-- Live smoke test Autopilot setelah pull: menunggu hasil perangkat.
+- GitHub Actions run [#49929139777](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49929139777) pada commit `748569711582bde37b9735dce56c305c26c51f18` selesai sukses.
+- Node.js 20 dan 22: masing-masing 123/123 tes lulus, 0 gagal; dependency audit, syntax check, dan offline auth diagnostics lulus.
+- Python 3.11, 3.12, dan 3.13: masing-masing 39/39 tes lulus; compile, instalasi dependency, dan `pip check` lulus.
+- Run #106 sebelumnya gagal hanya karena assertion tes CLI memeriksa argumen `limit` sebagai positional; diperbaiki dengan memeriksa keyword argument sebelum run #107 sukses.
+- README command diperbaiki agar menjalankan `python/auth_fallback.py` melalui interpreter Python virtualenv.
+- Live smoke test Autopilot setelah pull: menunggu hasil perangkat. CI memakai fake client/fixture dan tidak menguji request Instagram live.
 - Tidak ada media diunduh atau diunggah selama implementasi.
 
 ### Pekerjaan berikutnya
-1. Tunggu hasil CI untuk commit fitur.
-2. Fast-forward pull branch ini di Termux dan jalankan unit test serta npm run check.
-3. Jalankan dry-run satu kali untuk memastikan dua Saved Reels terdeteksi sebagai kandidat, kemudian tetap diblokir oleh permission gate jika belum ada izin creator yang sesuai.
-4. Jangan hapus file backup lokal atau mengubah permission record hanya untuk membuat uji coba berhasil.
+1. Fast-forward pull branch ini di Termux dan jalankan unit test serta `npm run check`.
+2. Jalankan dry-run satu kali untuk memastikan dua Saved Reels terdeteksi sebagai kandidat, kemudian tetap diblokir oleh permission gate jika belum ada izin creator yang sesuai.
+3. Jangan hapus file backup lokal atau mengubah permission record hanya untuk membuat uji coba berhasil.
