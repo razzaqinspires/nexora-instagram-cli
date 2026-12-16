@@ -309,3 +309,38 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Setelah CI lulus, pengguna perlu fast-forward pull, menjalankan `npm ci`, `npm test`, `npm run check`, lalu satu dry-run.
 - PR #3 tetap draft dan tidak di-merge.
 - File backup lokal pengguna tetap tidak disentuh.
+## Pengujian jalur kandidat relevan dan permission gate — 17 Desember 2026
+
+### Perubahan implementasi
+- Ekstrak urutan relevance filter dan permission gate ke modul murni `src/instagram-candidate-gate.js`.
+- Urutan tetap: relevansi topik terlebih dahulu, kemudian validasi izin eksplisit per URL Reel.
+- Hanya kandidat berstatus `permitted` yang diteruskan CLI ke ranking dan tahap persiapan media.
+- Kandidat tidak relevan/tidak pasti dihentikan sebelum pemeriksaan izin; kandidat relevan tanpa izin, izin kedaluwarsa, atau scope tidak lengkap dihentikan sebelum download.
+- Modul tidak melakukan request jaringan, download, edit, watermark, antrean, maupun publikasi.
+- CLI mempertahankan format log relevansi dan permission yang sudah ada.
+- `npm run check` sekarang memeriksa sintaks modul gate baru.
+
+### Fixture pengujian
+- Satu kandidat hashtag relevan dengan record izin valid.
+- Saved Reel relevan tanpa record izin.
+- Saved Reel relevan dengan izin kedaluwarsa.
+- Saved Reel relevan dengan scope izin tidak lengkap.
+- Saved Reel tidak relevan.
+- Saved Reel tanpa metadata caption/judul yang dapat dinilai.
+- Pengujian juga memeriksa bahwa input tidak dimutasi.
+- Seluruh data berupa URL dan record fixture; tidak menggunakan permission store atau media pengguna.
+
+### File perubahan
+- `src/instagram-candidate-gate.js` (baru)
+- `tests/instagram-candidate-gate.test.js` (baru)
+- `src/cli.js`
+- `package.json`
+- `PROJECT_STATE.md`
+
+### Status verifikasi dan batas
+- Implementasi sudah dikirim ke branch kerja.
+- CI GitHub Actions untuk commit implementasi sedang menunggu hasil.
+- Pengujian Termux setelah fast-forward pull masih menunggu.
+- Tes fixture tidak menghubungi Instagram, tidak mengunduh media, dan tidak menjalankan worker publikasi.
+- PR #3 tetap draft dan belum di-merge.
+- Ketiga file backup lokal pengguna wajib dipertahankan.
