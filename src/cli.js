@@ -81,7 +81,10 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
   });
 }
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CONFIG_PATH = path.join(ROOT, 'config', 'config.json');
+const CONFIG_PATH = assertProjectStoragePath(
+  path.resolve(process.env.NEXORA_CONFIG_PATH || path.join(ROOT, 'config', 'config.json')),
+  'config/config.json'
+);
 const CONFIG_TEMPLATE_PATH = path.join(ROOT, 'config', 'config.example.json');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
