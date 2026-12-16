@@ -141,7 +141,7 @@ export function getDueJobs(jobs = [], now = Date.now()) {
 }
 
 export function getUpcomingJobs(jobs = []) {
-  return jobs.filter(job => ['queued', 'uploading', 'needs_review'].includes(job.status))
+  return jobs.filter(job => ['queued', 'pending_approval', 'uploading', 'needs_review'].includes(job.status))
     .sort((a, b) => Number(a.scheduledAt) - Number(b.scheduledAt));
 }
 
