@@ -344,11 +344,11 @@ def search_hashtag_reels_batch_with_session(
     *,
     client_factory=None,
 ) -> dict[str, Any]:
-    """Search Reel/clip media for several hashtags through one existing CAA session.
+    """Search Instagram's current authenticated Reels SERP for configured hashtags.
 
-    Uses instagrapi 3.2.26's hashtag_medias_reels_v1 method. It does not
-    log in, rotate proxies, retry challenge responses, or download media.
-    A conservative delay is applied between hashtag requests.
+    This uses instagrapi 3.2.26's fbsearch_reels_v2 endpoint rather than the
+    older hashtag sections endpoint. It does not log in, rotate proxies,
+    retry challenge responses, or download media.
     """
     if not isinstance(hashtags, list) or not 1 <= len(hashtags) <= 20:
         raise ValueError("Hashtag list must contain between 1 and 20 items.")
@@ -360,71 +360,123 @@ def search_hashtag_reels_batch_with_session(
     clean_hashtags = []
     for value in hashtags:
         clean = str(value or "").strip().lstrip("#").strip()
-        if not re.fullmatch(r"[\w]{1,100}", clean, flags=re.UNICODE):
+        if not re.fullmatch(r"[\\w]{1,100}", clean, flags=re.UNICODE):
             raise ValueError("Hashtag format is invalid.")
         if clean.casefold() not in {item.casefold() for item in clean_hashtags}:
             clean_hashtags.append(clean)
 
     client, account_username = _authenticated_client(session_path, client_factory=client_factory)
+    search_method = getattr(client, "fbsearch_reels_v2", None)
+    if not callable(search_method):
+        raise RuntimeError("Installed instagrapi does not provide fbsearch_reels_v2; install the pinned project requirements.")
+
     grouped = []
     for index, clean in enumerate(clean_hashtags):
         if index:
             import time
             time.sleep(int(delay_ms) / 1000)
 
-        try:
-            medias = client.hashtag_medias_reels_v1(clean, amount=int(limit_per_hashtag)) or []
-        except Exception as error:
-            # A missing tag should not prevent later configured hashtags from being searched.
-            # Rate limits, challenges, login errors and other API failures still stop the batch.
-            if type(error).__name__ != "HashtagNotFound":
-                raise
-            grouped.append({"hashtag": f"#{clean}", "results": [], "status": "not_found"})
-            continue
+        # The Instagram app's Reels search tab accepts the hashtag as its query.
+        payload = search_method(f"#{clean}")
+        if not isinstance(payload, dict) or not isinstance(payload.get("reels_serp_modules"), list):
+            raise RuntimeError(
+                "Instagram Reels SERP response is missing reels_serp_modules; "
+                "the response format is not safe to interpret as an empty search."
+            )
 
         rows = []
         seen = set()
-        for media in medias:
-            code = str(getattr(media, "code", "") or "").strip()
-            if not code or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code) or code in seen:
+        raw_clip_count = 0
+        skipped_count = 0
+        for module in payload["reels_serp_modules"]:
+            if not isinstance(module, dict):
                 continue
-            media_type = int(getattr(media, "media_type", 0) or 0)
-            product_type = str(getattr(media, "product_type", "") or "").casefold()
-            if media_type != 2 or (product_type and product_type not in {"clips", "clip"}):
+            clips = module.get("clips") or []
+            if not isinstance(clips, list):
                 continue
+            raw_clip_count += len(clips)
+            for clip in clips:
+                media = clip.get("media") if isinstance(clip, dict) else None
+                if not isinstance(media, dict):
+                    skipped_count += 1
+                    continue
 
-            seen.add(code)
-            user = getattr(media, "user", None)
-            username = str(getattr(user, "username", "") or "")
-            caption = str(getattr(media, "caption_text", "") or "")
-            taken_at = getattr(media, "taken_at", None)
-            try:
-                timestamp = float(taken_at.timestamp()) if callable(getattr(taken_at, "timestamp", None)) else (
-                    float(taken_at) if isinstance(taken_at, (int, float)) else None
-                )
-            except (OverflowError, OSError, TypeError, ValueError):
+                code = str(media.get("code") or media.get("shortcode") or "").strip()
+                if not code or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code) or code in seen:
+                    skipped_count += 1
+                    continue
+
+                try:
+                    media_type = int(media.get("media_type") or (2 if media.get("video_versions") else 0))
+                except (TypeError, ValueError):
+                    media_type = 0
+                # The source is already Instagram's Reels SERP. Keep video media
+                # even when product_type is absent or uses a legacy label.
+                if media_type != 2:
+                    skipped_count += 1
+                    continue
+
+                taken_at = media.get("taken_at") or media.get("taken_at_timestamp")
                 timestamp = None
+                try:
+                    if callable(getattr(taken_at, "timestamp", None)):
+                        timestamp = float(taken_at.timestamp())
+                    elif isinstance(taken_at, (int, float)):
+                        timestamp = float(taken_at)
+                    elif isinstance(taken_at, str) and taken_at.strip():
+                        from datetime import datetime
+                        parsed = datetime.fromisoformat(taken_at.replace("Z", "+00:00"))
+                        timestamp = float(parsed.timestamp())
+                except (OverflowError, OSError, TypeError, ValueError):
+                    timestamp = None
 
-            view_count = getattr(media, "view_count", None)
-            if view_count is None:
-                view_count = getattr(media, "video_view_count", None)
-            rows.append({
-                "url": f"https://www.instagram.com/reel/{code}/",
-                "shortcode": code,
-                "username": username,
-                "title": caption.splitlines()[0][:120] if caption.strip() else (f"Reel by @{username}" if username else "Instagram Reel"),
-                "caption": caption,
-                "timestamp": timestamp,
-                "viewCount": view_count,
-                "likeCount": getattr(media, "like_count", None),
-                "commentCount": getattr(media, "comment_count", None),
-                "isVideo": True,
-            })
+                user = media.get("user") if isinstance(media.get("user"), dict) else {}
+                username = str(user.get("username") or "")
+                caption_value = media.get("caption")
+                caption = (
+                    str(caption_value.get("text") or "")
+                    if isinstance(caption_value, dict)
+                    else str(caption_value or media.get("caption_text") or "")
+                )
+                title = caption.splitlines()[0][:120] if caption.strip() else (
+                    f"Reel by @{username}" if username else "Instagram Reel"
+                )
+                view_count = media.get("view_count")
+                if view_count is None:
+                    view_count = media.get("video_view_count")
+                rows.append({
+                    "url": f"https://www.instagram.com/reel/{code}/",
+                    "shortcode": code,
+                    "username": username,
+                    "title": title,
+                    "caption": caption,
+                    "timestamp": timestamp,
+                    "viewCount": view_count,
+                    "likeCount": media.get("like_count"),
+                    "commentCount": media.get("comment_count"),
+                    "isVideo": True,
+                })
+                seen.add(code)
+                if len(rows) >= int(limit_per_hashtag):
+                    break
+            if len(rows) >= int(limit_per_hashtag):
+                break
 
-        grouped.append({"hashtag": f"#{clean}", "results": rows[: int(limit_per_hashtag)], "status": "ok"})
+        status = "ok" if rows else ("empty" if raw_clip_count == 0 else "filtered")
+        grouped.append({
+            "hashtag": f"#{clean}",
+            "query": f"#{clean}",
+            "results": rows,
+            "status": status,
+            "rawClipCount": raw_clip_count,
+            "resultCount": len(rows),
+            "skippedCount": skipped_count,
+        })
 
     _save_client_settings(client, session_path)
     return {"username": account_username, "hashtags": grouped}
+
+
 
 def get_user_profile_with_session(
     session_path: str | Path,
