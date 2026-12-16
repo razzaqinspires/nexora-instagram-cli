@@ -16,6 +16,7 @@ from .core import (
     safe_error_summary,
     verify_saved_session,
     search_users_with_session,
+    search_hashtag_reels_batch_with_session,
     download_media_with_session,
     upload_video_with_session,
     logout_session,
@@ -259,6 +260,23 @@ def _search_users(args: argparse.Namespace, session_path: Path) -> int:
 
 
 
+def _search_hashtag_reels(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        result = search_hashtag_reels_batch_with_session(
+            session_path,
+            args.hashtags,
+            limit_per_hashtag=args.limit,
+            delay_ms=args.delay_ms,
+        )
+        _emit_result(result)
+        return 0
+    except KeyboardInterrupt:
+        print("\\n[STOP] Instagram hashtag search interrupted. Do not immediately retry.")
+        return 130
+    except Exception as error:
+        return _operation_error(error, "Instagram hashtag Reel search")
+
+
 def _profile(args: argparse.Namespace, session_path: Path) -> int:
     try:
         _emit_result(get_user_profile_with_session(session_path, args.username))
@@ -352,6 +370,14 @@ def build_parser() -> argparse.ArgumentParser:
     search_users.add_argument("--limit", type=int, default=10)
     search_users.add_argument("--session-file")
 
+    search_hashtags = subparsers.add_parser(
+        "search-hashtag-reels", help="Search recent Instagram Reels for hashtags through the saved session"
+    )
+    search_hashtags.add_argument("--hashtags", nargs="+", required=True)
+    search_hashtags.add_argument("--limit", type=int, default=8)
+    search_hashtags.add_argument("--delay-ms", type=int, default=5000)
+    search_hashtags.add_argument("--session-file")
+
     profile = subparsers.add_parser("profile", help="Read an Instagram profile through the saved session")
     profile.add_argument("username")
     profile.add_argument("--session-file")
@@ -391,6 +417,8 @@ def main(argv: list[str] | None = None) -> int:
         return _download(args, session_path)
     if args.command == "search-users":
         return _search_users(args, session_path)
+    if args.command == "search-hashtag-reels":
+        return _search_hashtag_reels(args, session_path)
     if args.command == "profile":
         return _profile(args, session_path)
     if args.command == "upload":
