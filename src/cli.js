@@ -28,8 +28,8 @@ import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
-import { evaluateCandidateRelevance } from './instagram-relevance.js';
-import { findVideoPermission, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
+import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
+import { normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
@@ -1287,50 +1287,51 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
 
   printAutopilotProgress('METADATA', `${candidates.length} kandidat lolos pemeriksaan metadata video.`, config.scheduler.timeZone);
   const relevanceConfig = config.discovery.relevance;
-  const relevantCandidates = [];
-  const relevanceSummary = { relevant: 0, irrelevant: 0, uncertain: 0 };
-  for (const item of candidates) {
-    const relevance = evaluateCandidateRelevance(item, {
-      hashtags,
-      keywords: relevanceConfig.keywords,
-      minMatches: relevanceConfig.minMatches,
-      enabled: relevanceConfig.enabled
-    });
-    relevanceSummary[relevance.status] += 1;
-    if (relevance.status !== 'relevant') {
+  const gate = gateDiscoveryCandidates(candidates, {
+    hashtags,
+    keywords: relevanceConfig.keywords,
+    minMatches: relevanceConfig.minMatches,
+    relevanceEnabled: relevanceConfig.enabled,
+    permissionRecords: permissions.data.records
+  });
+  for (const decision of gate.decisions) {
+    const item = decision.candidate;
+    if (decision.status === 'irrelevant' || decision.status === 'uncertain') {
       printAutopilotProgress(
         'RELEVANCE FILTER',
-        `${item.source || 'unknown'} · ${item.url} · ${relevance.status} (${relevance.reason}); tidak diteruskan.`,
+        `${item.source || 'unknown'} · ${item.url} · ${decision.relevance.status} (${decision.relevance.reason}); tidak diteruskan.`,
         config.scheduler.timeZone
       );
       continue;
     }
-    relevantCandidates.push(item);
     printAutopilotProgress(
       'RELEVANCE OK',
-      `${item.source || 'unknown'} · ${item.url} · cocok: ${relevance.matches.join(', ') || relevance.reason}.`,
+      `${item.source || 'unknown'} · ${item.url} · cocok: ${decision.relevance.matches.join(', ') || decision.relevance.reason}.`,
       config.scheduler.timeZone
     );
+    if (decision.status === 'blocked') {
+      printAutopilotProgress(
+        'PERMISSION BLOCK',
+        `${item.url} · ${decision.permission.reason}; download ditahan.`,
+        config.scheduler.timeZone
+      );
+    } else {
+      printAutopilotProgress(
+        'PERMISSION OK',
+        `${item.url} · izin eksplisit mencakup download, edit, watermark, dan repost.`,
+        config.scheduler.timeZone
+      );
+    }
   }
+  const relevanceSummary = gate.relevanceSummary;
+  const permittedCandidates = gate.permittedCandidates;
+  const blockedCandidates = gate.permissionSummary.blocked;
   printAutopilotProgress(
     'RELEVANCE SUMMARY',
     `${relevanceSummary.relevant} relevan; ${relevanceSummary.irrelevant} tidak relevan; ${relevanceSummary.uncertain} tidak pasti.`,
     config.scheduler.timeZone
   );
-
-  const permittedCandidates = [];
-  let blockedCandidates = 0;
-  for (const item of relevantCandidates) {
-    const permission = findVideoPermission(permissions.data.records, item.url);
-    if (!permission.approved) {
-      blockedCandidates += 1;
-      printAutopilotProgress('PERMISSION BLOCK', `${item.url} · ${permission.reason}; download ditahan.`, config.scheduler.timeZone);
-      continue;
-    }
-    permittedCandidates.push(item);
-    printAutopilotProgress('PERMISSION OK', `${item.url} · izin eksplisit mencakup download, edit, watermark, dan repost.`, config.scheduler.timeZone);
-  }
-  printAutopilotProgress('PERMISSION SUMMARY', `${permittedCandidates.length} diizinkan; ${blockedCandidates} diblokir; ${candidates.length} diperiksa.`, config.scheduler.timeZone);
+  printAutopilotProgress('PERMISSION SUMMARY', `${gate.permissionSummary.permitted} diizinkan; ${blockedCandidates} diblokir; ${candidates.length} diperiksa.`, config.scheduler.timeZone);
 
   const ranked = rankVideoCandidates(permittedCandidates, { maxAgeDays: config.discovery.maxAgeDays });
   printAutopilotProgress('RANKING', `${ranked.length} kandidat memenuhi batas usia dan dapat diperingkatkan.`, config.scheduler.timeZone);
