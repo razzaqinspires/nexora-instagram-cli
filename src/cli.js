@@ -1238,6 +1238,10 @@ async function runAutopilot(config, args = []) {
       print(`[SLOT CHECK] ${slot.time}: ${detail}.`);
     }
     while (!stopping) {
+      // Refresh persistent state so jobs added by pipeline are visible
+      // even when this queue-only worker was started earlier.
+      queue = loadPublishingQueue(config);
+      history = loadDiscoveryHistory(config);
       await publishDueQueueJobs(config, queue, history);
       if (stopping) break;
       const now = Date.now();
@@ -1626,6 +1630,9 @@ Perintah:
 
   node src/cli.js permission revoke <reel-url>
       Cabut izin video; kandidat akan diblokir dari discovery berikutnya.
+
+  node src/cli.js pipeline <instagram-reel-url>
+      Download, watermark, jadwalkan, lalu jalankan worker upload otomatis.
 
   node src/cli.js autopilot
       Jalankan autopilot terus-menerus: discovery, download, edit, antrekan, dan upload terjadwal.
@@ -2065,6 +2072,96 @@ async function interactiveMenu(config) {
   }
 }
 
+
+async function runPipeline(args, config) {
+  const positional = args.filter(value => !value.startsWith('--'));
+  if (positional.length !== 1) {
+    throw new Error('Gunakan: node src/cli.js pipeline <instagram-reel-url>');
+  }
+
+  if (config.scheduler?.enabled !== true) throw new Error('scheduler.enabled harus true.');
+  if (config.publish?.enabled !== true) throw new Error('publish.enabled harus true.');
+  if (config.publish?.branding?.enabled !== true) throw new Error('Watermark XARVIONEX harus aktif.');
+  if (config.publish.branding.deleteRawAfterUpload !== true
+    || config.publish.branding.deleteEditedAfterUpload !== true) {
+    throw new Error('Aktifkan penghapusan kedua file setelah upload sukses.');
+  }
+
+  const url = normalizeUrl(positional[0], config);
+  if (!isInstagramReelUrl(url)) throw new Error('URL harus berupa Instagram Reel HTTPS yang valid.');
+  const permissionStore = loadPermissionStore();
+  const permission = findVideoPermission(permissionStore.data.records, url);
+  if (!permission.approved) {
+    throw new Error(`Izin penggunaan Reel tidak valid: ${permission.reason}. Download dibatalkan.`);
+  }
+  print(`[PERMISSION] Izin valid: ${permission.reason}.`);
+
+  const history = loadDiscoveryHistory(config);
+  const queue = loadPublishingQueue(config);
+
+  if ((history.data.uploaded || []).includes(url)) {
+    throw new Error('Reel sudah tercatat dipublikasikan. Pipeline dihentikan untuk mencegah duplikasi.');
+  }
+  if (queueHasUrl(queue, url)) {
+    throw new Error('Reel sudah ada dalam antrean. Periksa: node src/cli.js queue');
+  }
+
+  print('\n[PIPELINE] Memulai proses Reel.');
+  print('[1/5] Mengunduh tanpa upload langsung...');
+  const result = await downloadOne(url, config, { deferPublish: true, returnDetails: true });
+  const videos = [...new Set((result?.files || []).filter(isInstagramUploadVideo))];
+
+  if (videos.length !== 1) {
+    throw new Error(`Dibutuhkan tepat satu video; ditemukan ${videos.length}. File unduhan dipertahankan.`);
+  }
+
+  const rawFile = videos[0];
+  if (!fs.statSync(rawFile, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error('File video unduhan tidak ditemukan.');
+  }
+
+  let caption = String(result.caption || '').trim();
+  const hashtags = Array.isArray(result.hashtags) ? result.hashtags : [];
+  const missingTags = hashtags.map(tag => String(tag || '').trim())
+    .filter(Boolean)
+    .map(tag => tag.startsWith('#') ? tag : `#${tag}`)
+    .filter(tag => !caption.toLowerCase().includes(tag.toLowerCase()));
+
+  if (missingTags.length) caption = [caption, missingTags.join(' ')].filter(Boolean).join('\n\n');
+  if (caption.length > 2200) throw new Error('Caption melebihi batas 2200 karakter. File dipertahankan.');
+
+  print('[2/5] Membuat watermark XARVIONEX...');
+  const editedFile = await renderXarvionexWatermark(rawFile, config, ROOT, { print });
+  if (!fs.statSync(editedFile, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error('File hasil watermark tidak ditemukan. File sumber dipertahankan.');
+  }
+
+  print('[3/5] Memeriksa ulang riwayat dan antrean terbaru...');
+  const latestHistory = loadDiscoveryHistory(config);
+  const latestQueue = loadPublishingQueue(config);
+
+  if ((latestHistory.data.uploaded || []).includes(url)) {
+    throw new Error('Reel sudah dipublikasikan selama proses persiapan. File dipertahankan.');
+  }
+  if (queueHasUrl(latestQueue, url)) {
+    throw new Error('Reel sudah dimasukkan ke antrean oleh proses lain. File dipertahankan.');
+  }
+
+  print('[4/5] Menjadwalkan pada slot kosong berikutnya...');
+  const job = scheduleQueueJob(latestQueue, config, {
+    url,
+    hashtag: '',
+    title: path.basename(rawFile),
+    timestamp: null
+  }, rawFile, editedFile, caption);
+
+  print(`[5/5] Job tersimpan: ${job.id.slice(0, 8)} · ${job.date} ${job.time} ${job.timeZone}`);
+  print('[5/5] Persiapan selesai. Job tersimpan dalam antrean.');
+  print('[PUBLISH HOLD] Tidak ada upload yang dijalankan otomatis.');
+  print('[PUBLISH HOLD] Tinjau job dan berikan persetujuan publikasi secara terpisah.');
+  return job;
+}
+
 async function main() {
   const config = loadConfig();
   const [command, ...args] = process.argv.slice(2);
@@ -2093,6 +2190,7 @@ async function main() {
   if (command === 'auth') return handleAuthCommand(args, config);
   if (command === 'permission') return handlePermissionCommand(args);
   if (command === 'target') return runConfiguredTarget(config);
+  if (command === 'pipeline') return runPipeline(args, config);
   if (command === 'autopilot') return runAutopilot(config, args);
   if (command === 'queue') {
     if (args[0] === 'add') return scheduleLocalUpload(args.slice(1), config);

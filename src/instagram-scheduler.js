@@ -1,7 +1,14 @@
 const DATE_PARTS = ['year', 'month', 'day', 'hour', 'minute', 'second'];
 const SLOT_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const JOB_STATUSES = new Set(['queued', 'uploading', 'published', 'needs_review', 'cancelled']);
+const JOB_STATUSES = new Set([
+  'queued',
+  'pending_approval',
+  'uploading',
+  'published',
+  'needs_review',
+  'cancelled'
+]);
 
 export function getZonedParts(value = Date.now(), timeZone = 'Asia/Jakarta') {
   const parts = new Intl.DateTimeFormat('en-GB', {
