@@ -285,3 +285,25 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 1. Fast-forward pull branch ini di Termux dan jalankan unit test serta `npm run check`.
 2. Jalankan dry-run satu kali untuk memastikan dua Saved Reels terdeteksi sebagai kandidat, kemudian tetap diblokir oleh permission gate jika belum ada izin creator yang sesuai.
 3. Jangan hapus file backup lokal atau mengubah permission record hanya untuk membuat uji coba berhasil.
+
+
+## Filter relevansi kandidat — 17 Desember 2026
+
+### Tujuan
+- Menyaring kandidat Saved Reels yang tidak berkaitan dengan niche target sebelum permission gate dan download.
+- Kedua sumber tetap terpisah: hasil hashtag memakai query hashtag sebagai sinyal relevansi; Saved Reels dinilai dari caption/judul terhadap kata kunci topik.
+
+### Implementasi pada branch
+- Tambah `src/instagram-relevance.js` dengan pencocokan deterministik kata/frasa, normalisasi Unicode, batas token utuh, dan status `relevant`, `irrelevant`, atau `uncertain`.
+- Hashtag discovery dinilai relevan jika kandidat berasal dari query hashtag yang aktif.
+- Saved Reels harus memiliki caption/judul yang cocok dengan set kata kunci atau hashtag discovery; teks kosong menjadi `uncertain`, tanpa kecocokan menjadi `irrelevant`. Keduanya tidak diteruskan.
+- Tambah `discovery.relevance.enabled`, `keywords`, dan `minMatches`; konfigurasi lama dimigrasikan tanpa menimpa kata kunci khusus pengguna.
+- Filter berjalan sebelum permission gate. Permission gate tetap fail-closed; filter relevansi tidak memberikan izin unduh/repost.
+- Tambah test unit untuk source hashtag, caption Saved Reels, frasa, konten tidak relevan, teks kosong, batas token AI, threshold, dan filter nonaktif.
+
+### Status verifikasi
+- Implementasi telah dikirim ke branch kerja; CI dan smoke test lokal Termux masih menunggu.
+- Belum ada media yang diunduh atau dipublikasikan oleh implementasi ini.
+- Setelah CI lulus, pengguna perlu fast-forward pull, menjalankan `npm ci`, `npm test`, `npm run check`, lalu satu dry-run.
+- PR #3 tetap draft dan tidak di-merge.
+- File backup lokal pengguna tetap tidak disentuh.
