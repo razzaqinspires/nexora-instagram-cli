@@ -271,7 +271,7 @@ def _search_hashtag_reels(args: argparse.Namespace, session_path: Path) -> int:
         _emit_result(result)
         return 0
     except KeyboardInterrupt:
-        print("\\n[STOP] Instagram hashtag search interrupted. Do not immediately retry.")
+        print("\n[STOP] Instagram hashtag search interrupted. Do not immediately retry.")
         return 130
     except Exception as error:
         return _operation_error(error, "Instagram hashtag Reel search")
