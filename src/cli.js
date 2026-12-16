@@ -28,6 +28,7 @@ import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
+import { evaluateCandidateRelevance } from './instagram-relevance.js';
 import { findVideoPermission, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
@@ -157,6 +158,7 @@ function loadConfig() {
   const needsWatermarkPolishMigration = compareVersions(previousVersion, '1.22.0') < 0;
   const needsHashtagSearchMigration = config.search?.useAuthenticatedHashtagSearch == null || config.search?.authenticatedHashtagDelayMs == null;
   const needsSavedReelsMigration = config.discovery?.savedReels?.enabled == null || config.discovery?.savedReels?.limit == null;
+  const needsRelevanceMigration = config.discovery?.relevance?.enabled == null || !Array.isArray(config.discovery?.relevance?.keywords) || config.discovery?.relevance?.minMatches == null;
   const versionState = applyApplicationVersion(config, APP_VERSION);
   const needsVersionUpdate = versionState.changed;
   const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
@@ -165,6 +167,12 @@ function loadConfig() {
   config.search = { useAuthenticatedHashtagSearch: true, authenticatedHashtagDelayMs: 5000, ...(config.search || {}) };
   config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
   config.discovery.savedReels = { enabled: true, limit: 20, ...(config.discovery.savedReels || {}) };
+  config.discovery.relevance = {
+    enabled: true,
+    keywords: ["machine","mechine","machinery","mechanical","robot","robotic","robotics","engine","automotive","artificial intelligence","ai","coding","programming","software","developer","technology","teknologi","mesin","robotika","pemrograman"],
+    minMatches: 1,
+    ...(config.discovery.relevance || {})
+  };
   config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };
   if (needsSchedulerMigration && config.discovery.maxPerRun === 1) config.discovery.maxPerRun = 3;
   config.download.uploadAfterDownload ??= true;
@@ -226,7 +234,7 @@ function loadConfig() {
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsHashtagSearchMigration || needsSavedReelsMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsHashtagSearchMigration || needsSavedReelsMigration || needsRelevanceMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 
@@ -272,6 +280,14 @@ function validateConfig(config) {
   if (!Number.isInteger(config.search.authenticatedHashtagDelayMs) || config.search.authenticatedHashtagDelayMs < 1000 || config.search.authenticatedHashtagDelayMs > 60000) throw new Error('search.authenticatedHashtagDelayMs harus 1000 sampai 60000 ms.');
   if (typeof config.discovery?.savedReels?.enabled !== 'boolean') throw new Error('discovery.savedReels.enabled harus boolean.');
   if (!Number.isInteger(config.discovery?.savedReels?.limit) || config.discovery.savedReels.limit < 1 || config.discovery.savedReels.limit > 50) throw new Error('discovery.savedReels.limit harus 1 sampai 50.');
+  if (typeof config.discovery?.relevance?.enabled !== 'boolean') throw new Error('discovery.relevance.enabled harus boolean.');
+  if (!Array.isArray(config.discovery?.relevance?.keywords) || config.discovery.relevance.keywords.length > 100
+    || config.discovery.relevance.keywords.some(value => typeof value !== 'string' || !value.trim() || value.length > 64)) {
+    throw new Error('discovery.relevance.keywords harus berupa array maksimal 100 kata/frasa non-kosong (maksimal 64 karakter).');
+  }
+  if (!Number.isInteger(config.discovery?.relevance?.minMatches) || config.discovery.relevance.minMatches < 1 || config.discovery.relevance.minMatches > 5) {
+    throw new Error('discovery.relevance.minMatches harus 1 sampai 5.');
+  }
   if (!Array.isArray(config.download?.providerOrder) || config.download.providerOrder.length === 0) {
     throw new Error('download.providerOrder harus berisi minimal satu provider.');
   }
@@ -734,6 +750,8 @@ async function inspectCandidateVideo(url, hashtag, config) {
       url,
       hashtag,
       title: info.title || info.description?.slice(0, 100) || 'Instagram Reel',
+      caption: String(info.description || ''),
+      source: 'hashtag',
       timestamp,
       viewCount: Number(info.view_count || 0),
       likeCount: Number(info.like_count || 0),
@@ -1189,7 +1207,9 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
         candidates.push({
           url,
           hashtag,
+          source: 'hashtag',
           title: safeConsoleText(item.title || 'Instagram Reel', 120),
+          caption: String(item.caption || ''),
           timestamp,
           viewCount: Number(item.viewCount || 0),
           likeCount: Number(item.likeCount || 0),
@@ -1251,6 +1271,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
           hashtag: 'Saved Reels',
           source: 'saved_reels',
           title: safeConsoleText(item.title || 'Instagram Saved Reel', 120),
+          caption: String(item.caption || ''),
           timestamp,
           viewCount: Number(item.viewCount || 0),
           likeCount: Number(item.likeCount || 0),
@@ -1265,9 +1286,41 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   }
 
   printAutopilotProgress('METADATA', `${candidates.length} kandidat lolos pemeriksaan metadata video.`, config.scheduler.timeZone);
+  const relevanceConfig = config.discovery.relevance;
+  const relevantCandidates = [];
+  const relevanceSummary = { relevant: 0, irrelevant: 0, uncertain: 0 };
+  for (const item of candidates) {
+    const relevance = evaluateCandidateRelevance(item, {
+      hashtags,
+      keywords: relevanceConfig.keywords,
+      minMatches: relevanceConfig.minMatches,
+      enabled: relevanceConfig.enabled
+    });
+    relevanceSummary[relevance.status] += 1;
+    if (relevance.status !== 'relevant') {
+      printAutopilotProgress(
+        'RELEVANCE FILTER',
+        `${item.source || 'unknown'} · ${item.url} · ${relevance.status} (${relevance.reason}); tidak diteruskan.`,
+        config.scheduler.timeZone
+      );
+      continue;
+    }
+    relevantCandidates.push(item);
+    printAutopilotProgress(
+      'RELEVANCE OK',
+      `${item.source || 'unknown'} · ${item.url} · cocok: ${relevance.matches.join(', ') || relevance.reason}.`,
+      config.scheduler.timeZone
+    );
+  }
+  printAutopilotProgress(
+    'RELEVANCE SUMMARY',
+    `${relevanceSummary.relevant} relevan; ${relevanceSummary.irrelevant} tidak relevan; ${relevanceSummary.uncertain} tidak pasti.`,
+    config.scheduler.timeZone
+  );
+
   const permittedCandidates = [];
   let blockedCandidates = 0;
-  for (const item of candidates) {
+  for (const item of relevantCandidates) {
     const permission = findVideoPermission(permissions.data.records, item.url);
     if (!permission.approved) {
       blockedCandidates += 1;
