@@ -22,7 +22,7 @@ import {
   importInstagramSession,
   diagnoseInstagramLogin
 } from './instagram-session.js';
-import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers } from './instagram-media.js';
+import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers, searchInstagramHashtagReels } from './instagram-media.js';
 import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
 import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
@@ -155,11 +155,13 @@ function loadConfig() {
   const needsWatermarkTypographyMigration = compareVersions(previousVersion, '1.20.0') < 0;
   const needsWatermarkCircleMigration = compareVersions(previousVersion, '1.21.0') < 0;
   const needsWatermarkPolishMigration = compareVersions(previousVersion, '1.22.0') < 0;
+  const needsHashtagSearchMigration = config.search?.useAuthenticatedHashtagSearch == null || config.search?.authenticatedHashtagDelayMs == null;
   const versionState = applyApplicationVersion(config, APP_VERSION);
   const needsVersionUpdate = versionState.changed;
   const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
   if (config.session && Object.hasOwn(config.session, 'username')) delete config.session.username;
   config.download ??= {};
+  config.search = { useAuthenticatedHashtagSearch: true, authenticatedHashtagDelayMs: 5000, ...(config.search || {}) };
   config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
   config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };
   if (needsSchedulerMigration && config.discovery.maxPerRun === 1) config.discovery.maxPerRun = 3;
@@ -222,7 +224,7 @@ function loadConfig() {
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsHashtagSearchMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 
@@ -264,6 +266,8 @@ function validateConfig(config) {
   if (!Number.isFinite(config.search?.timeoutMs) || config.search.timeoutMs < 1000) {
     throw new Error('search.timeoutMs minimal 1000 ms.');
   }
+  if (typeof config.search.useAuthenticatedHashtagSearch !== 'boolean') throw new Error('search.useAuthenticatedHashtagSearch harus boolean.');
+  if (!Number.isInteger(config.search.authenticatedHashtagDelayMs) || config.search.authenticatedHashtagDelayMs < 1000 || config.search.authenticatedHashtagDelayMs > 60000) throw new Error('search.authenticatedHashtagDelayMs harus 1000 sampai 60000 ms.');
   if (!Array.isArray(config.download?.providerOrder) || config.download.providerOrder.length === 0) {
     throw new Error('download.providerOrder harus berisi minimal satu provider.');
   }
@@ -1114,30 +1118,79 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
     ? 'PREPARE-ONLY: unduh dan watermark hanya untuk sumber berizin; publikasi dinonaktifkan.'
     : 'LIVE: pekerjaan yang sudah disetujui dan jatuh tempo dapat dipublikasikan.', config.scheduler.timeZone);
 
+  let authenticatedSearch = null;
+  try {
+    authenticatedSearch = await searchInstagramHashtagReels(hashtags, config, ROOT);
+  } catch (error) {
+    printAutopilotProgress('SEARCH ERROR', `Pencarian hashtag langsung melalui sesi Instagram gagal: ${error.message}`, config.scheduler.timeZone);
+    printAutopilotProgress('DISCOVERY STOP', 'Siklus dihentikan tanpa fallback otomatis setelah error sesi/API Instagram. Periksa status sesi dan jangan mengulang bila Instagram memberi rate limit atau challenge.', config.scheduler.timeZone);
+    return 0;
+  }
+
+  if (authenticatedSearch) {
+    printAutopilotProgress('SEARCH MODE', `Instagram langsung melalui sesi @${authenticatedSearch.authenticatedAs || 'akun aktif'}; ${hashtags.length} hashtag; cooldown ${config.search.authenticatedHashtagDelayMs} ms.`, config.scheduler.timeZone);
+  } else {
+    printAutopilotProgress('SEARCH MODE', 'Sesi Python tidak tersedia atau pencarian autentikasi dinonaktifkan; memakai fallback mesin pencari publik.', config.scheduler.timeZone);
+  }
+
   for (const [index, hashtag] of hashtags.entries()) {
-    const query = `site:instagram.com/reel/ ${hashtag.slice(1)} Instagram Reel video`;
     printAutopilotProgress('SEARCH', `Hashtag ${index + 1}/${hashtags.length}: ${hashtag}; memulai pencarian.`, config.scheduler.timeZone);
-    await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
-    let links = [];
-    try {
-      const search = await searchPublicWeb(query, { ...config, target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag } }, 'reel');
-      links = search.results;
-      if (search.provider) printAutopilotProgress('SEARCH', `${hashtag}: hasil diperoleh dari ${search.provider}.`, config.scheduler.timeZone);
-      if (!links.length && search.failures.length) printAutopilotProgress('SEARCH WARN', `${hashtag}: ${search.failures.join(' | ')}`, config.scheduler.timeZone);
-    } catch (error) {
-      printAutopilotProgress('SEARCH ERROR', `${hashtag}: ${error.message}`, config.scheduler.timeZone);
-      continue;
-    }
-    const reelLinks = [...new Set(links.map(item => item.url).filter(isInstagramReelUrl))];
-    printAutopilotProgress('SEARCH', `${hashtag}: ${reelLinks.length} URL Reel ditemukan.`, config.scheduler.timeZone);
-    for (const [candidateIndex, url] of reelLinks.entries()) {
-      if (uploaded.has(url) || queueHasUrl(queue, url) || candidates.some(item => item.url === url)) {
-        printAutopilotProgress('DEDUP', `Kandidat ${candidateIndex + 1}/${reelLinks.length} dilewati karena sudah tercatat.`, config.scheduler.timeZone);
+    let reelItems = [];
+    if (authenticatedSearch) {
+      const group = authenticatedSearch.hashtags.find(item => String(item.hashtag || '').toLowerCase() === hashtag.toLowerCase());
+      reelItems = Array.isArray(group?.results) ? group.results : [];
+      printAutopilotProgress('SEARCH', `${hashtag}: ${reelItems.length} Reel ditemukan langsung dari Instagram.`, config.scheduler.timeZone);
+    } else {
+      const query = `site:instagram.com/reel/ ${hashtag.slice(1)} Instagram Reel video`;
+      await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
+      try {
+        const search = await searchPublicWeb(query, { ...config, target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag } }, 'reel');
+        reelItems = search.results;
+        if (search.provider) printAutopilotProgress('SEARCH', `${hashtag}: hasil diperoleh dari ${search.provider}.`, config.scheduler.timeZone);
+        if (!reelItems.length && search.failures.length) printAutopilotProgress('SEARCH WARN', `${hashtag}: ${search.failures.join(' | ')}`, config.scheduler.timeZone);
+      } catch (error) {
+        printAutopilotProgress('SEARCH ERROR', `${hashtag}: ${error.message}`, config.scheduler.timeZone);
         continue;
       }
-      printAutopilotProgress('METADATA', `Memeriksa video ${candidateIndex + 1}/${reelLinks.length}: ${url}`, config.scheduler.timeZone);
-      const metadata = await inspectCandidateVideo(url, hashtag, config);
-      if (metadata) candidates.push(metadata);
+      printAutopilotProgress('SEARCH', `${hashtag}: ${reelItems.length} URL Reel ditemukan.`, config.scheduler.timeZone);
+    }
+
+    for (const [candidateIndex, item] of reelItems.entries()) {
+      let url;
+      try {
+        url = normalizeUrl(item.url, config);
+      } catch {
+        printAutopilotProgress('SKIP', `Kandidat ${candidateIndex + 1} diabaikan karena URL Instagram tidak valid.`, config.scheduler.timeZone);
+        continue;
+      }
+      if (!isInstagramReelUrl(url)) continue;
+      if (uploaded.has(url) || queueHasUrl(queue, url) || candidates.some(candidate => candidate.url === url)) {
+        printAutopilotProgress('DEDUP', `Kandidat ${candidateIndex + 1}/${reelItems.length} dilewati karena sudah tercatat.`, config.scheduler.timeZone);
+        continue;
+      }
+
+      if (authenticatedSearch) {
+        const timestamp = Number(item.timestamp);
+        if (item.isVideo !== true || !Number.isFinite(timestamp) || timestamp <= 0) {
+          printAutopilotProgress('SKIP', `Metadata video/tanggal tidak lengkap untuk ${url}; kandidat tidak dimasukkan.`, config.scheduler.timeZone);
+          continue;
+        }
+        candidates.push({
+          url,
+          hashtag,
+          title: safeConsoleText(item.title || 'Instagram Reel', 120),
+          timestamp,
+          viewCount: Number(item.viewCount || 0),
+          likeCount: Number(item.likeCount || 0),
+          commentCount: Number(item.commentCount || 0),
+          isVideo: true
+        });
+        printAutopilotProgress('METADATA', `Metadata Reel diterima dari Instagram: ${url}`, config.scheduler.timeZone);
+      } else {
+        printAutopilotProgress('METADATA', `Memeriksa video ${candidateIndex + 1}/${reelItems.length}: ${url}`, config.scheduler.timeZone);
+        const metadata = await inspectCandidateVideo(url, hashtag, config);
+        if (metadata) candidates.push(metadata);
+      }
     }
   }
 
