@@ -27,6 +27,7 @@ import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
+import { findVideoPermission, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
@@ -678,6 +679,68 @@ async function inspectCandidateVideo(url, hashtag, config) {
   }
 }
 
+function loadPermissionStore() {
+  const file = assertProjectStoragePath(path.join(ROOT, 'data', 'creator-permissions.json'), 'permission.store');
+  if (!fs.existsSync(file)) return { file, data: { schemaVersion: 1, records: [] } };
+  let parsed;
+  try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (error) { throw new Error(`Permission store rusak/tidak dapat dibaca. Autopilot dihentikan: ${error.message}`); }
+  return { file, data: validatePermissionStore(parsed) };
+}
+
+function savePermissionStore(store) {
+  store.data = validatePermissionStore(store.data);
+  fs.mkdirSync(path.dirname(store.file), { recursive: true });
+  writeJsonAtomically(store.file, store.data);
+}
+
+function handlePermissionCommand(args) {
+  const store = loadPermissionStore();
+  const action = args[0] || 'status';
+  if (action === 'status' || action === 'list') {
+    print(`[PERMISSION] ${store.data.records.length} catatan izin video.`);
+    for (const item of store.data.records) {
+      const result = findVideoPermission(store.data.records, item.url);
+      print(`${item.status.toUpperCase().padEnd(9)} ${item.url} · ${result.reason}`);
+    }
+    return;
+  }
+  if (action === 'approve') {
+    const url = normalizePermissionUrl(args[1]);
+    const evidenceIndex = args.indexOf('--evidence');
+    const byIndex = args.indexOf('--by');
+    const evidence = evidenceIndex >= 0 ? args[evidenceIndex + 1] : '';
+    const approvedBy = byIndex >= 0 ? args[byIndex + 1] : '';
+    if (!url || !evidence || !approvedBy) {
+      throw new Error('Gunakan: node src/cli.js permission approve <reel-url> --evidence <referensi-bukti-izin> --by <owner-id>');
+    }
+    const record = {
+      url, status: 'approved', evidence: String(evidence).trim(),
+      approvedBy: String(approvedBy).trim(),
+      scopes: ['download', 'edit', 'watermark', 'repost'],
+      approvedAt: new Date().toISOString(), expiresAt: null
+    };
+    const existing = store.data.records.findIndex(item => normalizePermissionUrl(item.url) === url);
+    if (existing >= 0) store.data.records[existing] = record;
+    else store.data.records.push(record);
+    savePermissionStore(store);
+    print('[PERMISSION] Izin video dicatat berdasarkan attestasi owner. Pastikan referensi bukti benar-benar berisi persetujuan yang mencakup download, edit, watermark, dan repost.');
+    return;
+  }
+  if (action === 'revoke' || action === 'reject') {
+    const url = normalizePermissionUrl(args[1]);
+    if (!url) throw new Error('Gunakan: node src/cli.js permission revoke <reel-url>');
+    const record = store.data.records.find(item => normalizePermissionUrl(item.url) === url);
+    if (!record) throw new Error('Catatan izin video tidak ditemukan.');
+    record.status = action === 'revoke' ? 'revoked' : 'rejected';
+    record.updatedAt = new Date().toISOString();
+    savePermissionStore(store);
+    print(`[PERMISSION] Izin ${action === 'revoke' ? 'dicabut' : 'ditolak'}.`);
+    return;
+  }
+  throw new Error('Gunakan: permission status | permission approve <reel-url> --evidence <ref> --by <owner> | permission revoke <reel-url>');
+}
+
 function loadDiscoveryHistory(config) {
   const file = assertProjectStoragePath(resolveFromRoot(config.discovery.historyFile), 'discovery.historyFile');
   if (!fs.existsSync(file)) return { file, data: { uploaded: [] } };
@@ -982,6 +1045,7 @@ async function discoverAndQueue(config, queue, history) {
   const hashtags = normalizeHashtags(config.discovery.hashtags);
   if (!hashtags.length) throw new Error('Tidak ada hashtag valid di discovery.hashtags.');
   const uploaded = new Set(history.data.uploaded || []);
+  const permissions = loadPermissionStore();
   const candidates = [];
   print(`\n[DISCOVERY] Hashtag terkunci: ${hashtags.join(' ')}`);
   print(`[DISCOVERY] Mencari Reel video terbaru, maksimal ${config.discovery.maxAgeDays} hari. Slot: ${config.scheduler.slots.join(', ')} (${config.scheduler.timeZone}).`);
@@ -1004,7 +1068,12 @@ async function discoverAndQueue(config, queue, history) {
     }
   }
 
-  const ranked = rankVideoCandidates(candidates, { maxAgeDays: config.discovery.maxAgeDays });
+  const permittedCandidates = candidates.filter(item => {
+    const permission = findVideoPermission(permissions.data.records, item.url);
+    if (!permission.approved) print(`[PERMISSION PENDING] ${item.url} · ${permission.reason}; tidak akan diunduh atau dipublikasikan.`);
+    return permission.approved;
+  });
+  const ranked = rankVideoCandidates(permittedCandidates, { maxAgeDays: config.discovery.maxAgeDays });
   if (!ranked.length) {
     print('[DISCOVERY] Tidak ada Reel baru yang lolos verifikasi. Antrean yang sudah ada tetap dipertahankan.');
     return 0;
@@ -2013,6 +2082,7 @@ async function main() {
   }
   if (command === 'doctor') return doctor(config);
   if (command === 'auth') return handleAuthCommand(args, config);
+  if (command === 'permission') return handlePermissionCommand(args);
   if (command === 'target') return runConfiguredTarget(config);
   if (command === 'autopilot') return runAutopilot(config, args);
   if (command === 'queue') {
