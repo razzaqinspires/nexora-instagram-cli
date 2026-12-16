@@ -65,6 +65,16 @@ test('Saved Reels with no usable title or caption are marked uncertain', () => {
   assert.equal(result.reason, 'missing_caption_and_title');
 });
 
+test('generic fallback title does not count as useful caption metadata', () => {
+  const result = evaluateCandidateRelevance({
+    source: 'saved_reels',
+    title: 'Reel by @creator',
+    caption: ''
+  }, { hashtags, keywords });
+  assert.equal(result.status, 'uncertain');
+  assert.equal(result.reason, 'missing_caption_and_title');
+});
+
 test('short keyword AI matches as a complete token, not inside unrelated words', () => {
   const result = evaluateCandidateRelevance({
     source: 'saved_reels',
