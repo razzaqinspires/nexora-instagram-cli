@@ -24,7 +24,7 @@ Zona waktu: Asia/Jakarta
 - Job baru pada mode dry-run disimpan sebagai `pending_approval`.
 - Worker upload tidak dipanggil sebelum maupun sesudah discovery pada mode dry-run.
 - Antrean lama tidak dipublikasikan atau dijadwalkan ulang saat mode dry-run aktif.
-- Log terminal bertimestamp menandai search, metadata, permission, download, caption, watermark, queue, dan ringkasan.
+- Log terminal bertimestamp menandai search, metadata, permission, download, caption, watermark, queue, ringkasan, serta heartbeat polling saat mode kontinu.
 - Mode live mempertahankan urutan publikasi sebelum/sesudah discovery.
 - Tambah npm scripts `autopilot:dry-run` dan `autopilot:dry-run:once`.
 
@@ -45,7 +45,8 @@ Zona waktu: Asia/Jakarta
 - `PROJECT_STATE.md`
 
 ## Verifikasi
-- CI untuk commit pembaruan ini harus diperiksa pada PR #3 sebelum fitur dinyatakan lulus.
+- CI helper mode sebelumnya lulus: 118/118 tes, 0 gagal pada Node 20 dan 22; matrix Python 3.11–3.13 lulus.
+- CI baru untuk integration test tambahan harus diperiksa pada PR #3 sebelum fitur dinyatakan lulus.
 - Tidak ada upload Instagram nyata.
 - Push langsung ke branch feature; tidak melakukan merge PR.
 
