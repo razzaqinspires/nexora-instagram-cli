@@ -2,6 +2,15 @@
 
 > Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
+## Authenticated Instagram hashtag discovery
+
+- Autopilot prefers direct Instagram hashtag discovery when `auth_ig/instagrapi-settings.json` exists and the Python session is enabled.
+- Discovery uses the pinned instagrapi 3.2.26 `hashtag_medias_reels_v1` method and returns recent Reel/clip URLs plus caption, timestamp and engagement metadata.
+- One Python client/session is reused for the whole configured hashtag batch. The default cooldown is 5 seconds between hashtags and can be changed with `search.authenticatedHashtagDelayMs`.
+- `search.useAuthenticatedHashtagSearch` defaults to `true`. Set it to `false` to use the public web-search fallback instead.
+- If Instagram returns a rate limit, challenge, or other authenticated API error, the discovery cycle stops without automatic retries or silent fallback. Verify the account through the official Instagram app/site before another attempt.
+- The existing per-Reel permission gate remains mandatory; public visibility or hashtag discovery is not permission to download, edit, watermark, or repost.
+
 ## v1.22.0 watermark refinement
 
 - Teks `@xarvionex` memakai Space Grotesk SemiBold secara eksplisit ketika konfigurasi lama masih menunjuk ke Inter Display; baseline teks diturunkan 10% dari diameter simbol agar sedikit lebih rendah.
