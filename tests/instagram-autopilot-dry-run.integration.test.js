@@ -41,7 +41,7 @@ test('CLI dry-run queue-only keeps an already-due job queued and never enters up
   config.publish.enabled = false; // Even a regression cannot publish in this integration test.
   config.session.enabled = false;
   config.scheduler.queueFile = relative(queuePath);
-  config.scheduler.historyFile = relative(historyPath);
+  config.discovery.historyFile = relative(historyPath);
   config.scheduler.lockFile = relative(lockPath);
 
   const now = Date.now();
