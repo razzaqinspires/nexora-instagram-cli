@@ -339,8 +339,10 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 
 ### Status verifikasi dan batas
 - Implementasi sudah dikirim ke branch kerja.
-- CI GitHub Actions untuk commit implementasi sedang menunggu hasil.
-- Pengujian Termux setelah fast-forward pull masih menunggu.
+- CI GitHub Actions run [#49935741444](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49935741444) pada commit kode `9c40e72d1724315f4dcc1120949e17669eeab6ed` selesai sukses.
+- Node.js 20 dan 22 masing-masing 135/135 tes lulus, 0 gagal; syntax check, dependency audit, dan offline auth diagnostics lulus.
+- Python 3.11, 3.12, dan 3.13 masing-masing 39/39 tes lulus; compile dan `pip check` lulus.
+- Pengujian Termux untuk commit terbaru setelah fast-forward pull masih menunggu.
 - Tes fixture tidak menghubungi Instagram, tidak mengunduh media, dan tidak menjalankan worker publikasi.
 - PR #3 tetap draft dan belum di-merge.
 - Ketiga file backup lokal pengguna wajib dipertahankan.
