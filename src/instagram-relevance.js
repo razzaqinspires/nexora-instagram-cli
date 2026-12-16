@@ -35,7 +35,10 @@ export function evaluateCandidateRelevance(candidate, {
     return { status: 'relevant', reason: 'hashtag_source_match', matches: ['#' + sourceHashtag] };
   }
 
-  const text = [candidate?.title ?? '', candidate?.caption ?? '']
+  const title = String(candidate?.title ?? '').trim();
+  const isGenericTitle = /^(?:instagram )?(?:saved )?reel$/i.test(title)
+    || /^reel by @[\\p{L}\\p{N}._]+$/u.test(title);
+  const text = [isGenericTitle ? '' : title, candidate?.caption ?? '']
     .join(' ')
     .normalize('NFKC')
     .toLowerCase()
