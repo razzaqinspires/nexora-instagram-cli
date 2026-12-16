@@ -72,7 +72,7 @@ class InstagramHashtagSearchCliTests(unittest.TestCase):
         line = next(line for line in output.getvalue().splitlines() if line.startswith("NEXORA_RESULT:"))
         self.assertEqual(json.loads(line.removeprefix("NEXORA_RESULT:")), payload)
         listing.assert_called_once()
-        self.assertEqual(listing.call_args.args[1], 12)
+        self.assertEqual(listing.call_args.kwargs["limit"], 12)
 
 
 
