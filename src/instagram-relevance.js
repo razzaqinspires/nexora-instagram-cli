@@ -37,7 +37,7 @@ export function evaluateCandidateRelevance(candidate, {
 
   const title = String(candidate?.title ?? '').trim();
   const isGenericTitle = /^(?:instagram )?(?:saved )?reel$/i.test(title)
-    || /^reel by @[\\p{L}\\p{N}._]+$/u.test(title);
+    || /^reel by @/i.test(title);
   const text = [isGenericTitle ? '' : title, candidate?.caption ?? '']
     .join(' ')
     .normalize('NFKC')
