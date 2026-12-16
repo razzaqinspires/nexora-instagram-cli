@@ -1320,7 +1320,12 @@ async function runAutopilot(config, args = []) {
         publishDueJobs: publishDue,
         discover: iterationDiscovery
       });
-      if (!stopping) await sleep(pollSeconds * 1000);
+      if (!stopping) {
+        const scanRemainingMs = Math.max(0, config.scheduler.scanIntervalMinutes * 60_000 - (Date.now() - lastScan));
+        const scanWait = queueOnly ? 'nonaktif' : `sekitar ${Math.ceil(scanRemainingMs / 60_000)} menit lagi`;
+        printAutopilotProgress('HEARTBEAT', `Proses aktif; polling berikutnya ${pollSeconds} detik; discovery ${scanWait}.`, config.scheduler.timeZone);
+        await sleep(pollSeconds * 1000);
+      }
     }
   } finally {
     process.removeListener('SIGINT', stop);
