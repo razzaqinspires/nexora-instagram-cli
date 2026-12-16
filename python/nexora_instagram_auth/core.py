@@ -523,7 +523,7 @@ def download_media_with_session(
     source_metadata = _build_source_metadata(media, clean_url, caption, media_type, product_type)
     metadata_path = _write_private_artifact(
         folder / "instagram-source.json",
-        json.dumps(source_metadata, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(source_metadata, ensure_ascii=False, indent=2) + "\n",
     )
     caption_path = _write_private_artifact(folder / "caption.txt", caption)
     _save_client_settings(client, session_path)
