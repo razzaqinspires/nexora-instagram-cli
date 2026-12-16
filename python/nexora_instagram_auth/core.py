@@ -444,6 +444,8 @@ def search_hashtag_reels_batch_with_session(
                 view_count = media.get("view_count")
                 if view_count is None:
                     view_count = media.get("video_view_count")
+                if view_count is None:
+                    view_count = media.get("play_count") or media.get("video_play_count")
                 rows.append({
                     "url": f"https://www.instagram.com/reel/{code}/",
                     "shortcode": code,
