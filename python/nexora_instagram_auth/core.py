@@ -372,7 +372,16 @@ def search_hashtag_reels_batch_with_session(
             import time
             time.sleep(int(delay_ms) / 1000)
 
-        medias = client.hashtag_medias_reels_v1(clean, amount=int(limit_per_hashtag)) or []
+        try:
+            medias = client.hashtag_medias_reels_v1(clean, amount=int(limit_per_hashtag)) or []
+        except Exception as error:
+            # A missing tag should not prevent later configured hashtags from being searched.
+            # Rate limits, challenges, login errors and other API failures still stop the batch.
+            if type(error).__name__ != "HashtagNotFound":
+                raise
+            grouped.append({"hashtag": f"#{clean}", "results": [], "status": "not_found"})
+            continue
+
         rows = []
         seen = set()
         for media in medias:
@@ -412,7 +421,7 @@ def search_hashtag_reels_batch_with_session(
                 "isVideo": True,
             })
 
-        grouped.append({"hashtag": f"#{clean}", "results": rows[: int(limit_per_hashtag)]})
+        grouped.append({"hashtag": f"#{clean}", "results": rows[: int(limit_per_hashtag)], "status": "ok"})
 
     _save_client_settings(client, session_path)
     return {"username": account_username, "hashtags": grouped}
