@@ -28,6 +28,7 @@ import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagr
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
 import { findVideoPermission, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
+import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
@@ -95,6 +96,12 @@ function print(message = '') {
 
 function safeConsoleText(value, maxLength = 200) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u001b]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}
+
+function printAutopilotProgress(stage, message, timeZone = 'Asia/Jakarta') {
+  const local = getZonedParts(Date.now(), timeZone);
+  const second = String(local.second).padStart(2, '0');
+  print(`[${local.time}:${second}] [${stage}] ${safeConsoleText(message, 500)}`);
 }
 
 const VERSION_ARGS = new Map([
@@ -1042,67 +1049,102 @@ async function publishDueQueueJobs(config, queue, history) {
   }
 }
 
-async function discoverAndQueue(config, queue, history) {
+async function discoverAndQueue(config, queue, history, { dryRun = false } = {}) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
-  if (config.download.uploadAfterDownload !== true || config.publish.enabled !== true) throw new Error('Autopilot membutuhkan download.uploadAfterDownload=true dan publish.enabled=true.');
+  if (!dryRun && (config.download.uploadAfterDownload !== true || config.publish.enabled !== true)) {
+    throw new Error('Autopilot live membutuhkan download.uploadAfterDownload=true dan publish.enabled=true.');
+  }
+  if (config.publish?.branding?.enabled !== true) throw new Error('Watermark XARVIONEX harus aktif sebelum discovery diproses.');
   if (!['duckduckgo', 'bing', 'google'].includes(config.search.engine)) throw new Error('Autopilot membutuhkan search.engine duckduckgo, bing, atau google (bukan links).');
   const hashtags = normalizeHashtags(config.discovery.hashtags);
   if (!hashtags.length) throw new Error('Tidak ada hashtag valid di discovery.hashtags.');
   const uploaded = new Set(history.data.uploaded || []);
   const permissions = loadPermissionStore();
   const candidates = [];
-  print(`\n[DISCOVERY] Hashtag terkunci: ${hashtags.join(' ')}`);
-  print(`[DISCOVERY] Mencari Reel video terbaru, maksimal ${config.discovery.maxAgeDays} hari. Slot: ${config.scheduler.slots.join(', ')} (${config.scheduler.timeZone}).`);
+  printAutopilotProgress('DISCOVERY', `Siklus dimulai; ${hashtags.length} hashtag aktif; maksimal ${config.discovery.maxAgeDays} hari.`, config.scheduler.timeZone);
+  printAutopilotProgress('MODE', dryRun
+    ? 'PREPARE-ONLY: unduh dan watermark hanya untuk sumber berizin; publikasi dinonaktifkan.'
+    : 'LIVE: pekerjaan yang sudah disetujui dan jatuh tempo dapat dipublikasikan.', config.scheduler.timeZone);
 
-  for (const hashtag of hashtags) {
+  for (const [index, hashtag] of hashtags.entries()) {
     const query = `site:instagram.com/reel/ ${hashtag.slice(1)} Instagram Reel video`;
+    printAutopilotProgress('SEARCH', `Hashtag ${index + 1}/${hashtags.length}: ${hashtag}; memulai pencarian.`, config.scheduler.timeZone);
     await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
     let links = [];
     try {
       const search = await searchPublicWeb(query, { ...config, target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag } }, 'reel');
       links = search.results;
-      if (!links.length && search.failures.length) print(`[WARN] Pencarian ${hashtag}: ${search.failures.join(' | ')}`);
-    } catch (error) { print(`[WARN] Pencarian ${hashtag} gagal: ${error.message}`); continue; }
+      if (search.provider) printAutopilotProgress('SEARCH', `${hashtag}: hasil diperoleh dari ${search.provider}.`, config.scheduler.timeZone);
+      if (!links.length && search.failures.length) printAutopilotProgress('SEARCH WARN', `${hashtag}: ${search.failures.join(' | ')}`, config.scheduler.timeZone);
+    } catch (error) {
+      printAutopilotProgress('SEARCH ERROR', `${hashtag}: ${error.message}`, config.scheduler.timeZone);
+      continue;
+    }
     const reelLinks = [...new Set(links.map(item => item.url).filter(isInstagramReelUrl))];
-    print(`[SEARCH] ${hashtag}: ${reelLinks.length} kandidat Reel.`);
-    for (const url of reelLinks) {
-      if (uploaded.has(url) || queueHasUrl(queue, url) || candidates.some(item => item.url === url)) continue;
+    printAutopilotProgress('SEARCH', `${hashtag}: ${reelLinks.length} URL Reel ditemukan.`, config.scheduler.timeZone);
+    for (const [candidateIndex, url] of reelLinks.entries()) {
+      if (uploaded.has(url) || queueHasUrl(queue, url) || candidates.some(item => item.url === url)) {
+        printAutopilotProgress('DEDUP', `Kandidat ${candidateIndex + 1}/${reelLinks.length} dilewati karena sudah tercatat.`, config.scheduler.timeZone);
+        continue;
+      }
+      printAutopilotProgress('METADATA', `Memeriksa video ${candidateIndex + 1}/${reelLinks.length}: ${url}`, config.scheduler.timeZone);
       const metadata = await inspectCandidateVideo(url, hashtag, config);
       if (metadata) candidates.push(metadata);
     }
   }
 
-  const permittedCandidates = candidates.filter(item => {
+  printAutopilotProgress('METADATA', `${candidates.length} kandidat lolos pemeriksaan metadata video.`, config.scheduler.timeZone);
+  const permittedCandidates = [];
+  let blockedCandidates = 0;
+  for (const item of candidates) {
     const permission = findVideoPermission(permissions.data.records, item.url);
-    if (!permission.approved) print(`[PERMISSION PENDING] ${item.url} · ${permission.reason}; tidak akan diunduh atau dipublikasikan.`);
-    return permission.approved;
-  });
+    if (!permission.approved) {
+      blockedCandidates += 1;
+      printAutopilotProgress('PERMISSION BLOCK', `${item.url} · ${permission.reason}; download ditahan.`, config.scheduler.timeZone);
+      continue;
+    }
+    permittedCandidates.push(item);
+    printAutopilotProgress('PERMISSION OK', `${item.url} · izin eksplisit mencakup download, edit, watermark, dan repost.`, config.scheduler.timeZone);
+  }
+  printAutopilotProgress('PERMISSION SUMMARY', `${permittedCandidates.length} diizinkan; ${blockedCandidates} diblokir; ${candidates.length} diperiksa.`, config.scheduler.timeZone);
+
   const ranked = rankVideoCandidates(permittedCandidates, { maxAgeDays: config.discovery.maxAgeDays });
+  printAutopilotProgress('RANKING', `${ranked.length} kandidat memenuhi batas usia dan dapat diperingkatkan.`, config.scheduler.timeZone);
   if (!ranked.length) {
-    print('[DISCOVERY] Tidak ada Reel baru yang lolos verifikasi. Antrean yang sudah ada tetap dipertahankan.');
+    printAutopilotProgress('DISCOVERY', 'Tidak ada Reel berizin yang siap diproses. Antrean yang sudah ada tetap dipertahankan.', config.scheduler.timeZone);
     return 0;
   }
   const selected = ranked.slice(0, config.discovery.maxPerRun);
-  print(`[DISCOVERY] ${ranked.length} video lolos; ${selected.length} kandidat akan disiapkan ke antrean jadwal.`);
+  printAutopilotProgress('SELECTION', `${selected.length} kandidat dipilih dari ${ranked.length}; batas per siklus ${config.discovery.maxPerRun}.`, config.scheduler.timeZone);
   let queuedCount = 0;
-  for (const item of selected) {
-    print(`\n[PREPARE] ${safeConsoleText(item.title || item.url)} · ${safeConsoleText(item.hashtag, 60)} · views ${item.viewCount} · trend proxy ${item.trendScore.toFixed(2)}`);
+  for (const [index, item] of selected.entries()) {
+    printAutopilotProgress('PREPARE', `Kandidat ${index + 1}/${selected.length}: ${safeConsoleText(item.title || item.url)} · ${safeConsoleText(item.hashtag, 60)}.`, config.scheduler.timeZone);
     try {
+      printAutopilotProgress('DOWNLOAD', `Mulai mengunduh sumber yang telah berizin: ${item.url}`, config.scheduler.timeZone);
       const result = await downloadOne(item.url, config, { deferPublish: true, returnDetails: true });
-      const videos = (result?.files || []).filter(isInstagramUploadVideo);
+      const videos = [...new Set((result?.files || []).filter(isInstagramUploadVideo))];
+      printAutopilotProgress('DOWNLOAD', `Selesai; ${videos.length} file video valid ditemukan.`, config.scheduler.timeZone);
       if (!videos.length) {
-        print('[SKIP] Kandidat tidak menghasilkan file video untuk antrean.');
+        printAutopilotProgress('SKIP', 'Kandidat tidak menghasilkan file video untuk antrean.', config.scheduler.timeZone);
         continue;
       }
-      for (const rawFile of videos) {
+      const sourceHashtags = Array.isArray(result.hashtags) ? result.hashtags.length : 0;
+      printAutopilotProgress('CAPTION', `Metadata caption diambil; ${sourceHashtags} hashtag sumber ditemukan.`, config.scheduler.timeZone);
+      for (const [videoIndex, rawFile] of videos.entries()) {
+        printAutopilotProgress('WATERMARK', `Memproses watermark XARVIONEX untuk file ${videoIndex + 1}/${videos.length}.`, config.scheduler.timeZone);
         const editedFile = await renderXarvionexWatermark(rawFile, config, ROOT, { print });
-        scheduleQueueJob(queue, config, item, rawFile, editedFile, result.caption || '');
+        printAutopilotProgress('WATERMARK', `Selesai: ${path.basename(editedFile)}.`, config.scheduler.timeZone);
+        const status = getDiscoveryQueueStatus({ dryRun });
+        const job = scheduleQueueJob(queue, config, item, rawFile, editedFile, result.caption || '', { status });
         queuedCount += 1;
+        printAutopilotProgress('QUEUE', `Job ${job.id} tersimpan dengan status ${job.status.toUpperCase()} pada ${job.date} ${job.time} ${job.timeZone}.`, config.scheduler.timeZone);
       }
     } catch (error) {
-      print(`[WARN] Persiapan kandidat gagal; file yang sudah terunduh dipertahankan. ${error.message}`);
+      printAutopilotProgress('PREPARE ERROR', `Persiapan kandidat gagal; file yang telah dibuat dipertahankan. ${error.message}`, config.scheduler.timeZone);
     }
   }
+  printAutopilotProgress('SUMMARY', `${queuedCount} job baru masuk antrean.`, config.scheduler.timeZone);
+  if (dryRun) printAutopilotProgress('DRY RUN', 'Tidak ada fungsi upload yang dijalankan. Job baru menunggu persetujuan manual.', config.scheduler.timeZone);
   return queuedCount;
 }
 
@@ -1190,6 +1232,7 @@ async function runAutopilot(config, args = []) {
   if (config.scheduler.enabled !== true) throw new Error('scheduler.enabled=false. Aktifkan melalui config/config.json.');
   const once = args.includes('--once');
   const queueOnly = args.includes('--queue-only');
+  const dryRun = args.includes('--dry-run') || args.includes('--prepare-only');
   const pollArgIndex = args.indexOf('--poll-seconds');
   const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
   if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) throw new Error('--poll-seconds harus berupa bilangan bulat 5 sampai 3600.');
@@ -1204,12 +1247,26 @@ async function runAutopilot(config, args = []) {
     try { const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')); if (lock.pid === process.pid) fs.rmSync(lockFile, { force: true }); } catch { /* Keep an untrusted lock for manual inspection. */ }
     throw error;
   }
+
+  const publishDue = () => publishDueQueueJobs(config, queue, history);
+  const discover = ({ dryRun: prepareOnly }) => discoverAndQueue(config, queue, history, { dryRun: prepareOnly });
+
+  if (dryRun) {
+    printAutopilotProgress('MODE', 'DRY RUN aktif: pencarian, pemeriksaan izin, download, watermark, dan antrean persiapan berjalan; upload Instagram dimatikan.', config.scheduler.timeZone);
+  } else {
+    printAutopilotProgress('MODE', 'LIVE aktif: pekerjaan queued yang jatuh tempo dapat dikirim ke Instagram.', config.scheduler.timeZone);
+  }
+
   if (once) {
     try {
-      await publishDueQueueJobs(config, queue, history);
-      if (!queueOnly) await discoverAndQueue(config, queue, history);
-      await publishDueQueueJobs(config, queue, history);
+      await runAutopilotIteration({
+        dryRun,
+        publishDueJobs: publishDue,
+        discover: queueOnly ? null : discover
+      });
+      if (dryRun) printAutopilotProgress('PUBLISH HOLD', 'Worker publikasi dilewati; pekerjaan yang sudah ada tidak disentuh oleh proses upload.', config.scheduler.timeZone);
       printQueue(queue, config);
+      printAutopilotProgress('AUTOPILOT', 'Siklus satu-kali selesai.', config.scheduler.timeZone);
     } finally {
       try { const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')); if (lock.pid === process.pid) fs.rmSync(lockFile, { force: true }); }
       catch (error) { print(`[WARN] Lock tidak dapat dibersihkan otomatis: ${error.message}`); }
@@ -1223,16 +1280,20 @@ async function runAutopilot(config, args = []) {
   process.once('SIGTERM', stop);
   let lastScan = queueOnly ? Date.now() : 0;
   try {
-    // Reconcile any queued jobs whose original slot window elapsed while the terminal was offline.
-    queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, Date.now(), {
-      timeZone: config.scheduler.timeZone,
-      slots: config.scheduler.slots,
-      windowMinutes: config.scheduler.windowMinutes
-    });
-    savePublishingQueue(queue, config);
-    print(`\n[AUTOPILOT] Berjalan terus-menerus. ${queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
+    if (!dryRun) {
+      // Reconcile queued jobs only in live mode. Prepare-only mode must not alter
+      // already scheduled work while it is observing and preparing new candidates.
+      queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, Date.now(), {
+        timeZone: config.scheduler.timeZone,
+        slots: config.scheduler.slots,
+        windowMinutes: config.scheduler.windowMinutes
+      });
+      savePublishingQueue(queue, config);
+    }
+    print(`\n[AUTOPILOT] Berjalan terus-menerus. ${dryRun ? 'Mode DRY RUN: upload dimatikan.' : queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
     print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} posting per hari.`);
     print(`[WINDOW] Setiap slot aktif ${config.scheduler.windowMinutes} menit sejak jam slot; slot yang jendelanya tutup tidak akan dipakai ulang hari itu.`);
+    if (dryRun) print('[DRY RUN] Antrean yang sudah ada tidak dipublikasikan atau dijadwalkan ulang. Job discovery baru disimpan sebagai pending_approval.');
     const localNow = Date.now();
     const localParts = getZonedParts(localNow, config.scheduler.timeZone);
     print(`[LOCAL TIME] ${localParts.date} ${localParts.time} ${config.scheduler.timeZone}`);
@@ -1242,19 +1303,23 @@ async function runAutopilot(config, args = []) {
       print(`[SLOT CHECK] ${slot.time}: ${detail}.`);
     }
     while (!stopping) {
-      // Refresh persistent state so jobs added by pipeline are visible
-      // even when this queue-only worker was started earlier.
       queue = loadPublishingQueue(config);
       history = loadDiscoveryHistory(config);
-      await publishDueQueueJobs(config, queue, history);
       if (stopping) break;
       const now = Date.now();
-      if (!queueOnly && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000) {
-        try { await discoverAndQueue(config, queue, history); }
-        catch (error) { print(`[WARN] Siklus discovery gagal: ${error.message}`); }
-        lastScan = Date.now();
-        await publishDueQueueJobs(config, queue, history);
-      }
+      const shouldScan = !queueOnly && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000;
+      const iterationDiscovery = shouldScan
+        ? async options => {
+            try { await discoverAndQueue(config, queue, history, options); }
+            catch (error) { print(`[WARN] Siklus discovery gagal: ${error.message}`); }
+            lastScan = Date.now();
+          }
+        : null;
+      await runAutopilotIteration({
+        dryRun,
+        publishDueJobs: publishDue,
+        discover: iterationDiscovery
+      });
       if (!stopping) await sleep(pollSeconds * 1000);
     }
   } finally {
@@ -1644,6 +1709,10 @@ Perintah:
   node src/cli.js autopilot --once
       Jalankan satu siklus discovery dan proses hanya slot yang sudah jatuh tempo.
 
+  node src/cli.js autopilot --dry-run [--once]
+      Cari hashtag, periksa izin, download, pasang watermark, dan siapkan antrean.
+      Upload dimatikan; job baru berstatus pending_approval. Tanpa --once, terminal tetap aktif.
+
   node src/cli.js autopilot --status
       Lihat antrean posting dan kapasitas slot harian.
 
@@ -1681,6 +1750,8 @@ Contoh:
   node src/cli.js search "street photography"
   node src/cli.js autopilot
   node src/cli.js autopilot --once
+  node src/cli.js autopilot --dry-run
+  node src/cli.js autopilot --dry-run --once
   node src/cli.js queue
   node src/cli.js search "@instagram"
   node src/cli.js download "https://www.instagram.com/reel/SHORTCODE/"
