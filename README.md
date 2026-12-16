@@ -1,4 +1,4 @@
-# Nexora Instagram CLI v1.22.0
+# Nexora Instagram CLI v1.23.0
 
 > Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
@@ -11,6 +11,14 @@
 - `search.useAuthenticatedHashtagSearch` defaults to `true`. Set it to `false` to use the public web-search fallback instead.
 - If Instagram returns a rate limit, challenge, or other authenticated API error, the discovery cycle stops without automatic retries or silent fallback. Verify the account through the official Instagram app/site before another attempt.
 - The existing per-Reel permission gate remains mandatory; public visibility or search discovery is not permission to download, edit, watermark, or repost.
+
+## Candidate relevance filter (v1.23.0)
+
+- Hashtag discovery and Saved Reels remain separate discovery sources; both enter the same candidate pipeline.
+- A Reel returned by a configured hashtag query keeps that query as its source relevance signal.
+- Saved Reels are checked against caption/title using configured topic keywords and discovery hashtags. Unrelated captions are marked irrelevant; missing text is marked uncertain. Both are excluded before the permission gate and download.
+- Matching is deterministic keyword/phrase matching, not an AI semantic classifier. Edit `discovery.relevance.keywords` in `config/config.json` to fit the intended content niche.
+- Set `discovery.relevance.enabled=false` only if the relevance filter should be bypassed. Permission checks remain mandatory and are never bypassed by this setting.
 
 ## v1.22.0 watermark refinement
 
