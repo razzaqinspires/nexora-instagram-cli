@@ -1618,6 +1618,15 @@ Perintah:
   node src/cli.js search <keyword|#hashtag|@username> [--type all|reel|post|profile]
       Cari tautan publik; pencarian @username memakai sesi jika tersedia.
 
+  node src/cli.js permission status
+      Tampilkan status izin penggunaan per video.
+
+  node src/cli.js permission approve <reel-url> --evidence <referensi> --by <owner>
+      Catat attestasi owner atas bukti izin yang mencakup download, edit, watermark, dan repost.
+
+  node src/cli.js permission revoke <reel-url>
+      Cabut izin video; kandidat akan diblokir dari discovery berikutnya.
+
   node src/cli.js autopilot
       Jalankan autopilot terus-menerus: discovery, download, edit, antrekan, dan upload terjadwal.
 
