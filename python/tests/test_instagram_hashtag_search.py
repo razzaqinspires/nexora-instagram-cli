@@ -2,30 +2,30 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from nexora_instagram_auth.core import atomic_save_settings, search_hashtag_reels_batch_with_session
 
 
-class FakeReel:
-    def __init__(self, code="ABC123", media_type=2, product_type="clips"):
-        self.code = code
-        self.media_type = media_type
-        self.product_type = product_type
-        self.caption_text = "Robot build progress ✨\n#robotic #engineering"
-        self.taken_at = datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc)
-        self.view_count = 1200
-        self.video_view_count = 1100
-        self.like_count = 80
-        self.comment_count = 7
-        self.user = SimpleNamespace(username="creator_account")
-
-
-class HashtagNotFound(Exception):
-    pass
+def reel_payload(code="ABC123", media_type=2, include_user=True):
+    payload = {
+        "pk": "123456",
+        "id": "123456_77",
+        "code": code,
+        "media_type": media_type,
+        "product_type": "clips" if media_type == 2 else "feed",
+        "taken_at": 1797415200,
+        "caption": {"text": "Robot build progress ✨\n#robotic #engineering"},
+        "view_count": 1200,
+        "video_view_count": 1100,
+        "like_count": 80,
+        "comment_count": 7,
+        "video_versions": [{"url": "https://example.invalid/video.mp4", "width": 720, "height": 1280}],
+    }
+    if include_user:
+        payload["user"] = {"pk": "77", "username": "creator_account"}
+    return payload
 
 
 class FakeClient:
@@ -38,15 +38,28 @@ class FakeClient:
 
     def account_info(self):
         self.calls.append(("account_info",))
-        return SimpleNamespace(username="nexora_owner")
+        return type("Account", (), {"username": "nexora_owner"})()
 
-    def hashtag_medias_reels_v1(self, hashtag, amount):
-        self.calls.append(("hashtag_medias_reels_v1", hashtag, amount))
-        if hashtag == "missing":
-            raise HashtagNotFound("fixture hashtag does not exist")
-        if hashtag == "robotic":
-            return [FakeReel(), FakeReel(), FakeReel(code="PHOTO1", media_type=1, product_type="feed")]
-        return [FakeReel(code="ENGINE2")]
+    def fbsearch_reels_v2(self, query):
+        self.calls.append(("fbsearch_reels_v2", query))
+        if query == "#missing":
+            return {"reels_serp_modules": []}
+        if query == "#robotic":
+            return {
+                "reels_serp_modules": [
+                    {
+                        "clips": [
+                            {"media": reel_payload()},
+                            {"media": reel_payload()},
+                            {"media": reel_payload(code="PHOTO1", media_type=1)},
+                            {"media": None},
+                        ]
+                    }
+                ]
+            }
+        if query == "#engine":
+            return {"reels_serp_modules": [{"clips": [{"media": reel_payload(code="ENGINE2")}]}]}
+        return {"reels_serp_modules": []}
 
     def get_settings(self):
         self.settings_saves += 1
@@ -65,7 +78,7 @@ class InstagramHashtagSearchTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_searches_reels_through_one_existing_session_and_returns_metadata(self):
+    def test_searches_instagram_reels_serp_through_one_existing_session(self):
         client = FakeClient()
         with patch("time.sleep") as sleep:
             result = search_hashtag_reels_batch_with_session(
@@ -78,7 +91,11 @@ class InstagramHashtagSearchTests(unittest.TestCase):
 
         self.assertEqual(result["username"], "nexora_owner")
         self.assertEqual([item["hashtag"] for item in result["hashtags"]], ["#robotic", "#engine"])
-        self.assertEqual([len(item["results"]) for item in result["hashtags"]], [1, 1])
+        self.assertEqual([item["status"] for item in result["hashtags"]], ["ok", "ok"])
+        self.assertEqual([item["rawClipCount"] for item in result["hashtags"]], [4, 1])
+        self.assertEqual([item["resultCount"] for item in result["hashtags"]], [1, 1])
+        self.assertEqual(result["hashtags"][0]["skippedCount"], 3)
+
         reel = result["hashtags"][0]["results"][0]
         self.assertEqual(reel["url"], "https://www.instagram.com/reel/ABC123/")
         self.assertEqual(reel["username"], "creator_account")
@@ -87,24 +104,39 @@ class InstagramHashtagSearchTests(unittest.TestCase):
         self.assertEqual(reel["likeCount"], 80)
         self.assertGreater(reel["timestamp"], 0)
         self.assertTrue(reel["isVideo"])
+
         self.assertEqual(
-            [call for call in client.calls if call[0] == "hashtag_medias_reels_v1"],
-            [("hashtag_medias_reels_v1", "robotic", 3), ("hashtag_medias_reels_v1", "engine", 3)],
+            [call for call in client.calls if call[0] == "fbsearch_reels_v2"],
+            [("fbsearch_reels_v2", "#robotic"), ("fbsearch_reels_v2", "#engine")],
         )
         self.assertEqual(sleep.call_count, 1)
         self.assertEqual(client.settings_saves, 1)
         self.assertFalse(any(call[0] == "login" for call in client.calls))
 
-    def test_missing_hashtag_does_not_abort_later_hashtags(self):
+    def test_empty_search_result_does_not_abort_later_hashtags(self):
         client = FakeClient()
         with patch("time.sleep"):
             result = search_hashtag_reels_batch_with_session(
                 self.session, ["#missing", "#robotic"], client_factory=lambda: client
             )
-        self.assertEqual(result["hashtags"][0]["status"], "not_found")
+        self.assertEqual(result["hashtags"][0]["status"], "empty")
+        self.assertEqual(result["hashtags"][0]["rawClipCount"], 0)
         self.assertEqual(len(result["hashtags"][0]["results"]), 0)
         self.assertEqual(result["hashtags"][1]["status"], "ok")
         self.assertEqual(len(result["hashtags"][1]["results"]), 1)
+
+    def test_rejects_unrecognized_serp_payload_instead_of_reporting_false_zero(self):
+        class MalformedClient(FakeClient):
+            def fbsearch_reels_v2(self, query):
+                self.calls.append(("fbsearch_reels_v2", query))
+                return {"status": "ok"}
+
+        client = MalformedClient()
+        with self.assertRaisesRegex(RuntimeError, "missing reels_serp_modules"):
+            search_hashtag_reels_batch_with_session(
+                self.session, ["#robotic"], client_factory=lambda: client
+            )
+        self.assertEqual(client.settings_saves, 0)
 
     def test_rejects_invalid_hashtags_and_limits_before_network_access(self):
         client = FakeClient()
