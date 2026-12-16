@@ -128,14 +128,14 @@ class InstagramHashtagSearchTests(unittest.TestCase):
         class MalformedClient(FakeClient):
             def fbsearch_reels_v2(self, query):
                 self.calls.append(("fbsearch_reels_v2", query))
-                if query == "#missing-clips":
+                if query == "#missingclips":
                     return {"reels_serp_modules": [{}]}
                 return {"status": "ok"}
 
         client = MalformedClient()
         for hashtag, message in [
             ("#robotic", "missing reels_serp_modules"),
-            ("#missing-clips", "missing a valid clips list"),
+            ("#missingclips", "missing a valid clips list"),
         ]:
             with self.subTest(hashtag=hashtag):
                 with self.assertRaisesRegex(RuntimeError, message):
