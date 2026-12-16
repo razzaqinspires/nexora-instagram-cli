@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { getDiscoveryQueueStatus, runAutopilotIteration } from '../src/instagram-autopilot-mode.js';
+
+test('dry-run discovers and prepares but never invokes publication worker', async () => {
+  let publishCalls = 0;
+  let discoveryOptions;
+  const result = await runAutopilotIteration({
+    dryRun: true,
+    publishDueJobs: async () => { publishCalls += 1; },
+    discover: async options => {
+      discoveryOptions = options;
+      return 2;
+    }
+  });
+
+  assert.equal(publishCalls, 0);
+  assert.deepEqual(discoveryOptions, { dryRun: true });
+  assert.equal(result.dryRun, true);
+  assert.equal(result.publicationSkipped, true);
+  assert.equal(result.discovered, 2);
+  assert.equal(getDiscoveryQueueStatus({ dryRun: true }), 'pending_approval');
+});
+
+test('live iteration publishes due work before and after discovery', async () => {
+  const sequence = [];
+  const result = await runAutopilotIteration({
+    dryRun: false,
+    publishDueJobs: async () => { sequence.push('publish'); },
+    discover: async ({ dryRun }) => {
+      sequence.push(dryRun ? 'dry-discovery' : 'live-discovery');
+      return 1;
+    }
+  });
+
+  assert.deepEqual(sequence, ['publish', 'live-discovery', 'publish']);
+  assert.equal(result.publicationSkipped, false);
+  assert.equal(getDiscoveryQueueStatus({ dryRun: false }), 'queued');
+});
+
+test('queue-only iteration checks publication once and does not scan', async () => {
+  let publishCalls = 0;
+  const result = await runAutopilotIteration({
+    dryRun: false,
+    publishDueJobs: async () => { publishCalls += 1; },
+    discover: null
+  });
+
+  assert.equal(publishCalls, 1);
+  assert.equal(result.discovered, null);
+});
+
+test('dry-run queue-only iteration leaves publication and discovery untouched', async () => {
+  let publishCalls = 0;
+  const result = await runAutopilotIteration({
+    dryRun: true,
+    publishDueJobs: async () => { publishCalls += 1; },
+    discover: null
+  });
+
+  assert.equal(publishCalls, 0);
+  assert.equal(result.publicationSkipped, true);
+  assert.equal(result.discovered, null);
+});
