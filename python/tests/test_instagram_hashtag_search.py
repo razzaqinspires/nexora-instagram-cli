@@ -24,6 +24,10 @@ class FakeReel:
         self.user = SimpleNamespace(username="creator_account")
 
 
+class HashtagNotFound(Exception):
+    pass
+
+
 class FakeClient:
     def __init__(self):
         self.calls = []
@@ -38,6 +42,8 @@ class FakeClient:
 
     def hashtag_medias_reels_v1(self, hashtag, amount):
         self.calls.append(("hashtag_medias_reels_v1", hashtag, amount))
+        if hashtag == "missing":
+            raise HashtagNotFound("fixture hashtag does not exist")
         if hashtag == "robotic":
             return [FakeReel(), FakeReel(), FakeReel(code="PHOTO1", media_type=1, product_type="feed")]
         return [FakeReel(code="ENGINE2")]
@@ -88,6 +94,17 @@ class InstagramHashtagSearchTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, 1)
         self.assertEqual(client.settings_saves, 1)
         self.assertFalse(any(call[0] == "login" for call in client.calls))
+
+    def test_missing_hashtag_does_not_abort_later_hashtags(self):
+        client = FakeClient()
+        with patch("time.sleep"):
+            result = search_hashtag_reels_batch_with_session(
+                self.session, ["#missing", "#robotic"], client_factory=lambda: client
+            )
+        self.assertEqual(result["hashtags"][0]["status"], "not_found")
+        self.assertEqual(len(result["hashtags"][0]["results"]), 0)
+        self.assertEqual(result["hashtags"][1]["status"], "ok")
+        self.assertEqual(len(result["hashtags"][1]["results"]), 1)
 
     def test_rejects_invalid_hashtags_and_limits_before_network_access(self):
         client = FakeClient()
