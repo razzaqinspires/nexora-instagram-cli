@@ -172,3 +172,55 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 3. Pastikan log menampilkan `SEARCH MODE: Instagram langsung melalui sesi`. Jika log menampilkan public-web fallback, file sesi Python `auth_ig/instagrapi-settings.json` tidak ada, sesi dinonaktifkan, atau toggle pencarian autentikasi dimatikan.
 4. Periksa jumlah Reel yang ditemukan. Dengan permission registry masih kosong, kandidat harus diblokir sebelum download; jangan approve kecuali izin creator benar-benar sudah diperoleh.
 
+
+## Koreksi pencarian langsung Instagram — 16 Desember 2026
+
+### Diagnosis dari dry-run perangkat
+- Pengguna telah memperbarui branch ke `d83c66d` dan melaporkan `npm ci` sukses (0 vulnerabilities), `npm test` 123/123, serta `npm run check` sukses.
+- File sesi Python ditemukan dan adapter mengonfirmasi sesi `@xarvionex`.
+- Log menunjukkan `SEARCH MODE: Instagram langsung`, tetapi semua lima hashtag menghasilkan 0 Reel tanpa error autentikasi.
+- Implementasi saat itu memakai `Client.hashtag_medias_reels_v1`, yaitu jalur legacy hashtag sections.
+- Temuan upstream: `instagrapi==3.2.26` juga menyediakan `Client.fbsearch_reels_v2(query)` untuk tab Reels pencarian aplikasi Instagram. Repositori upstream mendokumentasikan endpoint `fbsearch/reels_serp/` dan contoh hasil memakai `reels_serp_modules[].clips[].media`.
+- Belum ada bukti bahwa sesi akun pengguna diblokir; tidak ada rate-limit/challenge di log. Nilai 0 sebelumnya bisa berasal dari endpoint legacy yang mengembalikan halaman valid tetapi kosong. Diagnosis akhir perlu menguji Reels SERP baru pada perangkat.
+
+### Implementasi koreksi
+- `search_hashtag_reels_batch_with_session()` sekarang memanggil `client.fbsearch_reels_v2("#hashtag")` satu kali per hashtag.
+- Parser membaca `reels_serp_modules[].clips[].media` sesuai bentuk respons Reels SERP.
+- Tidak lagi menyaring Reel hanya berdasarkan `product_type == clips`; sumber yang dipakai sudah merupakan tab Reels, sehingga filter video menggunakan `media_type == 2` atau keberadaan `video_versions`.
+- Metadata mencakup shortcode/URL, creator, caption, timestamp, view/play count, like count, dan comment count.
+- Respons menghasilkan `rawClipCount`, `resultCount`, `skippedCount`, serta `status=ok|empty|filtered`.
+- Jika `reels_serp_modules` atau struktur module/clip tidak dikenal, fungsi melempar error yang jelas alih-alih mengklaim 0 hasil.
+- Item tanpa timestamp valid tidak dimasukkan ke ranking usia.
+- Satu Python client/session dipakai pada semua query, jeda default 5 detik antarhashtag tetap berlaku.
+- Jalur error rate-limit/challenge tetap fail-closed; tidak ada retry otomatis atau rotasi proxy.
+- Permission gate, dry-run, download, watermark, queue, dan worker publikasi tidak diubah.
+
+### File perubahan koreksi
+- `python/nexora_instagram_auth/core.py`
+- `python/tests/test_instagram_hashtag_search.py`
+- `src/cli.js`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Commit koreksi
+- `d906e27fd5a9b0e1e849c8a2bd0f3142cad75432` — use Reels SERP endpoint.
+- `c65088d8a22c2422fb2e9278f608b027df047395` — tests for current Reels SERP parser.
+- `2d68f0cb33ffb5104d2b2b653b020e654cd2ac80` — report raw/valid/skipped counts in CLI.
+- `4134d5eceb9b780deb9ad8ab5a32d79d05a0d688` — extract play count when view count is absent.
+- `97765042454ddfa978d4bf6e9acfea70cedb46a5` — assert play-count extraction.
+- `0dfa0fe72083bde7c9a95fbea76592a7974fbc19` — fix hashtag validation regex.
+- `59108841afec702d0dd2c8bc4e5a6f3bd6c869c9` — reject malformed SERP modules and missing timestamps.
+
+### Verifikasi dan batas
+- Local device live request to Instagram Reels SERP has not yet been performed; do not claim real Reel results until the next Termux dry-run.
+- New unit tests use an offline fixture matching the upstream Reels SERP structure. CI must pass before this is considered integrated.
+- One SERP page is requested per hashtag; pagination is intentionally not used in this pass to avoid expanding request volume.
+- No live Instagram upload is performed.
+
+### Langkah berikutnya
+1. Check GitHub Actions run for the latest head.
+2. After CI succeeds, run a fast-forward pull and `npm ci` in Termux.
+3. Run only `npm run autopilot:dry-run:once`.
+4. Confirm the log says `Instagram Reels SERP` and reports `rawClipCount`, valid videos, and skipped items.
+5. If `rawClipCount=0` on all queries, the new run proves the endpoint returned an empty Reels SERP for those queries/account; if raw count is positive but valid video count is zero, inspect the filtering reasons and metadata.
+6. The permission registry must continue to block candidates lacking actual creator permission; do not approve content just to test discovery.
