@@ -41,8 +41,8 @@ Zona waktu: Asia/Jakarta
 - `src/cli.js`
 - `src/instagram-autopilot-mode.js`
 - `tests/instagram-autopilot-mode.test.js`
+- `tests/instagram-autopilot-dry-run.integration.test.js`
 - `package.json`
-- `README.md` (bila contoh autopilot ditemukan)
 - `PROJECT_STATE.md`
 
 ## Verifikasi
