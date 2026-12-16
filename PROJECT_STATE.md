@@ -77,3 +77,46 @@ Hashtag default: `#mechine`, `#robotic`, `#engine`, `#ai`, `#coding`. Hanya kand
 
 ## Data pengguna
 Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
+
+
+## Perbaikan pencarian DuckDuckGo — 16 Desember 2026
+
+### Diagnosis terverifikasi dari perangkat pengguna
+- Node.js Fetch ke `html.duckduckgo.com:443` gagal dengan `ECONNREFUSED`.
+- cURL ke host yang sama juga gagal dengan `curl (7) Failed to connect`.
+- Resolusi DNS sistem mengembalikan IP `182.23.79.195` dan `139.255.196.196`, yang pada output perangkat dipetakan ke `lamanlabuh.aduankonten.id`.
+- Instagram dan Google merespons `HTTP/2 200`; gangguan tidak terlihat sebagai putus internet secara umum.
+- `nslookup` tidak tersedia di Termux sehingga kueri DNS resolver alternatif belum dijalankan.
+- Kesimpulan: penyebab utama yang teramati adalah resolusi/koneksi jaringan ke host DuckDuckGo, bukan typo timeout atau parser NEXORA. Belum dapat dipastikan apakah ini filtering DNS oleh jaringan/ISP atau konfigurasi resolver tanpa pemeriksaan tambahan dari perangkat.
+
+### Implementasi baru pada branch
+- Tambah `src/duckduckgo-search.js`:
+  - Urutan endpoint resmi: `html.duckduckgo.com/html/`, `lite.duckduckgo.com/lite/`, lalu `duckduckgo.com/html/`.
+  - Parser mendukung markup klasik DuckDuckGo dan markup Lite, termasuk URL redirect `uddg`.
+  - Filter host dan tipe konten Instagram tetap dilakukan oleh CLI yang ada.
+- `src/cli.js`:
+  - Mencoba endpoint resmi DuckDuckGo secara berurutan dengan jeda sesuai `search.requestDelayMs`.
+  - Melanjutkan ke Bing dan Google jika semua endpoint DuckDuckGo gagal/tidak menghasilkan link.
+  - Mempertahankan kode error jaringan dan menampilkan ringkasan endpoint yang gagal.
+  - Fallback Bing/Google mengekstrak tautan Instagram generik jika selector hasil spesifik tidak menemukan hasil.
+  - Mengurai redirect Bing `u=a1...` berbasis Base64.
+- Tambah `tests/duckduckgo-search.test.js` untuk urutan endpoint, parser klasik, parser Lite/redirect, deduplikasi, dan filter host.
+- `package.json`: syntax check mencakup modul baru.
+
+### Commit perubahan
+- `9a330b6d693ad97f49fd840e42f0e1fc4ed874df` — modul endpoint/parser.
+- `a5b3e07c9045a3cb57c6f4a9e91101ffbb7988df` — pengujian parser.
+- `1986cfb393d169da4472e9ce90b36270da36e05f` — integrasi endpoint fallback dan fallback parser.
+- `6bd887760b7601178346f7439fd67a9ed9101283` — syntax check modul baru.
+
+### Verifikasi dan batas
+- CI untuk head `6bd887760b7601178346f7439fd67a9ed9101283` belum muncul saat catatan ini diperbarui; status harus diperiksa sebelum menyatakan perubahan terverifikasi.
+- Tes unit baru tersedia tetapi belum diklaim lulus sampai CI selesai.
+- CI tidak dapat membuktikan konektivitas jaringan ISP pengguna. Smoke test Termux tetap diperlukan untuk memastikan apakah subdomain DuckDuckGo alternatif dapat dijangkau.
+- Perubahan ini tidak mengubah aturan izin, download, watermark, antrean, maupun publikasi; tidak ada upload Instagram yang dijalankan.
+- File backup lokal pengguna tetap tidak disentuh.
+
+### Langkah berikutnya
+1. Periksa GitHub Actions PR #3 pada head terbaru.
+2. Jika CI lulus, pengguna dapat fast-forward pull branch yang sama dan menjalankan satu smoke test pencarian.
+3. Jika seluruh host DuckDuckGo tetap ditolak DNS, perbaikan konektivitas perlu dilakukan pada resolver/jaringan perangkat; kode tidak dapat memperbaiki penolakan koneksi yang terjadi sebelum request mencapai server.
