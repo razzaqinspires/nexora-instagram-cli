@@ -123,3 +123,52 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 1. CI untuk implementasi telah lulus pada run #49790823042.
 2. Pengguna dapat fast-forward pull branch yang sama dan menjalankan satu smoke test pencarian.
 3. Jika seluruh host DuckDuckGo tetap ditolak DNS, perbaikan konektivitas perlu dilakukan pada resolver/jaringan perangkat; kode tidak dapat memperbaiki penolakan koneksi yang terjadi sebelum request mencapai server.
+
+
+## Peningkatan Discovery langsung ke Instagram — 16 Desember 2026
+
+### Temuan dari dry-run perangkat
+- Setelah perbaikan fallback web, ketiga host DuckDuckGo tetap gagal dari Termux dengan `ECONNREFUSED` / `ETIMEDOUT`.
+- Bing dan Google dapat diakses tetapi tidak menghasilkan URL Reel yang dapat diekstrak untuk lima hashtag.
+- Dry-run berakhir normal, queue tetap kosong, dan tidak ada upload Instagram.
+- Kesimpulan operasional: public-web fallback tidak memadai sebagai jalur utama; pencarian hashtag perlu menggunakan sumber Instagram langsung.
+
+### Implementasi
+- Tambah `search_hashtag_reels_batch_with_session()` pada Python core.
+- Gunakan API metode `Client.hashtag_medias_reels_v1` yang tersedia pada versi dependency terkunci `instagrapi==3.2.26`.
+- Satu Python client/session dipakai untuk seluruh batch hashtag; metadata hasil mencakup shortcode, URL Reel, akun sumber, caption, timestamp, view count, like count, dan comment count.
+- Default cooldown 5 detik antarhashtag; dapat diubah lewat `search.authenticatedHashtagDelayMs` (rentang 1–60 detik).
+- `search.useAuthenticatedHashtagSearch` default `true`. Jika Python session tidak ada atau fitur dinonaktifkan, Autopilot memakai public-web fallback.
+- Hashtag tidak dikenal (`HashtagNotFound`) dicatat sebagai kosong dan pencarian berlanjut ke hashtag berikutnya.
+- Rate-limit, challenge, atau error sesi/API lainnya menghentikan batch; tidak ada retry otomatis, rotasi proxy, atau fallback diam-diam setelah error autentikasi.
+- Kandidat dari Instagram tetap melewati deduplikasi, validasi metadata/usia, dan permission gate per Reel. Tidak ada download tanpa izin eksplisit.
+- Tidak ada perubahan pada worker publikasi atau perilaku Dry-Run.
+
+### File perubahan terbaru
+- `python/nexora_instagram_auth/core.py`
+- `python/nexora_instagram_auth/cli.py`
+- `python/tests/test_instagram_hashtag_search.py`
+- `python/tests/test_instagram_hashtag_cli.py`
+- `src/instagram-media.js`
+- `src/cli.js`
+- `config/config.example.json`
+- `tests/duckduckgo-search.test.js`
+- `src/duckduckgo-search.js`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Verifikasi
+- CI run [#49794482382](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49794482382) pada commit kode `295b99d11d3813ad218e88ea2f7c612b3c8ef2c8` sukses.
+- Node 20: 123/123 tes lulus; Node 22: 123/123 tes lulus; masing-masing 0 gagal dan 0 skipped.
+- Python 3.11, 3.12, dan 3.13: masing-masing 32 unit tests lulus, dependency install/compile, dan `pip check` selesai sukses.
+- CI memvalidasi metode pencarian dengan fake client/fixture; belum membuktikan koneksi live ke akun Instagram pengguna.
+- User-side status terakhir sebelum implementasi direct search: `npm ci` audit 0 vulnerabilities, `npm test` 123/123, dan `npm run check` sukses.
+- Live Instagram API belum dijalankan dari sesi lokal pengguna. Jangan klaim hasil Reel live sudah terverifikasi sebelum dry-run perangkat melaporkan `SEARCH MODE: Instagram langsung`.
+- Tidak ada Instagram upload nyata.
+
+### Langkah berikutnya
+1. Pull fast-forward branch ini di Termux.
+2. Jalankan satu kali `npm run autopilot:dry-run:once`.
+3. Pastikan log menampilkan `SEARCH MODE: Instagram langsung melalui sesi`. Jika log menampilkan public-web fallback, file sesi Python `auth_ig/instagrapi-settings.json` tidak ada, sesi dinonaktifkan, atau toggle pencarian autentikasi dimatikan.
+4. Periksa jumlah Reel yang ditemukan. Dengan permission registry masih kosong, kandidat harus diblokir sebelum download; jangan approve kecuali izin creator benar-benar sudah diperoleh.
+
