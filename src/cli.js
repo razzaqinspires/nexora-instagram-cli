@@ -29,6 +29,7 @@ import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.j
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
 import { findVideoPermission, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
+import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
@@ -799,7 +800,7 @@ function relativeProjectPath(file) {
   return path.relative(ROOT, file).split(path.sep).join('/');
 }
 
-function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption) {
+function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption, { status = 'queued' } = {}) {
   const existing = queue.data.jobs.filter(job => job.status !== 'cancelled');
   const slot = scheduleNextSlot(Date.now(), existing, {
     timeZone: config.scheduler.timeZone,
@@ -815,7 +816,7 @@ function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption
     sourceCaption: caption || '',
     rawFile: relativeProjectPath(rawFile),
     editedFile: relativeProjectPath(editedFile),
-    status: 'queued',
+    status,
     attempts: 0,
     createdAt: new Date().toISOString(),
     ...slot
@@ -1112,7 +1113,7 @@ function printQueue(queue, config) {
     const missed = job.status === 'queued' && Number.isSafeInteger(job.slotAt)
       && now >= job.slotAt + config.scheduler.windowMinutes * 60_000;
     const status = missed ? (job.manualSchedule ? 'MISSED→REVIEW' : 'MISSED→MOVE') : job.status.toUpperCase();
-    print(`${status.padEnd(12)} ${job.date} ${job.time} ${job.timeZone || config.scheduler.timeZone} · ${safeConsoleText(job.hashtag, 60)} · ${safeTitle}`);
+    print(`${status.padEnd(16)} ${job.date} ${job.time} ${job.timeZone || config.scheduler.timeZone} · ${safeConsoleText(job.hashtag, 60)} · ${safeTitle} · ID ${job.id}`);
     if (missed) print(job.manualSchedule ? '  Jadwal manual sudah terlewat; tidak akan dipindahkan otomatis.' : '  Slot asal sudah lewat; akan dipindahkan ke slot kosong berikutnya saat autopilot dijalankan.');
     if (job.status === 'needs_review' && job.lastError) print(`  Perlu pemeriksaan: ${safeConsoleText(job.lastError, 400)}`);
   }
@@ -2153,7 +2154,7 @@ async function runPipeline(args, config) {
     hashtag: '',
     title: path.basename(rawFile),
     timestamp: null
-  }, rawFile, editedFile, caption);
+  }, rawFile, editedFile, caption, { status: 'pending_approval' });
 
   print(`[5/5] Job tersimpan: ${job.id.slice(0, 8)} · ${job.date} ${job.time} ${job.timeZone}`);
   print('[5/5] Persiapan selesai. Job tersimpan dalam antrean.');
@@ -2194,7 +2195,21 @@ async function main() {
   if (command === 'autopilot') return runAutopilot(config, args);
   if (command === 'queue') {
     if (args[0] === 'add') return scheduleLocalUpload(args.slice(1), config);
-    if (args.length && args[0] !== '--status') throw new Error('Gunakan: node src/cli.js queue [add <edited.mp4> --raw <source.mp4> --source-url <reel-url> --after 5m]');
+    if (args[0] === 'approve' || args[0] === 'reject') {
+      if (args.length !== 2 || !args[1]) {
+        throw new Error(`Gunakan: node src/cli.js queue ${args[0]} <full-job-id>`);
+      }
+      const queue = loadPublishingQueue(config);
+      const job = args[0] === 'approve'
+        ? approvePendingApprovalJob(queue.data.jobs, args[1])
+        : rejectPendingApprovalJob(queue.data.jobs, args[1]);
+      savePublishingQueue(queue, config);
+      print(args[0] === 'approve'
+        ? `[APPROVED] Job ${job.id} masuk antrean publikasi pada ${job.date} ${job.time}.`
+        : `[REJECTED] Job ${job.id} dibatalkan. File persiapan tetap disimpan.`);
+      return job;
+    }
+    if (args.length && args[0] !== '--status') throw new Error('Gunakan: node src/cli.js queue [--status | add ... | approve <full-job-id> | reject <full-job-id>]');
     return printQueue(loadPublishingQueue(config), config);
   }
   if (command === 'download') {
