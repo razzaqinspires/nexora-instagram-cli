@@ -302,7 +302,7 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Tambah test unit untuk source hashtag, caption Saved Reels, frasa, konten tidak relevan, teks kosong termasuk judul fallback generik, batas token AI, threshold, dan filter nonaktif.
 
 ### Status verifikasi
-- Implementasi telah dikirim ke branch kerja; CI dan smoke test lokal Termux masih menunggu.
+- Implementasi telah dikirim ke branch kerja; CI dan smoke test lokal Termux masih menunggu. Judul placeholder seperti `Reel by @username` dan `Instagram Saved Reel` tidak dihitung sebagai teks relevan.
 - Belum ada media yang diunduh atau dipublikasikan oleh implementasi ini.
 - Setelah CI lulus, pengguna perlu fast-forward pull, menjalankan `npm ci`, `npm test`, `npm run check`, lalu satu dry-run.
 - PR #3 tetap draft dan tidak di-merge.
