@@ -1128,7 +1128,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   }
 
   if (authenticatedSearch) {
-    printAutopilotProgress('SEARCH MODE', `Instagram langsung melalui sesi @${authenticatedSearch.authenticatedAs || 'akun aktif'}; ${hashtags.length} hashtag; cooldown ${config.search.authenticatedHashtagDelayMs} ms.`, config.scheduler.timeZone);
+    printAutopilotProgress('SEARCH MODE', `Instagram Reels SERP melalui sesi @${authenticatedSearch.authenticatedAs || 'akun aktif'}; ${hashtags.length} query hashtag; cooldown ${config.search.authenticatedHashtagDelayMs} ms.`, config.scheduler.timeZone);
   } else {
     printAutopilotProgress('SEARCH MODE', 'Sesi Python tidak tersedia atau pencarian autentikasi dinonaktifkan; memakai fallback mesin pencari publik.', config.scheduler.timeZone);
   }
@@ -1139,7 +1139,14 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
     if (authenticatedSearch) {
       const group = authenticatedSearch.hashtags.find(item => String(item.hashtag || '').toLowerCase() === hashtag.toLowerCase());
       reelItems = Array.isArray(group?.results) ? group.results : [];
-      printAutopilotProgress('SEARCH', `${hashtag}: ${reelItems.length} Reel ditemukan langsung dari Instagram.`, config.scheduler.timeZone);
+      if (!group) {
+        printAutopilotProgress('SEARCH WARN', `${hashtag}: tidak ada grup hasil pada respons Instagram.`, config.scheduler.timeZone);
+      } else {
+        const rawClipCount = Number(group.rawClipCount || 0);
+        const skippedCount = Number(group.skippedCount || 0);
+        const status = group.status || (reelItems.length ? 'ok' : 'empty');
+        printAutopilotProgress('SEARCH', `${hashtag}: Reels SERP mengembalikan ${rawClipCount} item; ${reelItems.length} video valid; ${skippedCount} dilewati (status ${status}).`, config.scheduler.timeZone);
+      }
     } else {
       const query = `site:instagram.com/reel/ ${hashtag.slice(1)} Instagram Reel video`;
       await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
