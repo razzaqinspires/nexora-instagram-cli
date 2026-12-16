@@ -10,6 +10,7 @@ import { execFile as execFileCallback, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { parseSearchHtml, findElements, findFirst, hasClass, textContent, closestElement } from './search-html.js';
+import { buildDuckDuckGoEndpoints, extractDuckDuckGoResultLinks } from './duckduckgo-search.js';
 import dotenv from 'dotenv';
 import { normalizeInstagramUrl, parseSelection, formatBytes } from './instagram-utils.js';
 import {
@@ -128,7 +129,7 @@ async function commandExists(command) {
 
 function summarizeFetchError(error) {
   const code = error?.cause?.code || error?.code || '';
-  const allowed = /^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EAI_AGAIN|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE)$/;
+  const allowed = /^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EAI_AGAIN|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|HTTP_ERROR|NO_RESULTS)$/;
   return allowed.test(code) ? code : (error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK_ERROR');
 }
 
@@ -445,6 +446,12 @@ function unwrapSearchUrl(href) {
       const target = url.searchParams.get(key);
       if (target && /^https:\/\/(?:www\.)?instagram\.com\//i.test(target)) return target;
     }
+    const bingTarget = url.searchParams.get('u');
+    if (bingTarget?.startsWith('a1')) {
+      const encoded = bingTarget.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+      const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+      if (/^https:\/\/(?:www\.)?instagram\.com\//i.test(decoded)) return decoded;
+    }
     return url.toString();
   } catch {
     return href;
@@ -510,32 +517,68 @@ async function fetchSearchHtml(endpoint, config, providerName) {
     } catch (curlError) {
       const network = summarizeFetchError(fetchError);
       const fallback = summarizeFetchError(curlError);
-      throw new Error(`${providerName} unavailable (fetch ${network}; curl ${fallback})`);
+      const combined = new Error(`${providerName} unavailable (fetch ${network}; curl ${fallback})`, { cause: fetchError });
+      combined.code = fetchError?.cause?.code || fetchError?.code || curlError?.cause?.code || curlError?.code || 'NETWORK_ERROR';
+      throw combined;
     }
   }
 }
 
 async function searchDuckDuckGo(query, config, contentType = 'all') {
-  const endpoint = new URL('https://html.duckduckgo.com/html/');
-  endpoint.searchParams.set('q', query);
-  const document = parseSearchHtml(await fetchSearchHtml(endpoint, config, 'DuckDuckGo'));
-  const results = [];
-  const seen = new Set();
+  const endpoints = buildDuckDuckGoEndpoints(query);
+  const failures = [];
+  const errors = [];
+  let receivedHtml = false;
 
-  for (const element of findElements(document, node => hasClass(node, 'result'))) {
-    const anchor = findFirst(element, node => node.name === 'a' && hasClass(node, 'result__a'));
-    const href = unwrapSearchUrl(anchor?.attribs?.href || '');
+  for (const [index, endpoint] of endpoints.entries()) {
+    if (index > 0) await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
+    try {
+      const html = await fetchSearchHtml(endpoint, config, 'DuckDuckGo');
+      receivedHtml = true;
+      const extracted = extractDuckDuckGoResultLinks(html);
+      const results = [];
+      const seen = new Set();
+
+      for (const item of extracted) {
+        const href = item.url;
+        if (!isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) continue;
+        let normalized;
+        try { normalized = normalizeUrl(href, config); } catch { continue; }
+        if (seen.has(normalized)) continue;
+        seen.add(normalized);
+        results.push({ title: item.title || normalized, url: normalized, snippet: item.snippet || '' });
+      }
+
+      if (results.length) return results.slice(0, config.target.maxResults);
+      failures.push(`${endpoint.hostname}: no extractable results`);
+    } catch (error) {
+      errors.push(error);
+      failures.push(`${endpoint.hostname}: ${summarizeFetchError(error)}`);
+    }
+  }
+
+  const failure = new Error(`DuckDuckGo endpoints exhausted (${failures.join("; ")})`);
+  failure.code = receivedHtml
+    ? 'NO_RESULTS'
+    : (errors.map(summarizeFetchError).find(code => code !== 'NETWORK_ERROR') || 'NETWORK_ERROR');
+  throw failure;
+}
+
+function extractGenericSearchResults(document, config, contentType, seen = new Set()) {
+  const results = [];
+  for (const anchor of findElements(document, node => node.name === 'a')) {
+    const href = unwrapSearchUrl(anchor.attribs?.href || '');
     if (!href || !isInstagramContentUrl(href, config) || !matchesSearchContentType(href, contentType)) continue;
     let normalized;
     try { normalized = normalizeUrl(href, config); } catch { continue; }
     if (seen.has(normalized)) continue;
     seen.add(normalized);
-    const snippetNode = findFirst(element, node => hasClass(node, 'result__snippet'));
-    results.push({ title: textContent(anchor).trim() || normalized, url: normalized, snippet: textContent(snippetNode).trim() });
+    const snippetNode = closestElement(anchor, node => node.name === 'li' || node.name === 'tr' || hasClass(node, 'b_algo') || hasClass(node, 'MjjYud'));
+    const snippet = snippetNode && findFirst(snippetNode, node => hasClass(node, 'b_caption') || hasClass(node, 'VwiC3b'));
+    results.push({ title: textContent(anchor).trim() || normalized, url: normalized, snippet: textContent(snippet).trim() });
   }
   return results.slice(0, config.target.maxResults);
 }
-
 async function searchBing(query, config, contentType = 'all') {
   const endpoint = new URL('https://www.bing.com/search');
   endpoint.searchParams.set('q', query);
@@ -555,6 +598,7 @@ async function searchBing(query, config, contentType = 'all') {
     const snippetNode = caption && findFirst(caption, node => node.name === 'p');
     results.push({ title: textContent(anchor).trim() || normalized, url: normalized, snippet: textContent(snippetNode).trim() });
   }
+  if (!results.length) results.push(...extractGenericSearchResults(document, config, contentType, seen));
   return results.slice(0, config.target.maxResults);
 }
 
@@ -578,6 +622,7 @@ async function searchGoogle(query, config, contentType = 'all') {
     const snippetNode = container && findFirst(container, node => hasClass(node, 'VwiC3b'));
     results.push({ title: textContent(heading).trim() || normalized, url: normalized, snippet: textContent(snippetNode).trim() });
   }
+  if (!results.length) results.push(...extractGenericSearchResults(document, config, contentType, seen));
   return results.slice(0, config.target.maxResults);
 }
 
@@ -600,7 +645,10 @@ async function searchPublicWeb(query, config, contentType = 'all') {
       if (results.length) return { results, provider, failures };
       failures.push(`${provider}: no extractable results`);
     } catch (error) {
-      failures.push(`${provider}: ${summarizeFetchError(error)}`);
+      const detail = error?.message && /endpoints exhausted|unavailable/i.test(error.message)
+        ? safeConsoleText(error.message, 400)
+        : summarizeFetchError(error);
+      failures.push(`${provider}: ${detail}`);
     }
   }
   return { results: [], provider: null, failures };
