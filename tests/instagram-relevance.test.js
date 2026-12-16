@@ -75,6 +75,16 @@ test('generic fallback title does not count as useful caption metadata', () => {
   assert.equal(result.reason, 'missing_caption_and_title');
 });
 
+test('generic Instagram Saved Reel placeholder is also uncertain', () => {
+  const result = evaluateCandidateRelevance({
+    source: 'saved_reels',
+    title: 'Instagram Saved Reel',
+    caption: ''
+  }, { hashtags, keywords });
+  assert.equal(result.status, 'uncertain');
+  assert.equal(result.reason, 'missing_caption_and_title');
+});
+
 test('short keyword AI matches as a complete token, not inside unrelated words', () => {
   const result = evaluateCandidateRelevance({
     source: 'saved_reels',
