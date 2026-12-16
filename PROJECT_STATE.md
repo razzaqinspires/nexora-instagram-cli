@@ -46,8 +46,12 @@ Zona waktu: Asia/Jakarta
 - `PROJECT_STATE.md`
 
 ## Verifikasi
-- CI helper mode sebelumnya lulus: 118/118 tes, 0 gagal pada Node 20 dan 22; matrix Python 3.11–3.13 lulus.
-- CI baru untuk integration test tambahan harus diperiksa pada PR #3 sebelum fitur dinyatakan lulus.
+- GitHub Actions run [#49782032271](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49782032271) pada commit kode `f0ce5180eb70fb0262d32d446c39172317c6d51e` selesai sukses.
+- Node 20: 119/119 tes lulus, 0 gagal; Node 22: 119/119 tes lulus, 0 gagal.
+- `npm run check`, `npm audit --audit-level=moderate`, dan diagnosis autentikasi offline lulus pada kedua versi Node.
+- Python 3.11, 3.12, dan 3.13: compile, offline tests, dan `pip check` lulus.
+- Tes integrasi CLI dry-run membuktikan job queued yang sudah due tetap queued, attempts tetap 0, dan file fixture tetap tersimpan.
+- Commit dokumentasi yang memperbarui catatan setelah CI: `401df66c0a3817ad938ffad8799a015a60b6ee03`; pembaruan dokumen terakhir hanya menyelaraskan PROJECT_STATE.md.
 - Tidak ada upload Instagram nyata.
 - Push langsung ke branch feature; tidak melakukan merge PR.
 
