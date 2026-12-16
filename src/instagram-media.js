@@ -54,6 +54,36 @@ export async function fetchInstagramSourceCaption(rawUrl, config, root) {
   return result.caption || '';
 }
 
+export async function searchInstagramHashtagReels(hashtags, config, root) {
+  if (config.session?.enabled !== true
+    || config.session?.autoRestore !== true
+    || config.search?.useAuthenticatedHashtagSearch !== true) return null;
+  if (!Array.isArray(hashtags) || hashtags.length === 0) return null;
+  if (!fs.existsSync(getPythonSessionPath(root))) return null;
+
+  const limit = Math.min(50, Math.max(1, Number(config.discovery?.candidatesPerHashtag) || 8));
+  const delayMs = Math.min(60_000, Math.max(1000, Number(config.search.authenticatedHashtagDelayMs) || 5000));
+  const timeoutMs = Math.max(
+    Number(config.search.timeoutMs) || 20_000,
+    (hashtags.length - 1) * delayMs + 60_000
+  );
+  const result = await runPythonInstagram('search-hashtag-reels', [
+    '--hashtags',
+    ...hashtags,
+    '--limit', String(limit),
+    '--delay-ms', String(delayMs)
+  ], {
+    root,
+    timeoutMs,
+    operation: 'Instagram authenticated hashtag Reel search'
+  });
+
+  return {
+    authenticatedAs: result.username || '',
+    hashtags: Array.isArray(result.hashtags) ? result.hashtags : []
+  };
+}
+
 export async function searchInstagramUsers(query, config, root) {
   if (config.session?.enabled !== true || config.session?.autoRestore !== true || config.search?.useAuthenticatedUserSearch !== true) return null;
   if (!fs.existsSync(getPythonSessionPath(root))) return null;
