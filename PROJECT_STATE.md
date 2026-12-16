@@ -299,7 +299,7 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Saved Reels harus memiliki caption/judul yang cocok dengan set kata kunci atau hashtag discovery; teks kosong menjadi `uncertain`, tanpa kecocokan menjadi `irrelevant`. Keduanya tidak diteruskan.
 - Tambah `discovery.relevance.enabled`, `keywords`, dan `minMatches`; konfigurasi lama dimigrasikan tanpa menimpa kata kunci khusus pengguna.
 - Filter berjalan sebelum permission gate. Permission gate tetap fail-closed; filter relevansi tidak memberikan izin unduh/repost.
-- Tambah test unit untuk source hashtag, caption Saved Reels, frasa, konten tidak relevan, teks kosong, batas token AI, threshold, dan filter nonaktif.
+- Tambah test unit untuk source hashtag, caption Saved Reels, frasa, konten tidak relevan, teks kosong termasuk judul fallback generik, batas token AI, threshold, dan filter nonaktif.
 
 ### Status verifikasi
 - Implementasi telah dikirim ke branch kerja; CI dan smoke test lokal Termux masih menunggu.
