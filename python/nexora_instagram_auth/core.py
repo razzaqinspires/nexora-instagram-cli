@@ -360,7 +360,7 @@ def search_hashtag_reels_batch_with_session(
     clean_hashtags = []
     for value in hashtags:
         clean = str(value or "").strip().lstrip("#").strip()
-        if not re.fullmatch(r"[\\w]{1,100}", clean, flags=re.UNICODE):
+        if not re.fullmatch(r"[\w]{1,100}", clean, flags=re.UNICODE):
             raise ValueError("Hashtag format is invalid.")
         if clean.casefold() not in {item.casefold() for item in clean_hashtags}:
             clean_hashtags.append(clean)
