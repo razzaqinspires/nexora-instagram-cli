@@ -23,7 +23,9 @@
       "profile"
     ],
     "useAuthenticatedUserSearch": true,
-    "authenticatedUserSearchLimit": 10
+    "authenticatedUserSearchLimit": 10,
+    "useAuthenticatedHashtagSearch": true,
+    "authenticatedHashtagDelayMs": 5000
   },
   "session": {
     "enabled": true,
