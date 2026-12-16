@@ -392,10 +392,8 @@ def search_hashtag_reels_batch_with_session(
             if not isinstance(module, dict):
                 raise RuntimeError("Instagram Reels SERP contains a malformed module.")
             clips = module.get("clips")
-            if clips is None:
-                clips = []
             if not isinstance(clips, list):
-                raise RuntimeError("Instagram Reels SERP module contains malformed clips.")
+                raise RuntimeError("Instagram Reels SERP module is missing a valid clips list.")
             raw_clip_count += len(clips)
             for clip in clips:
                 media = clip.get("media") if isinstance(clip, dict) else None
