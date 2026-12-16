@@ -110,13 +110,16 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - `6bd887760b7601178346f7439fd67a9ed9101283` — syntax check modul baru.
 
 ### Verifikasi dan batas
-- CI untuk head `6bd887760b7601178346f7439fd67a9ed9101283` belum muncul saat catatan ini diperbarui; status harus diperiksa sebelum menyatakan perubahan terverifikasi.
-- Tes unit baru tersedia tetapi belum diklaim lulus sampai CI selesai.
+- GitHub Actions run [#49790823042](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49790823042) pada head `a8caf6a36c25c3e200130356aa14cc14b2c50ad0` selesai sukses.
+- Node 20: 123/123 tes lulus, 0 gagal, 0 skipped; `npm run check`, dependency audit, dan offline auth diagnostics lulus.
+- Node 22: syntax check, dependency audit, 123 tes, dan offline auth diagnostics lulus.
+- Python 3.11, 3.12, dan 3.13: instalasi dependencies, compile, offline unit tests, dan `pip check` lulus.
+- CI membuktikan parser klasik/Lite dan urutan endpoint fallback melalui fixture offline; CI tidak membuktikan endpoint dapat dijangkau dari jaringan ISP pengguna.
 - CI tidak dapat membuktikan konektivitas jaringan ISP pengguna. Smoke test Termux tetap diperlukan untuk memastikan apakah subdomain DuckDuckGo alternatif dapat dijangkau.
 - Perubahan ini tidak mengubah aturan izin, download, watermark, antrean, maupun publikasi; tidak ada upload Instagram yang dijalankan.
 - File backup lokal pengguna tetap tidak disentuh.
 
 ### Langkah berikutnya
-1. Periksa GitHub Actions PR #3 pada head terbaru.
-2. Jika CI lulus, pengguna dapat fast-forward pull branch yang sama dan menjalankan satu smoke test pencarian.
+1. CI untuk implementasi telah lulus pada run #49790823042.
+2. Pengguna dapat fast-forward pull branch yang sama dan menjalankan satu smoke test pencarian.
 3. Jika seluruh host DuckDuckGo tetap ditolak DNS, perbaikan konektivitas perlu dilakukan pada resolver/jaringan perangkat; kode tidak dapat memperbaiki penolakan koneksi yang terjadi sebelum request mencapai server.
