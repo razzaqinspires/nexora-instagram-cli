@@ -98,7 +98,11 @@
     "maxAgeDays": 30,
     "candidatesPerHashtag": 8,
     "maxPerRun": 3,
-    "historyFile": "./data/discovery-seen.json"
+    "historyFile": "./data/discovery-seen.json",
+    "savedReels": {
+      "enabled": true,
+      "limit": 20
+    }
   },
   "scheduler": {
     "enabled": true,

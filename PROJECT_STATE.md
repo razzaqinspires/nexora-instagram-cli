@@ -241,3 +241,44 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - `baf4a7a548e63a8b96996cb1bc509d1e8a4325f4` — fail closed when a Reels SERP module lacks a valid clips list.
 - `98c9768e6bbf48d3fe0ce4fe1f41c032507559b5` — add malformed-module test; first CI run exposed an invalid hashtag fixture.
 - `fdddbba0a5cef7c2e69dc088fa397efbcf80a1d5` — fix fixture to use valid hashtag `#missingclips`; latest full CI passed.
+
+
+## Saved Reels sebagai sumber discovery kedua — 17 Desember 2026
+
+### Hasil diagnosis perangkat pengguna
+- Branch aktif: feature/watermark-space-grotesk-circle.
+- HEAD lokal yang dilaporkan: c31f321, sama dengan head branch GitHub saat pemeriksaan.
+- git status --short hanya menunjukkan tiga file backup lokal yang tidak terlacak; file tersebut wajib dipertahankan.
+- Sesi Python terautentikasi sebagai xarvionex.
+- Instagram mengembalikan satu koleksi; sampel maksimal 10 item menghasilkan 2 video dan keduanya teridentifikasi sebagai Reel.
+- Pemeriksaan ini hanya membaca metadata. Tidak ada media diunduh dan tidak ada unggahan dilakukan.
+
+### Riset search-from-social-kit
+- Repository askjakehow/search-from-social-kit adalah kit ingest konten untuk situs milik pengguna, bukan mesin pencari Reel publik/hashtag.
+- Adapter Instagram membaca video dari feed akun Business/Creator milik sendiri melalui Graph API dengan Instagram Login dan permission instagram_business_basic.
+- Adapter tidak membaca koleksi Saved Reels dan tidak mencari konten akun lain.
+- Pola yang relevan hanya normalisasi sumber, identitas sumber stabil, deduplikasi, dan ingest yang idempotent. Stack PostgreSQL/RabbitMQ/Ollama/website generator tidak diadopsi.
+- Repository memakai lisensi MIT; referensi: https://github.com/askjakehow/search-from-social-kit
+
+### Implementasi pada branch
+- Tambah fungsi metadata-only list_saved_reels_with_session() dengan sesi Python yang sudah ada.
+- Prioritaskan ALL_MEDIA_AUTO_COLLECTION; bila tidak tersedia, periksa paling banyak 10 koleksi MEDIA.
+- Hanya video bertipe clips dengan shortcode dan timestamp valid yang menjadi kandidat.
+- Tambah operasi CLI Python list-saved-reels dan adapter Node listInstagramSavedReels().
+- Autopilot menggabungkan kandidat Saved Reels dengan hasil hashtag sebelum deduplikasi, pemeriksaan usia, permission gate, ranking, dan antrean.
+- Batas default 20 item (rentang 1–50); sumber dapat dimatikan lewat discovery.savedReels.enabled=false.
+- Permission gate tidak berubah. Saved/favorited tidak dianggap sebagai izin untuk mengunduh atau memublikasikan ulang.
+- Tidak ada perubahan ke worker upload atau alur watermark.
+
+### Verifikasi
+- Pengujian Python baru untuk collection selection, filter Reel, deduplikasi, batas item, dan sesi tersimpan ditambahkan.
+- Pengujian CLI untuk operasi list-saved-reels ditambahkan.
+- CI setelah commit implementasi: menunggu hasil.
+- Live smoke test Autopilot setelah pull: menunggu hasil perangkat.
+- Tidak ada media diunduh atau diunggah selama implementasi.
+
+### Pekerjaan berikutnya
+1. Tunggu hasil CI untuk commit fitur.
+2. Fast-forward pull branch ini di Termux dan jalankan unit test serta npm run check.
+3. Jalankan dry-run satu kali untuk memastikan dua Saved Reels terdeteksi sebagai kandidat, kemudian tetap diblokir oleh permission gate jika belum ada izin creator yang sesuai.
+4. Jangan hapus file backup lokal atau mengubah permission record hanya untuk membuat uji coba berhasil.

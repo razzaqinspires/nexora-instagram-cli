@@ -772,3 +772,31 @@ node src/cli.js autopilot --status
 **Verifikasi v1.13.7 sebelum penambahan fallback:** `npm run check` berhasil dan pengguna melaporkan 80/80 unit test Node lulus. Rilis v1.14.0 menambahkan CI Python 3.11/3.12/3.13 untuk tes offline; login dan upload nyata tetap memerlukan pengujian akun secara manual.
 
 **Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.
+
+
+## Sumber discovery tambahan: Instagram Saved Reels
+
+Autopilot dapat membaca Reel yang sudah disimpan oleh akun Instagram yang terautentikasi. Sumber ini berjalan berdampingan dengan pencarian hashtag; ia bukan pengganti atau mesin pencari publik.
+
+Pembacaan menggunakan sesi Python instagrapi yang sudah tersimpan dan koleksi ALL_MEDIA_AUTO_COLLECTION bila tersedia. Metadata saja yang dibaca: URL, shortcode, caption, kreator, tanggal, dan metrik yang disediakan Instagram. Jika koleksi semua-simpanan tidak tersedia, adapter memeriksa paling banyak 10 koleksi bertipe MEDIA, dengan batas total item yang dikonfigurasi.
+
+Konfigurasi:
+
+~~~json
+"discovery": {
+  "savedReels": {
+    "enabled": true,
+    "limit": 20
+  }
+}
+~~~
+
+limit dibatasi 1–50 item per siklus. Set enabled ke false untuk mematikan sumber tersebut. Kandidat dari Saved Reels melewati deduplikasi URL, pemeriksaan tanggal, batas usia, dan permission gate per Reel yang sama dengan hasil hashtag. Menyimpan Reel ke koleksi pribadi tidak dianggap sebagai izin download, pengeditan, watermark, atau repost. Tanpa izin eksplisit yang valid, media tidak diunduh.
+
+Operasi Python metadata-only dapat diuji terpisah:
+
+~~~bash
+node python/auth_fallback.py list-saved-reels --limit 20
+~~~
+
+Perintah ini hanya membaca koleksi dan metadata; tidak mengunduh atau memublikasikan media. Autopilot dry-run tetap tidak menjalankan worker upload.

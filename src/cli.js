@@ -22,7 +22,7 @@ import {
   importInstagramSession,
   diagnoseInstagramLogin
 } from './instagram-session.js';
-import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers, searchInstagramHashtagReels } from './instagram-media.js';
+import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers, searchInstagramHashtagReels, listInstagramSavedReels } from './instagram-media.js';
 import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
 import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
@@ -156,6 +156,7 @@ function loadConfig() {
   const needsWatermarkCircleMigration = compareVersions(previousVersion, '1.21.0') < 0;
   const needsWatermarkPolishMigration = compareVersions(previousVersion, '1.22.0') < 0;
   const needsHashtagSearchMigration = config.search?.useAuthenticatedHashtagSearch == null || config.search?.authenticatedHashtagDelayMs == null;
+  const needsSavedReelsMigration = config.discovery?.savedReels?.enabled == null || config.discovery?.savedReels?.limit == null;
   const versionState = applyApplicationVersion(config, APP_VERSION);
   const needsVersionUpdate = versionState.changed;
   const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
@@ -163,6 +164,7 @@ function loadConfig() {
   config.download ??= {};
   config.search = { useAuthenticatedHashtagSearch: true, authenticatedHashtagDelayMs: 5000, ...(config.search || {}) };
   config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
+  config.discovery.savedReels = { enabled: true, limit: 20, ...(config.discovery.savedReels || {}) };
   config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };
   if (needsSchedulerMigration && config.discovery.maxPerRun === 1) config.discovery.maxPerRun = 3;
   config.download.uploadAfterDownload ??= true;
@@ -224,7 +226,7 @@ function loadConfig() {
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsHashtagSearchMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsHashtagSearchMigration || needsSavedReelsMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 
@@ -268,6 +270,8 @@ function validateConfig(config) {
   }
   if (typeof config.search.useAuthenticatedHashtagSearch !== 'boolean') throw new Error('search.useAuthenticatedHashtagSearch harus boolean.');
   if (!Number.isInteger(config.search.authenticatedHashtagDelayMs) || config.search.authenticatedHashtagDelayMs < 1000 || config.search.authenticatedHashtagDelayMs > 60000) throw new Error('search.authenticatedHashtagDelayMs harus 1000 sampai 60000 ms.');
+  if (typeof config.discovery?.savedReels?.enabled !== 'boolean') throw new Error('discovery.savedReels.enabled harus boolean.');
+  if (!Number.isInteger(config.discovery?.savedReels?.limit) || config.discovery.savedReels.limit < 1 || config.discovery.savedReels.limit > 50) throw new Error('discovery.savedReels.limit harus 1 sampai 50.');
   if (!Array.isArray(config.download?.providerOrder) || config.download.providerOrder.length === 0) {
     throw new Error('download.providerOrder harus berisi minimal satu provider.');
   }
@@ -1199,6 +1203,65 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
         if (metadata) candidates.push(metadata);
       }
     }
+  }
+
+  if (config.discovery.savedReels.enabled === true) {
+    let savedReels = null;
+    try {
+      savedReels = await listInstagramSavedReels(config, ROOT);
+    } catch (error) {
+      printAutopilotProgress('SAVED REELS ERROR', 'Pembacaan Saved Reels gagal: ' + error.message, config.scheduler.timeZone);
+    }
+
+    if (!savedReels) {
+      printAutopilotProgress('SAVED REELS', 'Sumber Saved Reels tidak aktif atau sesi Python belum tersedia.', config.scheduler.timeZone);
+    } else {
+      printAutopilotProgress(
+        'SAVED REELS',
+        'Akun @' + (savedReels.authenticatedAs || 'akun aktif')
+          + '; ' + savedReels.collectionCount + ' koleksi; '
+          + savedReels.inspectedCount + ' item diperiksa; '
+          + savedReels.results.length + ' Reel valid; '
+          + savedReels.skippedCount + ' dilewati (status ' + savedReels.status + ').',
+        config.scheduler.timeZone
+      );
+
+      for (const [candidateIndex, item] of savedReels.results.entries()) {
+        let url;
+        try {
+          url = normalizeUrl(item.url, config);
+        } catch {
+          printAutopilotProgress('SAVED REELS SKIP', 'Item tersimpan ' + (candidateIndex + 1) + ' memiliki URL tidak valid.', config.scheduler.timeZone);
+          continue;
+        }
+        if (!isInstagramReelUrl(url)) continue;
+        if (uploaded.has(url) || queueHasUrl(queue, url) || candidates.some(candidate => candidate.url === url)) {
+          printAutopilotProgress('DEDUP', url + ' dilewati karena sudah tercatat.', config.scheduler.timeZone);
+          continue;
+        }
+
+        const timestamp = Number(item.timestamp);
+        if (item.isVideo !== true || !Number.isFinite(timestamp) || timestamp <= 0) {
+          printAutopilotProgress('SAVED REELS SKIP', 'Metadata video/tanggal tidak lengkap untuk ' + url + '.', config.scheduler.timeZone);
+          continue;
+        }
+
+        candidates.push({
+          url,
+          hashtag: 'Saved Reels',
+          source: 'saved_reels',
+          title: safeConsoleText(item.title || 'Instagram Saved Reel', 120),
+          timestamp,
+          viewCount: Number(item.viewCount || 0),
+          likeCount: Number(item.likeCount || 0),
+          commentCount: Number(item.commentCount || 0),
+          isVideo: true
+        });
+        printAutopilotProgress('SAVED REELS ITEM', 'Kandidat tersimpan ditambahkan: ' + url, config.scheduler.timeZone);
+      }
+    }
+  } else {
+    printAutopilotProgress('SAVED REELS', 'Sumber Saved Reels dinonaktifkan melalui konfigurasi.', config.scheduler.timeZone);
   }
 
   printAutopilotProgress('METADATA', `${candidates.length} kandidat lolos pemeriksaan metadata video.`, config.scheduler.timeZone);

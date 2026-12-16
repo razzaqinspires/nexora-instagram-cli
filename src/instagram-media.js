@@ -84,6 +84,32 @@ export async function searchInstagramHashtagReels(hashtags, config, root) {
   };
 }
 
+export async function listInstagramSavedReels(config, root) {
+  if (config.session?.enabled !== true || config.session?.autoRestore !== true) return null;
+  if (config.discovery?.savedReels?.enabled !== true) return null;
+  if (!fs.existsSync(getPythonSessionPath(root))) return null;
+
+  const limit = Math.min(50, Math.max(1, Number(config.discovery.savedReels.limit) || 20));
+  const result = await runPythonInstagram('list-saved-reels', [
+    '--limit', String(limit)
+  ], {
+    root,
+    timeoutMs: Math.max(Number(config.search?.timeoutMs) || 20_000, 60_000),
+    operation: 'Instagram saved Reels listing'
+  });
+
+  return {
+    authenticatedAs: result.username || '',
+    collectionCount: Number(result.collectionCount || 0),
+    scannedCollectionCount: Number(result.scannedCollectionCount || 0),
+    inspectedCount: Number(result.inspectedCount || 0),
+    resultCount: Number(result.resultCount || 0),
+    skippedCount: Number(result.skippedCount || 0),
+    status: result.status || 'empty',
+    results: Array.isArray(result.results) ? result.results : []
+  };
+}
+
 export async function searchInstagramUsers(query, config, root) {
   if (config.session?.enabled !== true || config.session?.autoRestore !== true || config.search?.useAuthenticatedUserSearch !== true) return null;
   if (!fs.existsSync(getPythonSessionPath(root))) return null;

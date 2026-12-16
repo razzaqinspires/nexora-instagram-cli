@@ -483,6 +483,136 @@ def search_hashtag_reels_batch_with_session(
 
 
 
+def list_saved_reels_with_session(
+    session_path: str | Path,
+    limit: int = 20,
+    *,
+    client_factory=None,
+) -> dict[str, Any]:
+    """List saved Instagram Reels metadata from the authenticated account.
+
+    This operation never downloads media, changes collections, logs in,
+    or publishes content. Prefer the all-saved collection; use a bounded
+    number of named MEDIA collections only when it is unavailable.
+    """
+    if not 1 <= int(limit) <= 50:
+        raise ValueError("Saved Reel limit must be between 1 and 50.")
+
+    client, account_username = _authenticated_client(
+        session_path, client_factory=client_factory
+    )
+    collections_method = getattr(client, "collections", None)
+    media_method = getattr(client, "collection_medias", None)
+    if not callable(collections_method) or not callable(media_method):
+        raise RuntimeError("Installed instagrapi does not support saved collections.")
+
+    collections = collections_method()
+    if not isinstance(collections, (list, tuple)):
+        raise RuntimeError("Instagram returned an invalid saved collections response.")
+
+    all_saved = [
+        item for item in collections
+        if str(getattr(item, "type", "") or "") == "ALL_MEDIA_AUTO_COLLECTION"
+    ]
+    selected = all_saved[:1] or [
+        item for item in collections
+        if str(getattr(item, "type", "") or "") == "MEDIA"
+    ][:10]
+
+    rows: list[dict[str, Any]] = []
+    seen_codes: set[str] = set()
+    inspected_count = 0
+    skipped_count = 0
+
+    for collection in selected:
+        remaining = int(limit) - inspected_count
+        if remaining <= 0:
+            break
+        collection_id = getattr(collection, "id", None)
+        if collection_id is None:
+            raise RuntimeError("Instagram saved collection is missing its identifier.")
+
+        medias = media_method(str(collection_id), amount=remaining)
+        if not isinstance(medias, (list, tuple)):
+            raise RuntimeError("Instagram returned an invalid saved media collection.")
+
+        for media in medias[:remaining]:
+            inspected_count += 1
+            try:
+                media_type = int(getattr(media, "media_type", 0) or 0)
+            except (TypeError, ValueError):
+                media_type = 0
+            product_type = str(getattr(media, "product_type", "") or "").casefold()
+            if media_type != 2 or product_type != "clips":
+                skipped_count += 1
+                continue
+
+            code = str(getattr(media, "code", "") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code) or code in seen_codes:
+                skipped_count += 1
+                continue
+
+            taken_at = getattr(media, "taken_at", None)
+            timestamp = None
+            try:
+                if callable(getattr(taken_at, "timestamp", None)):
+                    timestamp = float(taken_at.timestamp())
+                elif isinstance(taken_at, (int, float)):
+                    timestamp = float(taken_at)
+                elif isinstance(taken_at, str) and taken_at.strip():
+                    from datetime import datetime
+                    parsed = datetime.fromisoformat(taken_at.replace("Z", "+00:00"))
+                    timestamp = float(parsed.timestamp())
+            except (OverflowError, OSError, TypeError, ValueError):
+                timestamp = None
+            if timestamp is None or timestamp <= 0:
+                skipped_count += 1
+                continue
+
+            user = getattr(media, "user", None)
+            username = str(getattr(user, "username", "") or "")
+            caption = str(getattr(media, "caption_text", "") or "").strip()
+            title = caption.splitlines()[0][:120] if caption else (
+                "Reel by @" + username if username else "Instagram Reel"
+            )
+            view_count = getattr(media, "play_count", None)
+            if view_count is None:
+                view_count = getattr(media, "view_count", None)
+
+            rows.append({
+                "url": "https://www.instagram.com/reel/" + code + "/",
+                "shortcode": code,
+                "username": username,
+                "title": title,
+                "caption": caption,
+                "timestamp": timestamp,
+                "viewCount": view_count,
+                "likeCount": getattr(media, "like_count", None),
+                "commentCount": getattr(media, "comment_count", None),
+                "isVideo": True,
+                "source": "saved_reels",
+                "collection": str(getattr(collection, "name", "") or "Saved posts"),
+            })
+            seen_codes.add(code)
+
+            if len(rows) >= int(limit):
+                break
+        if len(rows) >= int(limit):
+            break
+
+    _save_client_settings(client, session_path)
+    return {
+        "username": account_username,
+        "collectionCount": len(collections),
+        "scannedCollectionCount": len(selected),
+        "inspectedCount": inspected_count,
+        "resultCount": len(rows),
+        "skippedCount": skipped_count,
+        "status": "ok" if rows else ("empty" if inspected_count == 0 else "filtered"),
+        "results": rows,
+    }
+
+
 def get_user_profile_with_session(
     session_path: str | Path,
     username: str,
