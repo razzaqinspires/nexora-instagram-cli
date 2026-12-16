@@ -128,13 +128,20 @@ class InstagramHashtagSearchTests(unittest.TestCase):
         class MalformedClient(FakeClient):
             def fbsearch_reels_v2(self, query):
                 self.calls.append(("fbsearch_reels_v2", query))
+                if query == "#missing-clips":
+                    return {"reels_serp_modules": [{}]}
                 return {"status": "ok"}
 
         client = MalformedClient()
-        with self.assertRaisesRegex(RuntimeError, "missing reels_serp_modules"):
-            search_hashtag_reels_batch_with_session(
-                self.session, ["#robotic"], client_factory=lambda: client
-            )
+        for hashtag, message in [
+            ("#robotic", "missing reels_serp_modules"),
+            ("#missing-clips", "missing a valid clips list"),
+        ]:
+            with self.subTest(hashtag=hashtag):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    search_hashtag_reels_batch_with_session(
+                        self.session, [hashtag], client_factory=lambda: client
+                    )
         self.assertEqual(client.settings_saves, 0)
 
     def test_rejects_invalid_hashtags_and_limits_before_network_access(self):
