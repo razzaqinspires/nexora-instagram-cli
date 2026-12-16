@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.22.0",
+    "version": "1.23.0",
     "language": "id",
     "logLevel": "info"
   },
@@ -102,6 +102,32 @@
     "savedReels": {
       "enabled": true,
       "limit": 20
+    },
+    "relevance": {
+      "enabled": true,
+      "keywords": [
+        "machine",
+        "mechine",
+        "machinery",
+        "mechanical",
+        "robot",
+        "robotic",
+        "robotics",
+        "engine",
+        "automotive",
+        "artificial intelligence",
+        "ai",
+        "coding",
+        "programming",
+        "software",
+        "developer",
+        "technology",
+        "teknologi",
+        "mesin",
+        "robotika",
+        "pemrograman"
+      ],
+      "minMatches": 1
     }
   },
   "scheduler": {
