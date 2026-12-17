@@ -373,3 +373,5 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Tidak ada request live Instagram, download media, atau publikasi sungguhan selama pengujian.
 - Status CI dan verifikasi Termux: menunggu hasil setelah commit implementasi.
 - Tiga file backup lokal pengguna tetap tidak disentuh.
+
+- Follow-up hardening: Saved Reels are ordered before hashtag candidates when applying the per-run preparation limit; successful URL history is retained up to the existing 20,000-entry validation ceiling to reduce repeat processing.

@@ -843,7 +843,7 @@ function loadDiscoveryHistory(config) {
 
 function saveDiscoveryHistory(history) {
   fs.mkdirSync(path.dirname(history.file), { recursive: true });
-  const uploaded = [...new Set(history.data.uploaded || [])].slice(-2000);
+  const uploaded = [...new Set(history.data.uploaded || [])].slice(-20000);
   assertProjectStoragePath(history.file, 'discovery.historyFile');
   writeJsonAtomically(history.file, { uploaded, updatedAt: new Date().toISOString() });
 }
@@ -1386,8 +1386,8 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   for (const item of savedPermittedCandidates) {
     if (!rankedSavedUrls.has(item.url)) savedReelsProgress.failed += 1;
   }
-  const ranked = [...rankedHashtagReels, ...rankedSavedReels]
-    .sort((a, b) => b.trendScore - a.trendScore || b.timestamp - a.timestamp);
+  // Saved Reels are the requested primary source; process them before hashtag candidates.
+  const ranked = [...rankedSavedReels, ...rankedHashtagReels];
   printAutopilotProgress('RANKING', `${ranked.length} kandidat lolos validasi metadata dan dapat diperingkatkan.`, config.scheduler.timeZone);
   if (!ranked.length) {
     printAutopilotProgress('DISCOVERY', 'Tidak ada Reel berizin yang siap diproses. Antrean yang sudah ada tetap dipertahankan.', config.scheduler.timeZone);
