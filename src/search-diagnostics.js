@@ -7,6 +7,7 @@ const NETWORK_CODES = new Set([
 export function classifySearchError(error) {
   const rawCode = String(error?.code || error?.cause?.code || '').toUpperCase();
   if (rawCode === 'NO_RESULTS') return { status: 'no_results', code: rawCode };
+  if (rawCode === 'NO_EXTRACTABLE_RESULTS') return { status: 'no_extractable_results', code: rawCode };
   if (/^HTTP_[1-5]\d{2}$/.test(rawCode)) {
     const statusCode = Number(rawCode.slice(5));
     return { status: 'source_unavailable', code: rawCode, statusCode };
@@ -19,10 +20,14 @@ export function classifySearchError(error) {
 
 export function summarizeSearchAttempts(attempts) {
   const entries = Array.isArray(attempts) ? attempts : [];
-  if (entries.some(item => item?.status === 'found')) return 'found';
-  if (entries.some(item => item?.status === 'no_results')) return 'no_results';
-  if (entries.length && entries.every(item => item?.status === 'source_unavailable')) return 'source_unavailable';
-  if (entries.length && entries.every(item => item?.status === 'network_error')) return 'network_error';
-  if (entries.length && entries.every(item => item?.status === 'source_unavailable' || item?.status === 'network_error')) return 'source_unavailable';
+  const statuses = entries.map(item => item?.status).filter(Boolean);
+  if (statuses.includes('found')) return 'found';
+  if (statuses.length && statuses.every(status => status === 'no_results')) return 'no_results';
+  if (statuses.length && statuses.every(status => status === 'no_extractable_results')) return 'no_extractable_results';
+  if (statuses.length && statuses.every(status => status === 'network_error')) return 'network_error';
+  if (statuses.length && statuses.every(status => status === 'source_unavailable')) return 'source_unavailable';
+  if (statuses.length && statuses.every(status => ['no_extractable_results', 'network_error', 'source_unavailable'].includes(status))) {
+    return 'partial_unavailable';
+  }
   return 'network_error';
 }
