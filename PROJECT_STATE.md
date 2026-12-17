@@ -466,3 +466,48 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Output now includes total complete and partial metadata counts, and `sessionPersisted=false`.
 - Unit tests explicitly assert that no session settings are written.
 - CLI interruption output was corrected to print a real newline.
+
+## Verifikasi Termux dan diagnosis endpoint hashtag — 17 Desember 2026
+
+### Git dan kondisi lokal
+- Branch aktif: `feature/watermark-space-grotesk-circle`.
+- Sebelum pull, HEAD lokal `20192cd`; remote telah maju ke `c943ae1`.
+- Pengguna menjalankan `git pull --ff-only origin feature/watermark-space-grotesk-circle`; fast-forward berhasil ke `c943ae1` (`docs(state): record read only metadata scan refinement`).
+- Setelah pull, HEAD lokal dan `origin/feature/watermark-space-grotesk-circle` sama-sama `c943ae1`.
+- `git status -sb` menunjukkan tidak ada perubahan pada file terlacak. Tiga backup lokal tetap untracked dan harus dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- Tidak ada backup atau data pengguna yang dihapus.
+
+### Hasil pengujian lokal
+- `npm run check`: sukses; seluruh target syntax check JavaScript lulus.
+- `npm test`: 147/147 lulus, 0 gagal, 0 skipped.
+- Python unittest seluruh suite: 44/44 lulus.
+- Hasil ini memverifikasi syntax dan perilaku unit/integrasi offline pada working tree lokal setelah fast-forward.
+
+### Hasil diagnosis live Instagram
+- Sesi terdeteksi terautentikasi sebagai `@xarvionex`; dependency `instagrapi 3.2.26`.
+- Pemeriksaan Reels SERP untuk `#mechine`, `#robotic`, `#engine`, `#ai`, dan `#coding`: semua respons `API_STATUS=ok`, `has_more=false`, `reels_serp_modules=[]`, tanpa clip, page index, atau cursor.
+- Pengujian `hashtag_medias_top()`, `hashtag_medias_recent()`, dan `hashtag_medias_reels_v1()` untuk `#robotic`, `#engine`, dan `#coding`: seluruhnya mengembalikan list kosong.
+- Operasi read-only `discover-recent-hashtag-reels` pada tiga hashtag mengembalikan `ClientUnauthorizedError` HTTP 401 pada provider `public_graphql_recent`; fallback `private_mobile_clips` menghasilkan 0 kandidat.
+- Ringkasan live: `metadataCompleteCount=0`, `metadataPartialCount=0`, `publishingPerformed=false`, `sessionPersisted=false`.
+- Tidak ada Reel yang ditemukan oleh percobaan tersebut. Ini tidak membuktikan hashtag tidak memiliki Reel; status endpoint GraphQL adalah unauthorized dan jalur mobile menghasilkan kosong.
+- Tidak ada login ulang, penggantian session, download media, perubahan koleksi Saved Reels, atau publikasi Instagram.
+
+### Interpretasi dan batas
+- Autentikasi akun yang berhasil tidak menjamin setiap endpoint pencarian dapat diakses.
+- HTTP 401 pada GraphQL harus dipertahankan sebagai kegagalan akses `unauthorized`, bukan dinormalisasi menjadi hasil pencarian `empty`.
+- Respons SERP `ok` dengan daftar module kosong tetap dicatat sebagai respons kosong dari endpoint tersebut; jangan menyimpulkan bahwa Instagram tidak memiliki konten untuk hashtag itu.
+- Jangan menyimpulkan shadowban, account restriction, IP ban, atau penyebab jaringan tertentu tanpa bukti independen.
+- Tidak ada alasan untuk meminta login ulang atau menghapus/mengganti file session berdasarkan hasil ini.
+- Permission gate per Reel tetap fail-closed; konten publik atau Saved Reel tidak otomatis memberi izin download, edit, watermark, atau repost.
+
+### Status dan pekerjaan berikutnya
+- Selesai: fast-forward pull, Node syntax check, 147 Node tests, dan 44 Python tests.
+- Terverifikasi terbatas: live discovery berjalan dan mengungkap HTTP 401 pada GraphQL serta hasil kosong pada fallback mobile.
+- Belum selesai: perbaikan klasifikasi error provider dan evaluasi jalur discovery alternatif yang didukung secara sah, tanpa mengakali access controls.
+- Berikutnya: audit penanganan exception pada `discover_recent_hashtag_reels_with_session()`; pastikan HTTP 401 tetap berstatus `unauthorized` pada hasil terstruktur, tidak dianggap `empty`, dan tidak memicu retry agresif.
+- Tambahkan/pertahankan test untuk membedakan `unauthorized`, `rate_limited`, `challenge_required`, `source_unavailable`, dan `empty`.
+- Setelah implementasi, jalankan seluruh Node/Python tests dan CI; baru setelah itu minta smoke test read-only terbatas dari Termux.
+- Tidak ada publikasi Instagram nyata yang dilakukan.
