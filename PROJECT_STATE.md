@@ -422,3 +422,5 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Test unit baru untuk klasifikasi HTTP 429, error koneksi, timeout, hasil kosong, sumber tidak tersedia, dan ringkasan status gabungan.
 - Verifikasi CI dan test lokal Termux menunggu setelah commit.
 - Tidak ada request Instagram live, download media, atau publikasi selama perubahan ini.
+
+- Koreksi review implementasi: regex klasifikasi kode HTTP diperbaiki agar mengenali `HTTP_403`, `HTTP_429`, dan status HTTP lain dengan benar. Commit: `ec33128a6609cc664714931d029fa8e424bad529`. CI untuk perubahan ini masih perlu dikonfirmasi; test Termux belum dijalankan.
