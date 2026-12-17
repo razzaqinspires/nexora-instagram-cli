@@ -17,6 +17,7 @@ from .core import (
     verify_saved_session,
     search_users_with_session,
     search_hashtag_reels_batch_with_session,
+    discover_recent_hashtag_reels_with_session,
     list_saved_reels_with_session,
     download_media_with_session,
     upload_video_with_session,
@@ -278,6 +279,27 @@ def _search_hashtag_reels(args: argparse.Namespace, session_path: Path) -> int:
         return _operation_error(error, "Instagram hashtag Reel search")
 
 
+
+def _discover_recent_hashtag_reels(args: argparse.Namespace, session_path: Path) -> int:
+    try:
+        result = discover_recent_hashtag_reels_with_session(
+            session_path,
+            args.hashtags,
+            limit_per_hashtag=args.limit,
+            max_age_days=args.max_age_days,
+            delay_ms=args.delay_ms,
+            detail_delay_ms=args.detail_delay_ms,
+        )
+        _emit_result(result)
+        return 0
+    except KeyboardInterrupt:
+        print("\\n[STOP] Recent hashtag Reel discovery interrupted. Do not immediately retry.")
+        return 130
+    except Exception as error:
+        return _operation_error(error, "recent hashtag Reel discovery")
+
+
+
 def _list_saved_reels(args: argparse.Namespace, session_path: Path) -> int:
     try:
         result = list_saved_reels_with_session(session_path, limit=args.limit)
@@ -391,6 +413,17 @@ def build_parser() -> argparse.ArgumentParser:
     search_hashtags.add_argument("--delay-ms", type=int, default=5000)
     search_hashtags.add_argument("--session-file")
 
+    discover_recent = subparsers.add_parser(
+        "discover-recent-hashtag-reels",
+        help="Discover recent hashtag Reels and enrich available media metadata (read-only)",
+    )
+    discover_recent.add_argument("--hashtags", nargs="+", required=True)
+    discover_recent.add_argument("--limit", type=int, default=8)
+    discover_recent.add_argument("--max-age-days", type=int, default=30)
+    discover_recent.add_argument("--delay-ms", type=int, default=5000)
+    discover_recent.add_argument("--detail-delay-ms", type=int, default=1000)
+    discover_recent.add_argument("--session-file")
+
     saved_reels = subparsers.add_parser(
         "list-saved-reels",
         help="List Reels saved by the authenticated Instagram account (metadata only)",
@@ -439,6 +472,8 @@ def main(argv: list[str] | None = None) -> int:
         return _search_users(args, session_path)
     if args.command == "search-hashtag-reels":
         return _search_hashtag_reels(args, session_path)
+    if args.command == "discover-recent-hashtag-reels":
+        return _discover_recent_hashtag_reels(args, session_path)
     if args.command == "list-saved-reels":
         return _list_saved_reels(args, session_path)
     if args.command == "profile":
