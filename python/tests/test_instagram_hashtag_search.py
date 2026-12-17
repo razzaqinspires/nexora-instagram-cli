@@ -5,7 +5,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nexora_instagram_auth.core import atomic_save_settings, search_hashtag_reels_batch_with_session
+from nexora_instagram_auth.core import (
+    atomic_save_settings,
+    search_hashtag_reels_batch_with_session,
+    discover_recent_hashtag_reels_with_session,
+)
 
 
 def reel_payload(code="ABC123", media_type=2, include_user=True):
@@ -163,6 +167,167 @@ class InstagramHashtagSearchTests(unittest.TestCase):
                 search_hashtag_reels_batch_with_session(
                     missing, ["robotic"], client_factory=FakeClient
                 )
+
+
+class FakeMedia:
+    def __init__(
+        self, code="RECENT01", *, timestamp=None, product_type="clips",
+        media_type=2, pk="987654", owner_id="77", username="creator_account",
+        caption="Robotics project #robotic", view_count=15000, play_count=16000,
+        like_count=900, comment_count=42, viewer_has_saved=False,
+        like_and_view_counts_disabled=False,
+    ):
+        from datetime import datetime, timezone
+        self.pk = pk
+        self.id = f"{pk}_{owner_id}"
+        self.code = code
+        self.taken_at = datetime.fromtimestamp(
+            timestamp if timestamp is not None else 1797415200, tz=timezone.utc
+        )
+        self.media_type = media_type
+        self.product_type = product_type
+        self.user = type("User", (), {"pk": owner_id, "username": username})()
+        self.caption_text = caption
+        self.view_count = view_count
+        self.play_count = play_count
+        self.like_count = like_count
+        self.comment_count = comment_count
+        self.viewer_has_saved = viewer_has_saved
+        self.like_and_view_counts_disabled = like_and_view_counts_disabled
+
+
+class RecentDiscoveryClient(FakeClient):
+    def __init__(self, now):
+        super().__init__()
+        self.user_id = "100"
+        self.now = now
+        self.graphql_calls = []
+        self.mobile_calls = []
+        self.info_calls = []
+        self.insight_calls = []
+        self.pages = {}
+
+    def hashtag_info(self, name):
+        return type("Hashtag", (), {"id": "178900", "media_count": 123456})()
+
+    def hashtag_medias_paginated_gql(self, name, amount=27, end_cursor=None):
+        self.graphql_calls.append((name, end_cursor))
+        return self.pages.get((name, end_cursor), ([], None))
+
+    def hashtag_medias_paginated_v1(self, name, amount=27, tab_key="recent", end_cursor=None):
+        self.mobile_calls.append((name, tab_key, end_cursor))
+        return self.pages.get(("mobile", name, tab_key, end_cursor), ([], None))
+
+    def media_info(self, media_pk, use_cache=True):
+        self.info_calls.append((str(media_pk), use_cache))
+        return self.details[str(media_pk)]
+
+    def insights_media(self, media_pk):
+        self.insight_calls.append(int(media_pk))
+        return {
+            "inline_insights_node": {
+                "metrics": [{"name": "save_count", "value": 12}]
+            }
+        }
+
+
+class RecentHashtagDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.session = Path(self.temp.name) / "auth_ig" / "instagrapi-settings.json"
+        atomic_save_settings(self.session, {"fixture": True})
+        self.now = 1797418800
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_discovers_newest_recent_reels_paginates_and_enriches_metrics(self):
+        from datetime import datetime, timezone
+        client = RecentDiscoveryClient(self.now)
+        newest = FakeMedia("NEWEST01", timestamp=self.now - 3600, pk="101")
+        older = FakeMedia("OLDER001", timestamp=self.now - 7200, pk="102")
+        stale = FakeMedia("STALE001", timestamp=self.now - 45 * 86400, pk="103")
+        photo = FakeMedia("PHOTO001", timestamp=self.now - 1200, pk="104", media_type=1, product_type="feed")
+        client.pages[("robotic", None)] = ([older, stale, photo], "CURSOR_A")
+        client.pages[("robotic", "CURSOR_A")] = ([newest], None)
+        client.details = {
+            "101": FakeMedia("NEWEST01", timestamp=self.now - 3600, pk="101", view_count=15000, play_count=16000, like_count=900, comment_count=42),
+            "102": FakeMedia("OLDER001", timestamp=self.now - 7200, pk="102", view_count=5000, play_count=5500, like_count=300, comment_count=20),
+        }
+        with patch("time.sleep"):
+            result = discover_recent_hashtag_reels_with_session(
+                self.session, ["#robotic"], limit_per_hashtag=5, max_age_days=30,
+                client_factory=lambda: client, now=self.now,
+            )
+
+        group = result["hashtags"][0]
+        self.assertEqual(result["username"], "nexora_owner")
+        self.assertEqual(group["mediaCount"], 123456)
+        self.assertEqual(group["status"], "ok")
+        self.assertEqual(group["staleCount"], 1)
+        self.assertEqual([item["shortcode"] for item in group["results"]], ["NEWEST01", "OLDER001"])
+        newest_result = group["results"][0]
+        self.assertEqual(newest_result["url"], "https://www.instagram.com/reel/NEWEST01/")
+        self.assertEqual(newest_result["viewCount"], 15000)
+        self.assertEqual(newest_result["playCount"], 16000)
+        self.assertEqual(newest_result["likeCount"], 900)
+        self.assertEqual(newest_result["commentCount"], 42)
+        self.assertIsNone(newest_result["saveCount"])
+        self.assertEqual(newest_result["saveCountStatus"], "not_exposed_for_public_media")
+        self.assertFalse(newest_result["viewerHasSaved"])
+        self.assertEqual(client.graphql_calls, [("robotic", None), ("robotic", "CURSOR_A")])
+        self.assertEqual(client.mobile_calls, [])
+        self.assertEqual(client.info_calls, [("101", False), ("102", False)])
+        self.assertEqual(client.insight_calls, [])
+
+    def test_uses_mobile_clips_source_when_public_graphql_has_no_reels(self):
+        client = RecentDiscoveryClient(self.now)
+        reel = FakeMedia("MOBILE01", timestamp=self.now - 1800, pk="201")
+        client.pages[("robotic", None)] = ([], None)
+        client.pages[("mobile", "robotic", "clips", None)] = ([reel], None)
+        client.details = {"201": reel}
+        with patch("time.sleep"):
+            result = discover_recent_hashtag_reels_with_session(
+                self.session, ["robotic"], client_factory=lambda: client, now=self.now
+            )
+        self.assertEqual(result["hashtags"][0]["results"][0]["shortcode"], "MOBILE01")
+        self.assertEqual(client.mobile_calls, [("robotic", "clips", None)])
+
+    def test_reads_saves_only_from_owner_insights_and_never_confuses_viewer_saved(self):
+        client = RecentDiscoveryClient(self.now)
+        reel = FakeMedia("OWNREEL01", timestamp=self.now - 600, pk="301", owner_id="100", viewer_has_saved=True)
+        client.pages[("robotic", None)] = ([reel], None)
+        client.details = {"301": reel}
+        with patch("time.sleep"):
+            result = discover_recent_hashtag_reels_with_session(
+                self.session, ["robotic"], client_factory=lambda: client, now=self.now
+            )
+        item = result["hashtags"][0]["results"][0]
+        self.assertEqual(item["saveCount"], 12)
+        self.assertEqual(item["saveCountStatus"], "available")
+        self.assertTrue(item["viewerHasSaved"])
+        self.assertEqual(client.insight_calls, [301])
+
+    def test_hidden_like_count_is_reported_as_unavailable_not_zero(self):
+        client = RecentDiscoveryClient(self.now)
+        reel = FakeMedia("HIDDEN01", timestamp=self.now - 600, pk="401", like_count=-1, like_and_view_counts_disabled=True)
+        client.pages[("robotic", None)] = ([reel], None)
+        client.details = {"401": reel}
+        with patch("time.sleep"):
+            result = discover_recent_hashtag_reels_with_session(
+                self.session, ["robotic"], client_factory=lambda: client, now=self.now
+            )
+        item = result["hashtags"][0]["results"][0]
+        self.assertIsNone(item["likeCount"])
+        self.assertTrue(item["likeCountHidden"])
+
+    def test_rejects_invalid_age_and_does_not_login(self):
+        client = RecentDiscoveryClient(self.now)
+        with self.assertRaisesRegex(ValueError, "Maximum age"):
+            discover_recent_hashtag_reels_with_session(
+                self.session, ["robotic"], max_age_days=0, client_factory=lambda: client, now=self.now
+            )
+        self.assertFalse(any(call[0] == "login" for call in client.calls))
 
 
 if __name__ == "__main__":
