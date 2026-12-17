@@ -459,3 +459,10 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Test offline untuk pagination dan urutan terbaru, filter Reels dan usia, metadata counters, private/public save-count distinction, hidden likes, validasi input, serta no-login behavior.
 - Hasil live dari session pengguna masih menunggu. Jangan menyebut discovery berhasil sebelum hasil live memuat kandidat dan URL valid.
 - Tidak ada download atau publikasi Instagram selama implementasi.
+
+
+### Review refinement — read-only integrity and metadata completeness
+- The diagnostic no longer persists updated client settings to the user's local Instagram session file.
+- Output now includes total complete and partial metadata counts, and `sessionPersisted=false`.
+- Unit tests explicitly assert that no session settings are written.
+- CLI interruption output was corrected to print a real newline.
