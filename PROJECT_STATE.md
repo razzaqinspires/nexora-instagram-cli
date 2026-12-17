@@ -434,3 +434,28 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - `NO_RESULTS` dipertahankan hanya untuk hasil kosong yang secara eksplisit dinyatakan provider.
 - Test unit mencakup klasifikasi baru dan kasus campuran yang sama dengan log dry-run pengguna.
 - Belum ada pengujian live atau publikasi Instagram; verifikasi CI dan Termux menunggu.
+
+
+## Penemuan Reel terbaru dan metadata rinci — 17 Desember 2026
+
+### Kondisi awal terverifikasi
+- Session pengguna terautentikasi sebagai `@xarvionex`.
+- Untuk lima hashtag yang diuji, `fbsearch_reels_v2()` mengembalikan `status=ok` tetapi `reels_serp_modules=[]`, `has_more=false`, dan tanpa cursor.
+- `hashtag_medias_top()`, `hashtag_medias_recent()`, dan `hashtag_medias_reels_v1()` masing-masing menghasilkan 0.
+- High-level recent/top pada SDK versi 3.2.26 menggunakan private/mobile path. Path yang belum diuji sebelumnya adalah `hashtag_medias_paginated_gql()`.
+- Dokumentasi dan source tag `instagrapi 3.2.26` mengonfirmasi metode paginated GraphQL, field Media counters, serta Insights hanya untuk akun business/professional.
+
+### Perubahan implementasi
+- Menambahkan operasi CLI read-only `discover-recent-hashtag-reels`.
+- Jalur pertama menggunakan `hashtag_medias_paginated_gql()` dengan cursor milik GraphQL; fallback kedua menggunakan `hashtag_medias_paginated_v1(..., tab_key="clips")`.
+- Candidate disaring menjadi media video bertipe `clips`, hanya dalam rentang usia yang diminta, dideduplikasi dengan shortcode, dan diurutkan terbaru.
+- Candidate terpilih diperkaya melalui `media_info(..., use_cache=False)` untuk URL, caption, creator, timestamp, views/plays, likes, dan komentar jika tersedia.
+- `like_count=-1` atau hidden-count flag dipertahankan sebagai unavailable, bukan dianggap nol.
+- Total saves hanya dibaca melalui `insights_media()` untuk media milik akun yang sedang terautentikasi. Untuk media publik milik akun lain, `saveCount=null` dan `saveCountStatus=not_exposed_for_public_media`; `viewerHasSaved` adalah boolean milik viewer, bukan jumlah saves.
+- Menambahkan pagination, bounded request delay, batas usia, status sumber, dan penghentian setelah rate-limit/challenge.
+- Operasi terpisah ini tidak mengubah pipeline Autopilot, permission gate, downloader, watermark, queue, atau upload.
+
+### Pengujian
+- Test offline untuk pagination dan urutan terbaru, filter Reels dan usia, metadata counters, private/public save-count distinction, hidden likes, validasi input, serta no-login behavior.
+- Hasil live dari session pengguna masih menunggu. Jangan menyebut discovery berhasil sebelum hasil live memuat kandidat dan URL valid.
+- Tidak ada download atau publikasi Instagram selama implementasi.
