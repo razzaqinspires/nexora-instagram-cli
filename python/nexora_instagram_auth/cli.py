@@ -293,7 +293,7 @@ def _discover_recent_hashtag_reels(args: argparse.Namespace, session_path: Path)
         _emit_result(result)
         return 0
     except KeyboardInterrupt:
-        print("\\n[STOP] Recent hashtag Reel discovery interrupted. Do not immediately retry.")
+        print("\n[STOP] Recent hashtag Reel discovery interrupted. Do not immediately retry.")
         return 130
     except Exception as error:
         return _operation_error(error, "recent hashtag Reel discovery")
