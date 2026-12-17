@@ -590,7 +590,7 @@ async function searchDuckDuckGo(query, config, contentType = 'all') {
 
   const failure = new Error(`DuckDuckGo endpoints exhausted (${failures.join("; ")})`);
   failure.code = receivedHtml
-    ? 'NO_RESULTS'
+    ? 'NO_EXTRACTABLE_RESULTS'
     : (errors.map(summarizeFetchError).find(code => code !== 'NETWORK_ERROR') || 'NETWORK_ERROR');
   throw failure;
 }
@@ -678,8 +678,8 @@ async function searchPublicWeb(query, config, contentType = 'all') {
         attempts.push({ provider, status: 'found', code: 'OK', resultCount: results.length });
         return { status: 'found', results, provider, failures, attempts };
       }
-      attempts.push({ provider, status: 'no_results', code: 'NO_RESULTS', resultCount: 0 });
-      failures.push(`${provider}: no extractable Instagram results (NO_RESULTS)`);
+      attempts.push({ provider, status: 'no_extractable_results', code: 'NO_EXTRACTABLE_RESULTS', resultCount: 0 });
+      failures.push(`${provider}: no Instagram URLs could be extracted (NO_EXTRACTABLE_RESULTS)`);
     } catch (error) {
       const classification = classifySearchError(error);
       const detail = error?.message && /endpoints exhausted|unavailable/i.test(error.message)
