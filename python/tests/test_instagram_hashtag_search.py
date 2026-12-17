@@ -279,6 +279,10 @@ class RecentHashtagDiscoveryTests(unittest.TestCase):
         self.assertEqual(client.mobile_calls, [])
         self.assertEqual(client.info_calls, [("101", False), ("102", False)])
         self.assertEqual(client.insight_calls, [])
+        self.assertEqual(client.settings_saves, 0)
+        self.assertFalse(result["sessionPersisted"])
+        self.assertEqual(result["metadataCompleteCount"], 2)
+        self.assertEqual(result["metadataPartialCount"], 0)
 
     def test_uses_mobile_clips_source_when_public_graphql_has_no_reels(self):
         client = RecentDiscoveryClient(self.now)
@@ -307,6 +311,7 @@ class RecentHashtagDiscoveryTests(unittest.TestCase):
         self.assertEqual(item["saveCountStatus"], "available")
         self.assertTrue(item["viewerHasSaved"])
         self.assertEqual(client.insight_calls, [301])
+        self.assertEqual(client.settings_saves, 0)
 
     def test_hidden_like_count_is_reported_as_unavailable_not_zero(self):
         client = RecentDiscoveryClient(self.now)
