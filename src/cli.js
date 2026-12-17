@@ -28,6 +28,7 @@ import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
+import { shouldUsePublicHashtagFallback } from './instagram-discovery-fallback.js';
 import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
 import { normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
@@ -1172,30 +1173,43 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   for (const [index, hashtag] of hashtags.entries()) {
     printAutopilotProgress('SEARCH', `Hashtag ${index + 1}/${hashtags.length}: ${hashtag}; memulai pencarian.`, config.scheduler.timeZone);
     let reelItems = [];
+    let useAuthenticatedMetadata = Boolean(authenticatedSearch);
     if (authenticatedSearch) {
-      const group = authenticatedSearch.hashtags.find(item => String(item.hashtag || '').toLowerCase() === hashtag.toLowerCase());
+      const groups = Array.isArray(authenticatedSearch.hashtags) ? authenticatedSearch.hashtags : [];
+      const group = groups.find(item => String(item.hashtag || '').toLowerCase() === hashtag.toLowerCase());
       reelItems = Array.isArray(group?.results) ? group.results : [];
+      const rawClipCount = Number(group?.rawClipCount || 0);
+      const skippedCount = Number(group?.skippedCount || 0);
+      const status = String(group?.status || (reelItems.length ? 'ok' : 'empty')).toLowerCase();
       if (!group) {
         printAutopilotProgress('SEARCH WARN', `${hashtag}: tidak ada grup hasil pada respons Instagram.`, config.scheduler.timeZone);
       } else {
-        const rawClipCount = Number(group.rawClipCount || 0);
-        const skippedCount = Number(group.skippedCount || 0);
-        const status = group.status || (reelItems.length ? 'ok' : 'empty');
         printAutopilotProgress('SEARCH', `${hashtag}: Reels SERP mengembalikan ${rawClipCount} item; ${reelItems.length} video valid; ${skippedCount} dilewati (status ${status}).`, config.scheduler.timeZone);
       }
-    } else {
+
+      if (shouldUsePublicHashtagFallback(group, reelItems)) {
+        useAuthenticatedMetadata = false;
+        printAutopilotProgress('SEARCH FALLBACK', `${hashtag}: Instagram tidak memberikan Reel yang dapat digunakan (status ${status}); mencoba pencarian publik.`, config.scheduler.timeZone);
+      }
+    }
+
+    if (!useAuthenticatedMetadata) {
       const query = `site:instagram.com/reel/ ${hashtag.slice(1)} Instagram Reel video`;
-      await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
       try {
-        const search = await searchPublicWeb(query, { ...config, target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag } }, 'reel');
+        const search = await searchPublicWeb(query, {
+          ...config,
+          target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag }
+        }, 'reel');
         reelItems = search.results;
-        if (search.provider) printAutopilotProgress('SEARCH', `${hashtag}: hasil diperoleh dari ${search.provider}.`, config.scheduler.timeZone);
-        if (!reelItems.length && search.failures.length) printAutopilotProgress('SEARCH WARN', `${hashtag}: ${search.failures.join(' | ')}`, config.scheduler.timeZone);
+        if (search.provider) printAutopilotProgress('SEARCH FALLBACK', `${hashtag}: hasil publik diperoleh dari ${search.provider}.`, config.scheduler.timeZone);
+        if (!reelItems.length && search.failures.length) {
+          printAutopilotProgress('SEARCH WARN', `${hashtag}: ${search.failures.join(' | ')}`, config.scheduler.timeZone);
+        }
       } catch (error) {
         printAutopilotProgress('SEARCH ERROR', `${hashtag}: ${error.message}`, config.scheduler.timeZone);
         continue;
       }
-      printAutopilotProgress('SEARCH', `${hashtag}: ${reelItems.length} URL Reel ditemukan.`, config.scheduler.timeZone);
+      printAutopilotProgress('SEARCH', `${hashtag}: ${reelItems.length} URL Reel ditemukan melalui pencarian publik.`, config.scheduler.timeZone);
     }
 
     for (const [candidateIndex, item] of reelItems.entries()) {
@@ -1212,7 +1226,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
         continue;
       }
 
-      if (authenticatedSearch) {
+      if (useAuthenticatedMetadata) {
         const timestamp = Number(item.timestamp);
         if (item.isVideo !== true || !Number.isFinite(timestamp) || timestamp <= 0) {
           printAutopilotProgress('SKIP', `Metadata video/tanggal tidak lengkap untuk ${url}; kandidat tidak dimasukkan.`, config.scheduler.timeZone);
