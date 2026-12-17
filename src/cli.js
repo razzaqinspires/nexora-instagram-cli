@@ -894,6 +894,7 @@ function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption
   const job = {
     id: randomUUID(),
     url: candidate.url,
+    source: candidate.source || 'unknown',
     hashtag: candidate.hashtag,
     title: candidate.title,
     sourceTimestamp: candidate.timestamp,
@@ -1123,6 +1124,17 @@ async function publishDueQueueJobs(config, queue, history) {
   }
 }
 
+function printSavedReelsProgress(progress, timeZone, dryRun = false) {
+  if (!progress.total) return;
+  const percent = value => `${(value / progress.total * 100).toFixed(1)}%`;
+  const queueLabel = dryRun ? 'disiapkan (pending_approval)' : 'masuk antrean';
+  printAutopilotProgress(
+    'SAVED REELS PROGRESS',
+    `Total ${progress.total} Reel unik; ${progress.published} sudah diposting (${percent(progress.published)}); ${progress.queued} ${queueLabel} (${percent(progress.queued)}); ${progress.waitingPermission} menunggu izin (${percent(progress.waitingPermission)}); ${progress.deferred} ditunda ke siklus berikutnya (${percent(progress.deferred)}); ${progress.failed} gagal/perlu pemeriksaan (${percent(progress.failed)}).`,
+    timeZone
+  );
+}
+
 async function discoverAndQueue(config, queue, history, { dryRun = false } = {}) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
   if (!dryRun && (config.download.uploadAfterDownload !== true || config.publish.enabled !== true)) {
@@ -1135,6 +1147,8 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   const uploaded = new Set(history.data.uploaded || []);
   const permissions = loadPermissionStore();
   const candidates = [];
+  const savedReelsProgress = { total: 0, published: 0, queued: 0, waitingPermission: 0, deferred: 0, failed: 0 };
+  const seenSavedReels = new Set();
   printAutopilotProgress('DISCOVERY', `Siklus dimulai; ${hashtags.length} hashtag aktif; maksimal ${config.discovery.maxAgeDays} hari.`, config.scheduler.timeZone);
   printAutopilotProgress('MODE', dryRun
     ? 'PREPARE-ONLY: unduh dan watermark hanya untuk sumber berizin; publikasi dinonaktifkan.'
@@ -1255,14 +1269,43 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
           continue;
         }
         if (!isInstagramReelUrl(url)) continue;
-        if (uploaded.has(url) || queueHasUrl(queue, url) || candidates.some(candidate => candidate.url === url)) {
-          printAutopilotProgress('DEDUP', url + ' dilewati karena sudah tercatat.', config.scheduler.timeZone);
+        if (seenSavedReels.has(url)) {
+          printAutopilotProgress('SAVED REELS DEDUP', url + ' muncul lebih dari sekali dalam hasil koleksi; duplikat diabaikan.', config.scheduler.timeZone);
+          continue;
+        }
+        seenSavedReels.add(url);
+        savedReelsProgress.total += 1;
+
+        const existingJob = queue.data.jobs.find(job => job.url === url && job.status !== 'cancelled');
+        if (uploaded.has(url) || existingJob?.status === 'published') {
+          savedReelsProgress.published += 1;
+          printAutopilotProgress('ALREADY PUBLISHED', url + ' sudah tercatat berhasil diposting; tidak akan diproses ulang.', config.scheduler.timeZone);
+          continue;
+        }
+        if (existingJob) {
+          savedReelsProgress.queued += 1;
+          printAutopilotProgress('ALREADY QUEUED', url + ' sudah memiliki job berstatus ' + existingJob.status + '; tidak dibuatkan job duplikat.', config.scheduler.timeZone);
           continue;
         }
 
         const timestamp = Number(item.timestamp);
         if (item.isVideo !== true || !Number.isFinite(timestamp) || timestamp <= 0) {
+          savedReelsProgress.failed += 1;
           printAutopilotProgress('SAVED REELS SKIP', 'Metadata video/tanggal tidak lengkap untuk ' + url + '.', config.scheduler.timeZone);
+          continue;
+        }
+
+        const existingCandidate = candidates.find(candidate => candidate.url === url);
+        if (existingCandidate) {
+          existingCandidate.source = 'saved_reels';
+          existingCandidate.hashtag = 'Saved Reels';
+          existingCandidate.title = safeConsoleText(item.title || existingCandidate.title || 'Instagram Saved Reel', 120);
+          existingCandidate.caption = String(item.caption || existingCandidate.caption || '');
+          existingCandidate.timestamp = timestamp;
+          existingCandidate.viewCount = Number(item.viewCount || existingCandidate.viewCount || 0);
+          existingCandidate.likeCount = Number(item.likeCount || existingCandidate.likeCount || 0);
+          existingCandidate.commentCount = Number(item.commentCount || existingCandidate.commentCount || 0);
+          printAutopilotProgress('SAVED REELS ITEM', 'Kandidat tersimpan digabungkan dengan hasil discovery yang sudah ada: ' + url, config.scheduler.timeZone);
           continue;
         }
 
@@ -1304,45 +1347,60 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
       );
       continue;
     }
-    printAutopilotProgress(
-      'RELEVANCE OK',
-      `${item.source || 'unknown'} · ${item.url} · cocok: ${decision.relevance.matches.join(', ') || decision.relevance.reason}.`,
-      config.scheduler.timeZone
-    );
-    if (decision.status === 'blocked') {
-      printAutopilotProgress(
-        'PERMISSION BLOCK',
-        `${item.url} · ${decision.permission.reason}; download ditahan.`,
-        config.scheduler.timeZone
-      );
+    if (item.source === 'saved_reels') {
+      printAutopilotProgress('SAVED REELS POLICY', `${item.url} · filter relevansi dan batas usia dilewati; pemeriksaan izin tetap wajib.`, config.scheduler.timeZone);
     } else {
       printAutopilotProgress(
-        'PERMISSION OK',
-        `${item.url} · izin eksplisit mencakup download, edit, watermark, dan repost.`,
+        'RELEVANCE OK',
+        `${item.source || 'unknown'} · ${item.url} · cocok: ${decision.relevance.matches.join(', ') || decision.relevance.reason}.`,
         config.scheduler.timeZone
       );
     }
+    if (decision.status === 'blocked') {
+      if (item.source === 'saved_reels') savedReelsProgress.waitingPermission += 1;
+      printAutopilotProgress('PERMISSION BLOCK', `${item.url} · ${decision.permission.reason}; download ditahan.`, config.scheduler.timeZone);
+    } else {
+      printAutopilotProgress('PERMISSION OK', `${item.url} · izin eksplisit mencakup download, edit, watermark, dan repost.`, config.scheduler.timeZone);
+    }
   }
-  const relevanceSummary = gate.relevanceSummary;
+  const hashtagRelevanceSummary = gate.decisions
+    .filter(decision => decision.candidate.source !== 'saved_reels')
+    .reduce((summary, decision) => {
+      summary[decision.relevance.status] += 1;
+      return summary;
+    }, { relevant: 0, irrelevant: 0, uncertain: 0 });
   const permittedCandidates = gate.permittedCandidates;
   const blockedCandidates = gate.permissionSummary.blocked;
   printAutopilotProgress(
-    'RELEVANCE SUMMARY',
-    `${relevanceSummary.relevant} relevan; ${relevanceSummary.irrelevant} tidak relevan; ${relevanceSummary.uncertain} tidak pasti.`,
+    'HASHTAG RELEVANCE SUMMARY',
+    `${hashtagRelevanceSummary.relevant} relevan; ${hashtagRelevanceSummary.irrelevant} tidak relevan; ${hashtagRelevanceSummary.uncertain} tidak pasti.`,
     config.scheduler.timeZone
   );
   printAutopilotProgress('PERMISSION SUMMARY', `${gate.permissionSummary.permitted} diizinkan; ${blockedCandidates} diblokir; ${candidates.length} diperiksa.`, config.scheduler.timeZone);
 
-  const ranked = rankVideoCandidates(permittedCandidates, { maxAgeDays: config.discovery.maxAgeDays });
-  printAutopilotProgress('RANKING', `${ranked.length} kandidat memenuhi batas usia dan dapat diperingkatkan.`, config.scheduler.timeZone);
+  const savedPermittedCandidates = permittedCandidates.filter(item => item.source === 'saved_reels');
+  const hashtagPermittedCandidates = permittedCandidates.filter(item => item.source !== 'saved_reels');
+  const rankedSavedReels = rankVideoCandidates(savedPermittedCandidates, { includeOlder: true });
+  const rankedHashtagReels = rankVideoCandidates(hashtagPermittedCandidates, { maxAgeDays: config.discovery.maxAgeDays });
+  const rankedSavedUrls = new Set(rankedSavedReels.map(item => item.url));
+  for (const item of savedPermittedCandidates) {
+    if (!rankedSavedUrls.has(item.url)) savedReelsProgress.failed += 1;
+  }
+  const ranked = [...rankedHashtagReels, ...rankedSavedReels]
+    .sort((a, b) => b.trendScore - a.trendScore || b.timestamp - a.timestamp);
+  printAutopilotProgress('RANKING', `${ranked.length} kandidat lolos validasi metadata dan dapat diperingkatkan.`, config.scheduler.timeZone);
   if (!ranked.length) {
     printAutopilotProgress('DISCOVERY', 'Tidak ada Reel berizin yang siap diproses. Antrean yang sudah ada tetap dipertahankan.', config.scheduler.timeZone);
+    printSavedReelsProgress(savedReelsProgress, config.scheduler.timeZone, dryRun);
     return 0;
   }
   const selected = ranked.slice(0, config.discovery.maxPerRun);
+  const selectedSavedUrls = new Set(selected.filter(item => item.source === 'saved_reels').map(item => item.url));
+  savedReelsProgress.deferred = rankedSavedReels.filter(item => !selectedSavedUrls.has(item.url)).length;
   printAutopilotProgress('SELECTION', `${selected.length} kandidat dipilih dari ${ranked.length}; batas per siklus ${config.discovery.maxPerRun}.`, config.scheduler.timeZone);
   let queuedCount = 0;
   for (const [index, item] of selected.entries()) {
+    let savedItemQueued = false;
     printAutopilotProgress('PREPARE', `Kandidat ${index + 1}/${selected.length}: ${safeConsoleText(item.title || item.url)} · ${safeConsoleText(item.hashtag, 60)}.`, config.scheduler.timeZone);
     try {
       printAutopilotProgress('DOWNLOAD', `Mulai mengunduh sumber yang telah berizin: ${item.url}`, config.scheduler.timeZone);
@@ -1350,6 +1408,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
       const videos = [...new Set((result?.files || []).filter(isInstagramUploadVideo))];
       printAutopilotProgress('DOWNLOAD', `Selesai; ${videos.length} file video valid ditemukan.`, config.scheduler.timeZone);
       if (!videos.length) {
+        if (item.source === 'saved_reels') savedReelsProgress.failed += 1;
         printAutopilotProgress('SKIP', 'Kandidat tidak menghasilkan file video untuk antrean.', config.scheduler.timeZone);
         continue;
       }
@@ -1362,14 +1421,21 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
         const status = getDiscoveryQueueStatus({ dryRun });
         const job = scheduleQueueJob(queue, config, item, rawFile, editedFile, result.caption || '', { status });
         queuedCount += 1;
+        savedItemQueued = true;
         printAutopilotProgress('QUEUE', `Job ${job.id} tersimpan dengan status ${job.status.toUpperCase()} pada ${job.date} ${job.time} ${job.timeZone}.`, config.scheduler.timeZone);
       }
+      if (savedItemQueued && item.source === 'saved_reels') savedReelsProgress.queued += 1;
     } catch (error) {
+      if (item.source === 'saved_reels') {
+        if (savedItemQueued) savedReelsProgress.queued += 1;
+        else savedReelsProgress.failed += 1;
+      }
       printAutopilotProgress('PREPARE ERROR', `Persiapan kandidat gagal; file yang telah dibuat dipertahankan. ${error.message}`, config.scheduler.timeZone);
     }
   }
   printAutopilotProgress('SUMMARY', `${queuedCount} job baru masuk antrean.`, config.scheduler.timeZone);
-  if (dryRun) printAutopilotProgress('DRY RUN', 'Tidak ada fungsi upload yang dijalankan. Job baru menunggu persetujuan manual.', config.scheduler.timeZone);
+  printSavedReelsProgress(savedReelsProgress, config.scheduler.timeZone, dryRun);
+  if (dryRun) printAutopilotProgress('DRY RUN', 'Tidak ada fungsi upload yang dijalankan. Job baru berstatus pending_approval; mode live akan memublikasikan job berizin sesuai slot tanpa persetujuan antrean manual.', config.scheduler.timeZone);
   return queuedCount;
 }
 

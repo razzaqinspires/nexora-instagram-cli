@@ -34,6 +34,7 @@ test('relevant candidates pass only with a valid per-Reel permission record', ()
   ];
   const permissions = [
     approvedRecord(urls.hashtag),
+    approvedRecord(urls.irrelevant),
     { ...approvedRecord(urls.expired), expiresAt: '2000-01-01T00:00:00.000Z' },
     { ...approvedRecord(urls.incomplete), scopes: ['download', 'repost'] }
   ];
@@ -45,21 +46,25 @@ test('relevant candidates pass only with a valid per-Reel permission record', ()
     now
   });
 
-  assert.deepEqual(result.relevanceSummary, { relevant: 4, irrelevant: 1, uncertain: 1 });
-  assert.deepEqual(result.permissionSummary, { permitted: 1, blocked: 3 });
-  assert.deepEqual(result.permittedCandidates.map(item => item.url), [urls.hashtag]);
+  assert.deepEqual(result.relevanceSummary, { relevant: 6, irrelevant: 0, uncertain: 0 });
+  assert.deepEqual(result.permissionSummary, { permitted: 2, blocked: 4 });
+  assert.deepEqual(result.permittedCandidates.map(item => item.url), [urls.hashtag, urls.irrelevant]);
   assert.deepEqual(result.relevantCandidates.map(item => item.url), [
     urls.hashtag,
     urls.savedNoPermission,
     urls.expired,
-    urls.incomplete
+    urls.incomplete,
+    urls.irrelevant,
+    urls.uncertain
   ]);
   assert.deepEqual(result.decisions.map(item => item.status), [
-    'permitted', 'blocked', 'blocked', 'blocked', 'irrelevant', 'uncertain'
+    'permitted', 'blocked', 'blocked', 'blocked', 'permitted', 'blocked'
   ]);
   assert.equal(result.decisions[1].permission.reason, 'no_permission_record');
   assert.equal(result.decisions[2].permission.reason, 'expired');
   assert.equal(result.decisions[3].permission.reason, 'scope_incomplete');
+  assert.equal(result.decisions[4].relevance.reason, 'saved_reels_relevance_bypass');
+  assert.equal(result.decisions[5].permission.reason, 'no_permission_record');
 });
 
 test('gate does not mutate candidates or permission records', () => {

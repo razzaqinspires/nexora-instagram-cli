@@ -23,3 +23,16 @@ test('filters photos and stale videos and ranks fresh high-velocity videos first
   assert.deepEqual(ranked.map(item => item.url), ['new', 'newer']);
   assert.ok(ranked[0].trendScore > 0);
 });
+
+
+test('Saved Reels can be ranked regardless of the standard discovery age window', () => {
+  const now = Date.UTC(2026, 11, 17) / 1000;
+  const saved = {
+    url: 'https://www.instagram.com/reel/SavedOlderFixture01/',
+    isVideo: true,
+    timestamp: now - 300 * 86400,
+    viewCount: 10000
+  };
+  assert.deepEqual(rankVideoCandidates([saved], { now: now * 1000, maxAgeDays: 30 }), []);
+  assert.equal(rankVideoCandidates([saved], { now: now * 1000, includeOlder: true }).length, 1);
+});

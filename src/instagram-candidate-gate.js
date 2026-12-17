@@ -26,12 +26,14 @@ export function gateDiscoveryCandidates(candidates, {
   const decisions = [];
 
   for (const candidate of candidates) {
-    const relevance = evaluateCandidateRelevance(candidate, {
-      hashtags,
-      keywords,
-      minMatches,
-      enabled: relevanceEnabled
-    });
+    const relevance = candidate?.source === 'saved_reels'
+      ? { status: 'relevant', reason: 'saved_reels_relevance_bypass', matches: [] }
+      : evaluateCandidateRelevance(candidate, {
+        hashtags,
+        keywords,
+        minMatches,
+        enabled: relevanceEnabled
+      });
     relevanceSummary[relevance.status] += 1;
 
     if (relevance.status !== 'relevant') {

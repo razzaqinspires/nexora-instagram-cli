@@ -15,9 +15,9 @@ export function isInstagramReelUrl(rawUrl) {
   } catch { return false; }
 }
 
-export function rankVideoCandidates(items, { now = Date.now(), maxAgeDays = 30 } = {}) {
-  const minTimestamp = Math.floor((now - maxAgeDays * 86400000) / 1000);
-  return items.filter(item => item.isVideo === true && item.url && Number(item.timestamp) >= minTimestamp)
+export function rankVideoCandidates(items, { now = Date.now(), maxAgeDays = 30, includeOlder = false } = {}) {
+  const minTimestamp = includeOlder ? Number.NEGATIVE_INFINITY : Math.floor((now - maxAgeDays * 86400000) / 1000);
+  return items.filter(item => item.isVideo === true && item.url && Number.isFinite(Number(item.timestamp)) && Number(item.timestamp) >= minTimestamp)
     .map(item => {
       const ageHours = Math.max(1, (now / 1000 - Number(item.timestamp)) / 3600);
       const views = Math.max(0, Number(item.viewCount) || 0);

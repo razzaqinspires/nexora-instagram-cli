@@ -354,3 +354,22 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - `git status -sb` menunjukkan branch sinkron dengan origin; tiga file backup lokal yang tidak terlacak tetap utuh.
 - HEAD lokal dan origin: `bd9fb91` (`docs(state): record candidate gate CI success`).
 - Belum menjalankan `permission status` atau Autopilot dry-run pada tahap verifikasi ini; tidak ada request live Instagram dan tidak ada publikasi.
+
+
+## Kebijakan Saved Reels tanpa relevance filter dan pelacakan publikasi — 17 Desember 2026
+
+### Perubahan pada branch
+- Saved Reels melewati pemeriksaan relevansi topik; seluruh kandidat Saved Reels dengan metadata video/timestamp valid langsung menuju permission gate.
+- Saved Reels juga tidak dibatasi jendela usia discovery hashtag 30 hari. Kandidat hashtag tetap memakai relevance filter dan batas usia konfigurasi.
+- Permission gate tetap wajib untuk Saved Reels: status izin harus approved, bukti izin dan pemberi izin tercatat, serta scope download/edit/watermark/repost lengkap dan belum kedaluwarsa. Menyimpan Reel tidak dianggap sebagai izin repost.
+- Deduplikasi memakai riwayat URL yang sudah berhasil dipublikasikan dan job antrean yang masih aktif. Reel published tidak diproses ulang; job aktif tidak dibuat ulang.
+- Job menyimpan field source untuk membedakan sumber hashtag dan Saved Reels.
+- Ringkasan progres menampilkan total Reel unik, jumlah dan persentase sudah diposting, masuk antrean/disiapkan, menunggu izin, ditunda ke siklus berikutnya, dan gagal.
+- Mode live menyiapkan job queued yang dipublikasikan otomatis sesuai slot scheduler tanpa persetujuan antrean manual. Dry-run tetap tidak mengunggah dan job baru berstatus pending_approval.
+
+### Pengujian
+- Fixture candidate-gate membuktikan Saved Reel tanpa kecocokan keyword tetap mencapai permission gate, tetapi tidak lolos tanpa izin valid.
+- Fixture discovery membuktikan Saved Reel berusia lebih dari 30 hari tetap dapat diperingkatkan ketika includeOlder aktif.
+- Tidak ada request live Instagram, download media, atau publikasi sungguhan selama pengujian.
+- Status CI dan verifikasi Termux: menunggu hasil setelah commit implementasi.
+- Tiga file backup lokal pengguna tetap tidak disentuh.
