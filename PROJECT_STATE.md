@@ -424,3 +424,13 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Tidak ada request Instagram live, download media, atau publikasi selama perubahan ini.
 
 - Koreksi review implementasi: regex klasifikasi kode HTTP diperbaiki agar mengenali `HTTP_403`, `HTTP_429`, dan status HTTP lain dengan benar. Commit: `ec33128a6609cc664714931d029fa8e424bad529`. CI untuk perubahan ini masih perlu dikonfirmasi; test Termux belum dijalankan.
+
+
+## Perbaikan ketepatan status hasil public search — 17 Desember 2026
+
+- Hasil parser Bing/Google tanpa URL Instagram yang dapat diekstrak kini diberi status `NO_EXTRACTABLE_RESULTS`, bukan klaim `NO_RESULTS`.
+- DuckDuckGo yang berhasil menerima HTML tetapi tidak mengekstrak URL Instagram juga memakai `NO_EXTRACTABLE_RESULTS`.
+- Kombinasi kegagalan jaringan dan kegagalan ekstraksi diringkas sebagai `PARTIAL_UNAVAILABLE`.
+- `NO_RESULTS` dipertahankan hanya untuk hasil kosong yang secara eksplisit dinyatakan provider.
+- Test unit mencakup klasifikasi baru dan kasus campuran yang sama dengan log dry-run pengguna.
+- Belum ada pengujian live atau publikasi Instagram; verifikasi CI dan Termux menunggu.
