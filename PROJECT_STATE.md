@@ -406,3 +406,19 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 3. Lanjutkan penguatan provider hashtag tambahan hanya setelah fallback ini lulus verifikasi.
 
 - Follow-up dokumentasi: commit 8cd1cce21af10b425253476fb4e09422975287bb mencatat hasil CI; tidak mengubah kode runtime.
+
+
+## Klasifikasi status public search — 17 Desember 2026
+
+### Perubahan
+- Public search kini menyimpan hasil per provider sebagai status terstruktur: `found`, `no_results`, `source_unavailable`, atau `network_error`.
+- HTTP response non-2xx diberi kode eksplisit `HTTP_<status>`, sehingga penolakan atau pembatasan sumber tidak disamakan dengan hasil pencarian kosong.
+- DuckDuckGo, Bing, dan Google dilaporkan per provider beserta kode/status dan jumlah hasil jika tersedia.
+- CLI pencarian biasa dan fallback hashtag Autopilot menampilkan status akhir serta rincian tiap sumber.
+- Kompatibilitas `failures` string dipertahankan untuk pemanggil yang sudah ada.
+- Tidak ada perubahan pada provider Instagram utama, permission gate, download, watermark, antrean, atau worker publikasi.
+
+### Pengujian
+- Test unit baru untuk klasifikasi HTTP 429, error koneksi, timeout, hasil kosong, sumber tidak tersedia, dan ringkasan status gabungan.
+- Verifikasi CI dan test lokal Termux menunggu setelah commit.
+- Tidak ada request Instagram live, download media, atau publikasi selama perubahan ini.
