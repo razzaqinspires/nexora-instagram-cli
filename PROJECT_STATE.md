@@ -394,7 +394,7 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Commit modul fallback: `5823fc6aa6692a1bd42f3687df6159359c8a6d23`.
 - Commit test: `55e3f1f8754f51cd47d2567a905400cd69576eca`.
 - Commit pemeriksaan sintaks: `40da438364b4bc4bb7c66a0a6c5bcbe7cc72a3fe`.
-- CI run #123 (`50008238242`) terdeteksi berjalan pada HEAD tersebut; hasil akhir belum tersedia saat catatan ini dibuat.
+- CI run #123 (50008238242) pada commit kode 40da438364b4bc4bb7c66a0a6c5bcbe7cc72a3fe selesai sukses: job Node.js 20 dan 22 serta Python 3.11, 3.12, dan 3.13 seluruhnya berhasil. Dependency audit, syntax check, unit tests, offline auth diagnostics, compile, dan pip check pada job terkait berhasil.
 - Test lokal dan Termux belum dijalankan dalam sesi ini.
 - Tidak ada request publikasi Instagram atau upload nyata selama implementasi.
 - PR #3 tetap terbuka; tidak di-merge.
@@ -404,3 +404,5 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 1. Tunggu hasil CI run #123 dan perbaiki bila ada kegagalan.
 2. Lakukan fast-forward pull di Termux, jalankan `npm ci`, `npm run check`, dan `npm test`.
 3. Lanjutkan penguatan provider hashtag tambahan hanya setelah fallback ini lulus verifikasi.
+
+- Follow-up dokumentasi: commit 8cd1cce21af10b425253476fb4e09422975287bb mencatat hasil CI; tidak mengubah kode runtime.
