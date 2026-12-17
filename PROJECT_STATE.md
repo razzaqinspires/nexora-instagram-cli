@@ -375,3 +375,32 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Tiga file backup lokal pengguna tetap tidak disentuh.
 
 - Follow-up hardening: Saved Reels are ordered before hashtag candidates when applying the per-run preparation limit; successful URL history is retained up to the existing 20,000-entry validation ceiling to reduce repeat processing.
+
+## Hashtag discovery empty-result fallback — 17 Desember 2026
+
+### Implementasi
+- Branch kerja: `feature/watermark-space-grotesk-circle`.
+- Perubahan discovery pada `src/cli.js`: hasil pencarian autentikasi yang kehilangan grup hashtag atau berstatus `empty`/`filtered` sekarang mencoba public search untuk hashtag tersebut.
+- Kandidat dari public search tetap melewati `inspectCandidateVideo()`; metadata autentikasi tidak diasumsikan tersedia.
+- Error dari pencarian autentikasi tetap menghentikan siklus discovery tanpa fallback, sehingga challenge, kegagalan sesi, dan rate limit tidak disamarkan sebagai hasil kosong.
+- Status autentikasi yang tidak dikenal tidak memicu fallback otomatis.
+- Kebijakan fallback dipisahkan ke `src/instagram-discovery-fallback.js`.
+- Test baru: `tests/instagram-discovery-fallback.test.js`.
+- `npm run check` memeriksa sintaks modul fallback.
+
+### Git dan verifikasi
+- Commit branch terbaru saat pencatatan: `40da438364b4bc4bb7c66a0a6c5bcbe7cc72a3fe`.
+- Commit implementasi CLI: `d3aeaaeff13507dbed8b510b7013de59c6ddfee5`.
+- Commit modul fallback: `5823fc6aa6692a1bd42f3687df6159359c8a6d23`.
+- Commit test: `55e3f1f8754f51cd47d2567a905400cd69576eca`.
+- Commit pemeriksaan sintaks: `40da438364b4bc4bb7c66a0a6c5bcbe7cc72a3fe`.
+- CI run #123 (`50008238242`) terdeteksi berjalan pada HEAD tersebut; hasil akhir belum tersedia saat catatan ini dibuat.
+- Test lokal dan Termux belum dijalankan dalam sesi ini.
+- Tidak ada request publikasi Instagram atau upload nyata selama implementasi.
+- PR #3 tetap terbuka; tidak di-merge.
+- File backup lokal pengguna tidak disentuh.
+
+### Berikutnya
+1. Tunggu hasil CI run #123 dan perbaiki bila ada kegagalan.
+2. Lakukan fast-forward pull di Termux, jalankan `npm ci`, `npm run check`, dan `npm test`.
+3. Lanjutkan penguatan provider hashtag tambahan hanya setelah fallback ini lulus verifikasi.
