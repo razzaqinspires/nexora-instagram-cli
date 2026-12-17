@@ -875,14 +875,18 @@ def discover_recent_hashtag_reels_with_session(
         if stop_after_guard:
             break
 
-    _save_client_settings(client, session_path)
+    metadata_complete_count = sum(item.get("metadataStatus") == "complete" for group in grouped for item in group["results"])
+    metadata_partial_count = sum(item.get("metadataStatus") != "complete" for group in grouped for item in group["results"])
     return {
         "username": account_username,
         "source": "instagrapi_3.2.26_paginated_hashtag",
         "maxAgeDays": int(max_age_days),
         "hashtags": grouped,
         "stoppedForAccessGuard": stop_after_guard,
+        "metadataCompleteCount": metadata_complete_count,
+        "metadataPartialCount": metadata_partial_count,
         "publishingPerformed": False,
+        "sessionPersisted": False,
     }
 
 
