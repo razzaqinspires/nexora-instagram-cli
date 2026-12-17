@@ -7,7 +7,7 @@ const NETWORK_CODES = new Set([
 export function classifySearchError(error) {
   const rawCode = String(error?.code || error?.cause?.code || '').toUpperCase();
   if (rawCode === 'NO_RESULTS') return { status: 'no_results', code: rawCode };
-  if (/^HTTP_[1-5]\\d{2}$/.test(rawCode)) {
+  if (/^HTTP_[1-5]\d{2}$/.test(rawCode)) {
     const statusCode = Number(rawCode.slice(5));
     return { status: 'source_unavailable', code: rawCode, statusCode };
   }
