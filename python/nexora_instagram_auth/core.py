@@ -482,6 +482,410 @@ def search_hashtag_reels_batch_with_session(
     return {"username": account_username, "hashtags": grouped}
 
 
+def _media_timestamp_seconds(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        if callable(getattr(value, "timestamp", None)):
+            result = float(value.timestamp())
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            result = float(value)
+        elif isinstance(value, str) and value.strip():
+            from datetime import datetime
+            result = float(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
+        else:
+            return None
+    except (OverflowError, OSError, TypeError, ValueError):
+        return None
+    return result if result > 0 else None
+
+
+def _nonnegative_count(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        count = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return count if count >= 0 else None
+
+
+def _insight_metric_value(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return _nonnegative_count(value)
+    if isinstance(value, dict):
+        for key in ("value", "count", "total_value", "metric_value"):
+            if key in value:
+                result = _insight_metric_value(value[key])
+                if result is not None:
+                    return result
+    if isinstance(value, list):
+        for item in value:
+            result = _insight_metric_value(item)
+            if result is not None:
+                return result
+    return None
+
+
+def _find_insight_metric(payload: Any, names: set[str]) -> int | None:
+    """Find a named metric in an Insights response without assuming one payload layout."""
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            normalized = re.sub(r"[^a-z0-9]+", "_", str(key).casefold()).strip("_")
+            if normalized in names:
+                result = _insight_metric_value(value)
+                if result is not None:
+                    return result
+        metric_name = payload.get("name") or payload.get("title") or payload.get("label")
+        if isinstance(metric_name, str):
+            normalized_name = re.sub(r"[^a-z0-9]+", "_", metric_name.casefold()).strip("_")
+            if normalized_name in names:
+                result = _insight_metric_value(payload)
+                if result is not None:
+                    return result
+        for value in payload.values():
+            result = _find_insight_metric(value, names)
+            if result is not None:
+                return result
+    elif isinstance(payload, list):
+        for item in payload:
+            result = _find_insight_metric(item, names)
+            if result is not None:
+                return result
+    return None
+
+
+def _is_instagram_access_guard(error: BaseException) -> bool:
+    summary = safe_error_summary(error)
+    return summary["status_code"] == 429 or summary["exception_class"] in {
+        "PleaseWaitFewMinutes",
+        "RateLimitError",
+        "ClientThrottledError",
+        "ChallengeRequired",
+        "ChallengeError",
+        "ChallengeRedirection",
+        "TwoFactorRequired",
+    }
+
+
+def _media_reel_candidate(media: Any, hashtag: str, now: float, max_age_seconds: float) -> dict[str, Any] | None:
+    try:
+        media_type = int(getattr(media, "media_type", 0) or 0)
+    except (TypeError, ValueError):
+        media_type = 0
+    product_type = str(getattr(media, "product_type", "") or "").casefold()
+    if media_type != 2 or product_type != "clips":
+        return None
+
+    code = str(getattr(media, "code", "") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code):
+        return None
+    timestamp = _media_timestamp_seconds(getattr(media, "taken_at", None))
+    if timestamp is None or timestamp > now + 300 or now - timestamp > max_age_seconds:
+        return None
+
+    owner = getattr(media, "user", None)
+    username = str(getattr(owner, "username", "") or "")
+    caption = str(getattr(media, "caption_text", "") or "").strip()
+    return {
+        "url": f"https://www.instagram.com/reel/{code}/",
+        "shortcode": code,
+        "mediaPk": str(getattr(media, "pk", "") or ""),
+        "username": username,
+        "title": caption.splitlines()[0][:120] if caption else (
+            f"Reel by @{username}" if username else "Instagram Reel"
+        ),
+        "caption": caption,
+        "timestamp": timestamp,
+        "hashtag": f"#{hashtag}",
+        "source": "hashtag_graphql_recent",
+        "isVideo": True,
+    }
+
+
+def _enrich_reel_metadata(client: Any, candidate: dict[str, Any]) -> dict[str, Any]:
+    """Fetch detailed media counters; never invent a missing counter."""
+    result = dict(candidate)
+    media_pk = result.get("mediaPk")
+    info_method = getattr(client, "media_info", None)
+    metadata = None
+    metadata_error = None
+
+    if not media_pk or not callable(info_method):
+        metadata_error = {"exceptionClass": "MetadataLookupUnavailable", "statusCode": None}
+    else:
+        try:
+            metadata = info_method(str(media_pk), use_cache=False)
+        except Exception as error:
+            summary = safe_error_summary(error)
+            metadata_error = {
+                "exceptionClass": summary["exception_class"],
+                "statusCode": summary["status_code"],
+                "errorType": summary["error_type"],
+            }
+
+    if metadata is not None:
+        owner = getattr(metadata, "user", None)
+        username = str(getattr(owner, "username", "") or result.get("username") or "")
+        caption = str(getattr(metadata, "caption_text", "") or result.get("caption") or "").strip()
+        taken_at = _media_timestamp_seconds(getattr(metadata, "taken_at", None))
+        if taken_at is not None:
+            result["timestamp"] = taken_at
+        result["username"] = username
+        result["title"] = caption.splitlines()[0][:120] if caption else (
+            f"Reel by @{username}" if username else result.get("title", "Instagram Reel")
+        )
+        result["caption"] = caption or result.get("caption", "")
+
+    source = metadata if metadata is not None else None
+    raw_view = getattr(source, "view_count", None) if source is not None else None
+    raw_play = getattr(source, "play_count", None) if source is not None else None
+    raw_like = getattr(source, "like_count", None) if source is not None else None
+    raw_comment = getattr(source, "comment_count", None) if source is not None else None
+
+    view_count = _nonnegative_count(raw_view)
+    play_count = _nonnegative_count(raw_play)
+    view_source = "view_count" if view_count is not None and view_count > 0 else "play_count"
+    if (view_count is None or view_count == 0) and play_count is not None:
+        view_count = play_count
+    elif view_count == 0 and play_count is None:
+        view_count = 0
+
+    like_count = _nonnegative_count(raw_like)
+    comment_count = _nonnegative_count(raw_comment)
+    hidden_counts = bool(getattr(source, "like_and_view_counts_disabled", False)) if source is not None else False
+    result.update({
+        "viewCount": view_count,
+        "playCount": play_count,
+        "viewCountSource": view_source if view_count is not None else None,
+        "likeCount": like_count,
+        "likeCountHidden": hidden_counts or (raw_like is not None and _nonnegative_count(raw_like) is None),
+        "commentCount": comment_count,
+        "viewerHasSaved": getattr(source, "viewer_has_saved", None) if source is not None else None,
+        "saveCount": None,
+        "saveCountStatus": "not_exposed_for_public_media",
+        "metadataStatus": "complete" if metadata is not None else "partial",
+    })
+
+    owner = getattr(source, "user", None) if source is not None else None
+    owner_id = getattr(owner, "pk", None) or getattr(owner, "id", None) if owner is not None else None
+    account_id = getattr(client, "user_id", None)
+    if metadata is not None and owner_id is not None and account_id is not None and str(owner_id) == str(account_id):
+        insights_method = getattr(client, "insights_media", None)
+        if callable(insights_method):
+            try:
+                insights = insights_method(int(media_pk))
+                save_count = _find_insight_metric(insights, {"save_count", "saves", "saved"})
+                result["saveCount"] = save_count
+                result["saveCountStatus"] = "available" if save_count is not None else "not_returned_by_insights"
+            except Exception as error:
+                summary = safe_error_summary(error)
+                result["saveCountStatus"] = "insights_unavailable"
+                result["insightsError"] = {
+                    "exceptionClass": summary["exception_class"],
+                    "statusCode": summary["status_code"],
+                    "errorType": summary["error_type"],
+                }
+
+    if metadata_error:
+        result["metadataError"] = metadata_error
+    return result
+
+
+def discover_recent_hashtag_reels_with_session(
+    session_path: str | Path,
+    hashtags: list[str],
+    limit_per_hashtag: int = 8,
+    max_age_days: int = 30,
+    delay_ms: int = 5000,
+    detail_delay_ms: int = 1000,
+    *,
+    client_factory=None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Discover recent Reels through the versioned hashtag GraphQL path and enrich public media metadata.
+
+    This is a read-only diagnostic operation. It loads the saved session, never logs in,
+    never downloads media, never changes collections, and never publishes.
+    """
+    if not isinstance(hashtags, list) or not 1 <= len(hashtags) <= 20:
+        raise ValueError("Hashtag list must contain between 1 and 20 items.")
+    if not 1 <= int(limit_per_hashtag) <= 50:
+        raise ValueError("Hashtag Reel search limit must be between 1 and 50.")
+    if not 1 <= int(max_age_days) <= 365:
+        raise ValueError("Maximum age must be between 1 and 365 days.")
+    if not 1000 <= int(delay_ms) <= 60000:
+        raise ValueError("Hashtag request delay must be between 1000 and 60000 ms.")
+    if not 250 <= int(detail_delay_ms) <= 10000:
+        raise ValueError("Metadata detail delay must be between 250 and 10000 ms.")
+
+    clean_hashtags = []
+    for value in hashtags:
+        clean = str(value or "").strip().lstrip("#").strip()
+        if not re.fullmatch(r"[\w]{1,100}", clean, flags=re.UNICODE):
+            raise ValueError("Hashtag format is invalid.")
+        if clean.casefold() not in {item.casefold() for item in clean_hashtags}:
+            clean_hashtags.append(clean)
+
+    import time
+    current_time = float(now if now is not None else time.time())
+    max_age_seconds = int(max_age_days) * 86400
+    client, account_username = _authenticated_client(session_path, client_factory=client_factory)
+    graphql_method = getattr(client, "hashtag_medias_paginated_gql", None)
+    mobile_method = getattr(client, "hashtag_medias_paginated_v1", None)
+    if not callable(graphql_method) and not callable(mobile_method):
+        raise RuntimeError("The installed instagrapi client has no supported paginated hashtag media methods.")
+
+    grouped = []
+    stop_after_guard = False
+    for hashtag_index, clean in enumerate(clean_hashtags):
+        if hashtag_index:
+            time.sleep(int(delay_ms) / 1000)
+
+        attempts = []
+        candidates_by_code: dict[str, dict[str, Any]] = {}
+        raw_count = 0
+        stale_count = 0
+        filtered_count = 0
+        hashtag_media_count = None
+        try:
+            hashtag_info = client.hashtag_info(clean)
+            hashtag_media_count = _nonnegative_count(getattr(hashtag_info, "media_count", None))
+        except Exception as error:
+            summary = safe_error_summary(error)
+            attempts.append({
+                "source": "hashtag_info",
+                "status": "error",
+                "exceptionClass": summary["exception_class"],
+                "statusCode": summary["status_code"],
+            })
+            if _is_instagram_access_guard(error):
+                stop_after_guard = True
+
+        source_methods = []
+        if callable(graphql_method):
+            source_methods.append(("public_graphql_recent", graphql_method, None))
+        if not stop_after_guard and callable(mobile_method):
+            source_methods.append(("private_mobile_clips", mobile_method, "clips"))
+
+        for source_name, method, tab_key in source_methods:
+            if stop_after_guard or len(candidates_by_code) >= int(limit_per_hashtag):
+                break
+            cursor = None
+            source_raw = 0
+            source_kept = 0
+            source_error = None
+            seen_cursors = set()
+            for page_index in range(2):
+                try:
+                    if tab_key is None:
+                        response = method(clean, amount=min(27, int(limit_per_hashtag)), end_cursor=cursor)
+                    else:
+                        response = method(clean, amount=min(27, int(limit_per_hashtag)), tab_key=tab_key, end_cursor=cursor)
+                    if not isinstance(response, (tuple, list)) or len(response) != 2:
+                        raise RuntimeError("Paginated hashtag method returned an invalid page/cursor pair.")
+                    media_batch, next_cursor = response
+                    if not isinstance(media_batch, (list, tuple)):
+                        raise RuntimeError("Paginated hashtag method returned a non-list media page.")
+                    source_raw += len(media_batch)
+                    raw_count += len(media_batch)
+                    for media in media_batch:
+                        candidate = _media_reel_candidate(media, clean, current_time, max_age_seconds)
+                        if candidate is None:
+                            filtered_count += 1
+                            taken_at = _media_timestamp_seconds(getattr(media, "taken_at", None))
+                            if taken_at and current_time - taken_at > max_age_seconds:
+                                stale_count += 1
+                            continue
+                        code = candidate["shortcode"]
+                        if code not in candidates_by_code:
+                            candidates_by_code[code] = candidate
+                            source_kept += 1
+                        if len(candidates_by_code) >= int(limit_per_hashtag):
+                            break
+                    if len(candidates_by_code) >= int(limit_per_hashtag):
+                        break
+                    if not next_cursor or next_cursor in seen_cursors:
+                        break
+                    seen_cursors.add(next_cursor)
+                    cursor = next_cursor
+                    if page_index == 0:
+                        time.sleep(int(delay_ms) / 1000)
+                except Exception as error:
+                    summary = safe_error_summary(error)
+                    source_error = {
+                        "exceptionClass": summary["exception_class"],
+                        "statusCode": summary["status_code"],
+                        "errorType": summary["error_type"],
+                    }
+                    if _is_instagram_access_guard(error):
+                        stop_after_guard = True
+                    break
+
+            attempts.append({
+                "source": source_name,
+                "status": "found" if source_kept else ("error" if source_error else "empty"),
+                "rawCount": source_raw,
+                "candidateCount": source_kept,
+                **({"error": source_error} if source_error else {}),
+            })
+            if candidates_by_code:
+                break
+
+        candidates = sorted(
+            candidates_by_code.values(),
+            key=lambda item: item["timestamp"],
+            reverse=True,
+        )[: int(limit_per_hashtag)]
+
+        enriched = []
+        for media_index, candidate in enumerate(candidates):
+            if media_index:
+                time.sleep(int(detail_delay_ms) / 1000)
+            item = _enrich_reel_metadata(client, candidate)
+            enriched.append(item)
+            metadata_error = item.get("metadataError") or item.get("insightsError")
+            if metadata_error and metadata_error.get("statusCode") == 429:
+                stop_after_guard = True
+                break
+            if metadata_error and metadata_error.get("exceptionClass") in {
+                "PleaseWaitFewMinutes", "RateLimitError", "ClientThrottledError",
+                "ChallengeRequired", "ChallengeError", "ChallengeRedirection",
+            }:
+                stop_after_guard = True
+                break
+
+        group_status = "ok" if enriched else (
+            "access_guard" if stop_after_guard else (
+                "error" if attempts and all(item["status"] == "error" for item in attempts) else "empty"
+            )
+        )
+        grouped.append({
+            "hashtag": f"#{clean}",
+            "mediaCount": hashtag_media_count,
+            "status": group_status,
+            "rawCount": raw_count,
+            "candidateCount": len(candidates),
+            "resultCount": len(enriched),
+            "staleCount": stale_count,
+            "filteredCount": filtered_count,
+            "attempts": attempts,
+            "results": enriched,
+        })
+        if stop_after_guard:
+            break
+
+    _save_client_settings(client, session_path)
+    return {
+        "username": account_username,
+        "source": "instagrapi_3.2.26_paginated_hashtag",
+        "maxAgeDays": int(max_age_days),
+        "hashtags": grouped,
+        "stoppedForAccessGuard": stop_after_guard,
+        "publishingPerformed": False,
+    }
+
+
 
 def list_saved_reels_with_session(
     session_path: str | Path,
