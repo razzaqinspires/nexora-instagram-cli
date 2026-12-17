@@ -29,6 +29,7 @@ import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagr
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
 import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './instagram-discovery.js';
 import { shouldUsePublicHashtagFallback } from './instagram-discovery-fallback.js';
+import { classifySearchError, summarizeSearchAttempts } from './search-diagnostics.js';
 import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
 import { normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
@@ -131,7 +132,7 @@ async function commandExists(command) {
 
 function summarizeFetchError(error) {
   const code = error?.cause?.code || error?.code || '';
-  const allowed = /^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EAI_AGAIN|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|HTTP_ERROR|NO_RESULTS)$/;
+  const allowed = /^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EAI_AGAIN|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|HTTP_ERROR|HTTP_[1-5][0-9]{2}|NO_RESULTS)$/;
   return allowed.test(code) ? code : (error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK_ERROR');
 }
 
@@ -519,7 +520,12 @@ async function fetchSearchHtml(endpoint, config, providerName) {
       },
       signal: AbortSignal.timeout(config.search.timeoutMs)
     });
-    if (!response.ok) throw new Error(`${providerName} HTTP ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(`${providerName} HTTP ${response.status}`);
+      error.code = `HTTP_${response.status}`;
+      error.statusCode = response.status;
+      throw error;
+    }
     return await response.text();
   } catch (fetchError) {
     if (!(await commandExists('curl'))) throw fetchError;
@@ -659,6 +665,7 @@ async function searchPublicWeb(query, config, contentType = 'all') {
   };
   const providers = config.search.engine === 'links' ? [] : (providerOrder[config.search.engine] || providerOrder.duckduckgo);
   const failures = [];
+  const attempts = [];
   for (const provider of providers) {
     try {
       await new Promise(resolve => setTimeout(resolve, config.search.requestDelayMs));
@@ -667,16 +674,22 @@ async function searchPublicWeb(query, config, contentType = 'all') {
         : provider === 'bing'
           ? await searchBing(query, config, contentType)
           : await searchGoogle(query, config, contentType);
-      if (results.length) return { results, provider, failures };
-      failures.push(`${provider}: no extractable results`);
+      if (results.length) {
+        attempts.push({ provider, status: 'found', code: 'OK', resultCount: results.length });
+        return { status: 'found', results, provider, failures, attempts };
+      }
+      attempts.push({ provider, status: 'no_results', code: 'NO_RESULTS', resultCount: 0 });
+      failures.push(`${provider}: no extractable Instagram results (NO_RESULTS)`);
     } catch (error) {
+      const classification = classifySearchError(error);
       const detail = error?.message && /endpoints exhausted|unavailable/i.test(error.message)
         ? safeConsoleText(error.message, 400)
         : summarizeFetchError(error);
-      failures.push(`${provider}: ${detail}`);
+      attempts.push({ provider, status: classification.status, code: classification.code, detail });
+      failures.push(`${provider}: ${detail} [${classification.status.toUpperCase()}]`);
     }
   }
-  return { results: [], provider: null, failures };
+  return { status: summarizeSearchAttempts(attempts), results: [], provider: null, failures, attempts };
 }
 
 function buildSearchLinks(query, config) {
@@ -715,7 +728,11 @@ async function searchTarget(kind, value, contentType, config) {
   if (searchResult.provider) print(`[SEARCH] Sumber hasil: ${searchResult.provider}`);
 
   if (results.length === 0) {
-    print('\n[WARN] Hasil tidak dapat diekstrak dari mesin pencari. Tautan pencarian langsung tersedia di bawah.');
+    const statusLabel = String(searchResult.status || 'source_unavailable').toUpperCase();
+    print(`\n[WARN] Pencarian publik berakhir dengan status ${statusLabel}. Tautan pencarian langsung tersedia di bawah.`);
+    for (const attempt of searchResult.attempts || []) {
+      print(`[SEARCH SOURCE] ${attempt.provider}: ${attempt.status.toUpperCase()}${attempt.code ? ` · ${attempt.code}` : ''}${attempt.resultCount != null ? ` · ${attempt.resultCount} hasil` : ''}${attempt.detail ? ` · ${safeConsoleText(attempt.detail, 220)}` : ''}`);
+    }
     if (searchResult.failures.length) print(`[DIAGNOSTIC] ${searchResult.failures.join(' | ')}`);
     buildSearchLinks(query, config).forEach(print);
     return [];
@@ -1201,9 +1218,13 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
           target: { ...config.target, maxResults: config.discovery.candidatesPerHashtag }
         }, 'reel');
         reelItems = search.results;
-        if (search.provider) printAutopilotProgress('SEARCH FALLBACK', `${hashtag}: hasil publik diperoleh dari ${search.provider}.`, config.scheduler.timeZone);
-        if (!reelItems.length && search.failures.length) {
-          printAutopilotProgress('SEARCH WARN', `${hashtag}: ${search.failures.join(' | ')}`, config.scheduler.timeZone);
+        if (search.provider) printAutopilotProgress('SEARCH FALLBACK', `${hashtag}: hasil publik diperoleh dari ${search.provider} (${reelItems.length} URL).`, config.scheduler.timeZone);
+        if (!reelItems.length) {
+          printAutopilotProgress('SEARCH FALLBACK STATUS', `${hashtag}: ${String(search.status || 'source_unavailable').toUpperCase()}; tidak ada URL Reel yang dapat digunakan.`, config.scheduler.timeZone);
+          for (const attempt of search.attempts || []) {
+            printAutopilotProgress('SEARCH SOURCE', `${hashtag} · ${attempt.provider}: ${attempt.status.toUpperCase()}${attempt.code ? ` · ${attempt.code}` : ''}${attempt.detail ? ` · ${safeConsoleText(attempt.detail, 180)}` : ''}`, config.scheduler.timeZone);
+          }
+          if (search.failures.length) printAutopilotProgress('SEARCH WARN', `${hashtag}: ${search.failures.join(' | ')}`, config.scheduler.timeZone);
         }
       } catch (error) {
         printAutopilotProgress('SEARCH ERROR', `${hashtag}: ${error.message}`, config.scheduler.timeZone);
