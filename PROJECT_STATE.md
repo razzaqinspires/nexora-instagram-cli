@@ -511,3 +511,39 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Tambahkan/pertahankan test untuk membedakan `unauthorized`, `rate_limited`, `challenge_required`, `source_unavailable`, dan `empty`.
 - Setelah implementasi, jalankan seluruh Node/Python tests dan CI; baru setelah itu minta smoke test read-only terbatas dari Termux.
 - Tidak ada publikasi Instagram nyata yang dilakukan.
+
+## Klasifikasi error hashtag discovery — 18 Desember 2026
+
+### Git dan perubahan
+- Pengguna melakukan fast-forward Termux dari `c943ae1` ke `c61771d`; branch lokal dan remote sinkron sebelum implementasi.
+- Tiga backup lokal tetap untracked dan tidak diubah:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- Perubahan kode: `python/nexora_instagram_auth/core.py`.
+- Perubahan tes: `python/tests/test_instagram_hashtag_search.py`.
+- Commit core: `02b1b25d330d9d63678a612cfcb2f6cd23915f04`.
+- Commit test dan head branch saat pencatatan: `f14e59365db619ef38a7d29ff7d46a055e29152a`.
+
+### Perilaku baru
+- Discovery mengklasifikasikan kegagalan sebagai `unauthorized` (HTTP 401), `rate_limited` (HTTP 429/throttling), `challenge_required`, atau `source_unavailable`.
+- Respons sukses tanpa kandidat tetap `empty`; tidak disamakan dengan exception provider.
+- Setiap kegagalan provider menghentikan fallback/batch saat itu agar error tidak tertutupi oleh sumber berikutnya.
+- HTTP 401 tidak lagi memicu fallback `private_mobile_clips`.
+- Hasil group dan top-level memuat status terstruktur; flag `stoppedForAccessGuard` dipertahankan untuk unauthorized, rate-limit, dan challenge.
+- Error output tetap terbatas pada exception class/status code/error type yang diizinkan; pesan mentah dan response body tidak diekspos.
+- Tidak ada perubahan pada login, penyimpanan sesi, downloader, permission gate, watermark, antrean, atau worker publikasi.
+
+### Tes dan status verifikasi
+- Ditambahkan tes untuk HTTP 401/no mobile fallback, rate-limit, challenge, network/source failure, dan hasil sukses kosong.
+- Semua tes memakai fake client/offline fixture; tidak menghubungi Instagram, tidak mengubah session, tidak mengunduh media, dan tidak mempublikasikan.
+- GitHub Actions CI run #134, ID `50214040676`, terdeteksi pada head `f14e59365db619ef38a7d29ff7d46a055e29152a`; status saat pencatatan: `queued`.
+- Test lokal dan hasil akhir CI belum diverifikasi pada saat pencatatan. Jangan mengklaim lulus sebelum run selesai.
+- PR #3 tetap draft/terbuka dan tidak di-merge.
+
+### Berikutnya
+1. Tunggu CI run #134; perbaiki bila ada kegagalan.
+2. Setelah CI sukses, pengguna fast-forward pull branch ini di Termux.
+3. Jalankan Python unit tests, `npm test`, dan `npm run check`.
+4. Jika tes lokal lulus, lakukan hanya smoke test discovery read-only terbatas. Jangan login ulang, ubah session, download, atau publish.
+
