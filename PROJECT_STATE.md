@@ -588,3 +588,40 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - PR #3 tetap draft/terbuka dan tidak di-merge.
 - Ketiga file backup lokal tidak disentuh.
 - Tidak ada publikasi Instagram nyata.
+
+
+## Audit read-only alternatif Instagram discovery — 18 Desember 2026
+
+### Kondisi Git saat audit
+- Branch kerja: `feature/watermark-space-grotesk-circle`.
+- Commit sebelum catatan audit: `d048d57` (sinkron lokal dan origin menurut output Termux pengguna).
+- File terlacak bersih; tiga backup lokal pengguna tetap untracked dan tidak disentuh.
+- Audit ini hanya membaca source NEXORA dan source/tag resmi `instagrapi 3.2.26`; tidak mengubah kode, config, session, atau data lokal.
+- Tidak ada request live tambahan ke Instagram, download, maupun publikasi.
+
+### Temuan implementasi NEXORA
+- `discover_recent_hashtag_reels_with_session()` mencoba `hashtag_info()`, lalu `hashtag_medias_paginated_gql()` sebagai sumber GraphQL publik.
+- Sumber kedua yang tersedia di code path adalah `hashtag_medias_paginated_v1(..., tab_key="clips")` melalui private/mobile API.
+- Bila provider mengembalikan exception, fungsi menandai error dan menghentikan fallback/batch. Karena itu HTTP 401 tidak memicu request mobile tambahan pada smoke test terakhir.
+- Ini perilaku fail-closed yang disengaja; jangan ubah menjadi fallback otomatis untuk unauthorized.
+- Sumber yang telah dicoba sebelumnya: Reels SERP `fbsearch_reels_v2()` memberi respons sukses dengan module kosong; jalur hashtag legacy/mobile yang diuji sebelumnya juga memberi hasil kosong. Hasil kosong tersebut tidak membuktikan tidak ada Reel.
+
+### Temuan source upstream instagrapi 3.2.26
+- Tag source `3.2.26` memiliki `hashtag_medias_paginated_gql()` (public GraphQL) dan `hashtag_medias_paginated_v1()` (private/mobile; tab `top`, `recent`, `clips`). Keduanya sudah tersedia dalam library dan bukan endpoint baru.
+- `fbsearch_reels_v2(query)` menggunakan private endpoint `fbsearch/reels_serp/`; endpoint ini telah diuji sebelumnya oleh NEXORA dan menghasilkan SERP kosong.
+- **Alternatif yang belum diuji live:** `media_search(query, amount)` memakai private endpoint `fbsearch/top_serp/` (tab Top/blended), mengembalikan objek Media, dan mendukung cursor pagination dengan penghentian saat cursor berulang/tidak tersedia. Ini pencarian keyword/top, bukan pencarian hashtag recent yang setara; hasil perlu difilter ke video/Reel dan diperiksa relevansinya. Ini kandidat uji read-only paling masuk akal berikutnya dalam instagrapi.
+- `search_hashtags(query)` hanya mencari entitas/ID hashtag; bukan mengambil media.
+- `fbsearch_topsearch_flat(query)` menghasilkan entri blended seperti akun dan hashtag; bukan pengganti langsung feed media.
+- Saved Reels tetap hanya sumber koleksi akun pengguna sendiri, bukan discovery publik lintas akun.
+
+### Alternatif resmi Meta
+- Meta Instagram Graph API menyediakan jalur hashtag search terkelola melalui Facebook Login/Instagram professional account dan fitur akses konten publik yang memerlukan peninjauan aplikasi. Ini bukan pengganti langsung untuk session CAA `instagrapi`.
+- Panduan teknis terkini yang ditinjau menyebut batas 30 hashtag unik per akun dalam rolling 7 hari; endpoint recent media terbatas pada media publik dan bukan katalog lengkap Reels. Perlu verifikasi ulang terhadap dokumentasi Meta saat implementasi karena ketentuan dapat berubah.
+- Meta Content Library API dapat mencari postingan publik berdasarkan teks dan memfilter video termasuk Reels, tetapi ditujukan untuk riset melalui Secure Research Environment; indeks pencarian tidak mencari tag/hashtag sebagai metadata. Tidak cocok sebagai backend operasional downloader NEXORA.
+
+### Rekomendasi dan status
+- Jangan mengganti atau mengulang GraphQL 401.
+- Langkah eksperimen berikutnya: satu kali uji read-only terukur menggunakan `media_search("robotic", amount=3)` (keyword biasa, bukan hashtag), hanya bila pengguna setuju. Catat status endpoint, jumlah hasil, tipe media, dan metadata yang tersedia. Jangan download, watermark, enqueue, atau publish.
+- Jika Top SERP juga kosong/ditolak, hentikan percobaan API private tambahan dan evaluasi integrasi resmi Meta Graph API sebagai opsi terpisah dengan prasyarat aplikasi dan izin yang jelas.
+- Tidak ada perubahan runtime pada audit ini; semua 195 test lokal sebelumnya tetap merupakan hasil terakhir yang terverifikasi.
+- PR #3 tetap draft/terbuka dan tidak di-merge.
