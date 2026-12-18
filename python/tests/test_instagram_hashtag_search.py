@@ -326,6 +326,96 @@ class RecentHashtagDiscoveryTests(unittest.TestCase):
         self.assertIsNone(item["likeCount"])
         self.assertTrue(item["likeCountHidden"])
 
+    def test_http_401_is_unauthorized_and_does_not_try_mobile_fallback(self):
+        class UnauthorizedError(Exception):
+            def __init__(self):
+                self.response = type("Response", (), {"status_code": 401})()
+
+        class UnauthorizedClient(RecentDiscoveryClient):
+            def hashtag_medias_paginated_gql(self, name, amount=27, end_cursor=None):
+                self.graphql_calls.append((name, end_cursor))
+                raise UnauthorizedError()
+
+        client = UnauthorizedClient(self.now)
+        with patch("time.sleep"):
+            result = discover_recent_hashtag_reels_with_session(
+                self.session, ["robotic", "engine"], client_factory=lambda: client, now=self.now
+            )
+
+        self.assertEqual(result["status"], "unauthorized")
+        self.assertEqual(result["hashtags"][0]["status"], "unauthorized")
+        self.assertEqual(result["hashtags"][0]["attempts"][0]["status"], "unauthorized")
+        self.assertTrue(result["stoppedForAccessGuard"])
+        self.assertEqual(client.graphql_calls, [("robotic", None)])
+        self.assertEqual(client.mobile_calls, [])
+        self.assertEqual(client.settings_saves, 0)
+        self.assertFalse(result["sessionPersisted"])
+        self.assertFalse(result["publishingPerformed"])
+
+    def test_rate_limit_and_challenge_have_distinct_statuses_and_stop_fallback(self):
+        class RateLimitError(Exception):
+            pass
+
+        class ChallengeRequired(Exception):
+            pass
+
+        class FailingClient(RecentDiscoveryClient):
+            def __init__(self, now, error):
+                super().__init__(now)
+                self.error = error
+
+            def hashtag_medias_paginated_gql(self, name, amount=27, end_cursor=None):
+                self.graphql_calls.append((name, end_cursor))
+                raise self.error
+
+        for error, expected in [
+            (RateLimitError(), "rate_limited"),
+            (ChallengeRequired(), "challenge_required"),
+        ]:
+            with self.subTest(expected=expected):
+                client = FailingClient(self.now, error)
+                with patch("time.sleep"):
+                    result = discover_recent_hashtag_reels_with_session(
+                        self.session, ["robotic"], client_factory=lambda: client, now=self.now
+                    )
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["hashtags"][0]["status"], expected)
+                self.assertEqual(result["hashtags"][0]["attempts"][0]["status"], expected)
+                self.assertTrue(result["stoppedForAccessGuard"])
+                self.assertEqual(client.mobile_calls, [])
+                self.assertEqual(client.settings_saves, 0)
+
+    def test_source_failure_is_not_reported_as_empty(self):
+        class NetworkFailureClient(RecentDiscoveryClient):
+            def hashtag_medias_paginated_gql(self, name, amount=27, end_cursor=None):
+                self.graphql_calls.append((name, end_cursor))
+                raise ConnectionError("fixture network failure")
+
+        client = NetworkFailureClient(self.now)
+        with patch("time.sleep"):
+            result = discover_recent_hashtag_reels_with_session(
+                self.session, ["robotic"], client_factory=lambda: client, now=self.now
+            )
+        self.assertEqual(result["status"], "source_unavailable")
+        self.assertEqual(result["hashtags"][0]["status"], "source_unavailable")
+        self.assertEqual(result["hashtags"][0]["attempts"][0]["status"], "source_unavailable")
+        self.assertFalse(result["stoppedForAccessGuard"])
+        self.assertEqual(client.mobile_calls, [])
+        self.assertEqual(client.settings_saves, 0)
+
+    def test_successful_zero_results_remain_empty(self):
+        client = RecentDiscoveryClient(self.now)
+        client.pages[("robotic", None)] = ([], None)
+        with patch("time.sleep"):
+            result = discover_recent_hashtag_reels_with_session(
+                self.session, ["robotic"], client_factory=lambda: client, now=self.now
+            )
+        self.assertEqual(result["status"], "empty")
+        self.assertEqual(result["hashtags"][0]["status"], "empty")
+        self.assertEqual(result["hashtags"][0]["attempts"][0]["status"], "empty")
+        self.assertFalse(result["stoppedForAccessGuard"])
+        self.assertEqual(client.settings_saves, 0)
+
     def test_rejects_invalid_age_and_does_not_login(self):
         client = RecentDiscoveryClient(self.now)
         with self.assertRaisesRegex(ValueError, "Maximum age"):
