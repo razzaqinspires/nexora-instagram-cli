@@ -555,17 +555,47 @@ def _find_insight_metric(payload: Any, names: set[str]) -> int | None:
     return None
 
 
-def _is_instagram_access_guard(error: BaseException) -> bool:
-    summary = safe_error_summary(error)
-    return summary["status_code"] == 429 or summary["exception_class"] in {
+def _classify_instagram_source_error(summary: dict[str, Any]) -> str:
+    """Map sanitized provider error metadata to a stable discovery status."""
+    status_code = summary.get("status_code")
+    exception_class = str(summary.get("exception_class") or "")
+
+    if status_code == 401:
+        return "unauthorized"
+    if status_code == 429 or exception_class in {
         "PleaseWaitFewMinutes",
         "RateLimitError",
         "ClientThrottledError",
+    }:
+        return "rate_limited"
+    if exception_class in {
         "ChallengeRequired",
         "ChallengeError",
         "ChallengeRedirection",
         "TwoFactorRequired",
-    }
+    }:
+        return "challenge_required"
+    if (
+        isinstance(status_code, int) and status_code >= 500
+    ) or exception_class in {
+        "ConnectionError",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "Timeout",
+        "TimeoutError",
+        "ProxyError",
+        "NetworkError",
+        "RequestException",
+        "HTTPError",
+    }:
+        return "source_unavailable"
+    return "source_unavailable"
+
+
+def _is_instagram_access_guard(error: BaseException) -> bool:
+    """Compatibility predicate for access-control and throttling failures."""
+    status = _classify_instagram_source_error(safe_error_summary(error))
+    return status in {"unauthorized", "rate_limited", "challenge_required"}
 
 
 def _media_reel_candidate(media: Any, hashtag: str, now: float, max_age_seconds: float) -> dict[str, Any] | None:
@@ -738,6 +768,7 @@ def discover_recent_hashtag_reels_with_session(
 
     grouped = []
     stop_after_guard = False
+    stop_status: str | None = None
     for hashtag_index, clean in enumerate(clean_hashtags):
         if hashtag_index:
             time.sleep(int(delay_ms) / 1000)
@@ -753,14 +784,15 @@ def discover_recent_hashtag_reels_with_session(
             hashtag_media_count = _nonnegative_count(getattr(hashtag_info, "media_count", None))
         except Exception as error:
             summary = safe_error_summary(error)
+            error_status = _classify_instagram_source_error(summary)
             attempts.append({
                 "source": "hashtag_info",
-                "status": "error",
+                "status": error_status,
                 "exceptionClass": summary["exception_class"],
                 "statusCode": summary["status_code"],
             })
-            if _is_instagram_access_guard(error):
-                stop_after_guard = True
+            stop_after_guard = True
+            stop_status = error_status
 
         source_methods = []
         if callable(graphql_method):
@@ -818,13 +850,14 @@ def discover_recent_hashtag_reels_with_session(
                         "statusCode": summary["status_code"],
                         "errorType": summary["error_type"],
                     }
-                    if _is_instagram_access_guard(error):
-                        stop_after_guard = True
+                    source_error["status"] = _classify_instagram_source_error(summary)
+                    stop_after_guard = True
+                    stop_status = source_error["status"]
                     break
 
             attempts.append({
                 "source": source_name,
-                "status": "found" if source_kept else ("error" if source_error else "empty"),
+                "status": "found" if source_kept else (source_error["status"] if source_error else "empty"),
                 "rawCount": source_raw,
                 "candidateCount": source_kept,
                 **({"error": source_error} if source_error else {}),
@@ -845,19 +878,22 @@ def discover_recent_hashtag_reels_with_session(
             item = _enrich_reel_metadata(client, candidate)
             enriched.append(item)
             metadata_error = item.get("metadataError") or item.get("insightsError")
-            if metadata_error and metadata_error.get("statusCode") == 429:
-                stop_after_guard = True
-                break
-            if metadata_error and metadata_error.get("exceptionClass") in {
-                "PleaseWaitFewMinutes", "RateLimitError", "ClientThrottledError",
-                "ChallengeRequired", "ChallengeError", "ChallengeRedirection",
-            }:
-                stop_after_guard = True
-                break
+            if metadata_error:
+                metadata_status = _classify_instagram_source_error({
+                    "status_code": metadata_error.get("statusCode"),
+                    "exception_class": metadata_error.get("exceptionClass"),
+                    "error_type": metadata_error.get("errorType"),
+                })
+                if metadata_status != "source_unavailable" or metadata_error.get("statusCode") is not None:
+                    stop_after_guard = True
+                    stop_status = metadata_status
+                    break
 
         group_status = "ok" if enriched else (
-            "access_guard" if stop_after_guard else (
-                "error" if attempts and all(item["status"] == "error" for item in attempts) else "empty"
+            stop_status or (
+                "source_unavailable"
+                if attempts and all(item["status"] == "source_unavailable" for item in attempts)
+                else "empty"
             )
         )
         grouped.append({
@@ -882,7 +918,8 @@ def discover_recent_hashtag_reels_with_session(
         "source": "instagrapi_3.2.26_paginated_hashtag",
         "maxAgeDays": int(max_age_days),
         "hashtags": grouped,
-        "stoppedForAccessGuard": stop_after_guard,
+        "status": stop_status or ("ok" if metadata_complete_count or metadata_partial_count else "empty"),
+        "stoppedForAccessGuard": bool(stop_status in {"unauthorized", "rate_limited", "challenge_required"}),
         "metadataCompleteCount": metadata_complete_count,
         "metadataPartialCount": metadata_partial_count,
         "publishingPerformed": False,
