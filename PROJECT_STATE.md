@@ -537,13 +537,14 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 ### Tes dan status verifikasi
 - Ditambahkan tes untuk HTTP 401/no mobile fallback, rate-limit, challenge, network/source failure, dan hasil sukses kosong.
 - Semua tes memakai fake client/offline fixture; tidak menghubungi Instagram, tidak mengubah session, tidak mengunduh media, dan tidak mempublikasikan.
-- GitHub Actions CI run #134, ID `50214040676`, terdeteksi pada head `f14e59365db619ef38a7d29ff7d46a055e29152a`; status saat pencatatan: `queued`.
-- Test lokal dan hasil akhir CI belum diverifikasi pada saat pencatatan. Jangan mengklaim lulus sebelum run selesai.
+- GitHub Actions CI run #134, ID `50214040676`, pada head kode `f14e59365db619ef38a7d29ff7d46a055e29152a` selesai dengan conclusion `success`.
+- Kelima job sukses: Python 3.11, 3.12, 3.13 serta Node.js 20 dan 22. Langkah compile, Python offline tests, dependency audit, syntax check, Node unit tests, offline auth diagnostics, dan `pip check` pada job terkait selesai sukses.
+- Tes lokal Termux setelah perubahan ini belum dijalankan.
+- Commit dokumentasi status CI: `0ded3f0d2b10a8a329700a6e5f2afb6b17dfc50a`; branch remote saat pencatatan berada pada commit ini.
 - PR #3 tetap draft/terbuka dan tidak di-merge.
 
 ### Berikutnya
-1. Tunggu CI run #134; perbaiki bila ada kegagalan.
-2. Setelah CI sukses, pengguna fast-forward pull branch ini di Termux.
-3. Jalankan Python unit tests, `npm test`, dan `npm run check`.
-4. Jika tes lokal lulus, lakukan hanya smoke test discovery read-only terbatas. Jangan login ulang, ubah session, download, atau publish.
+1. Pengguna fast-forward pull branch ini di Termux.
+2. Jalankan Python unit tests, `npm test`, dan `npm run check`.
+3. Jika tes lokal lulus, lakukan hanya smoke test discovery read-only terbatas. Jangan login ulang, ubah session, download, atau publish.
 
