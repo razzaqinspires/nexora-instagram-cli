@@ -548,3 +548,43 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 2. Jalankan Python unit tests, `npm test`, dan `npm run check`.
 3. Jika tes lokal lulus, lakukan hanya smoke test discovery read-only terbatas. Jangan login ulang, ubah session, download, atau publish.
 
+
+
+## Verifikasi Termux setelah klasifikasi error — 18 Desember 2026
+
+### Git dan kondisi lokal
+- Branch aktif: `feature/watermark-space-grotesk-circle`.
+- HEAD lokal: `12088a1` — `docs(state): record successful hashtag error classification CI`.
+- HEAD lokal sama dengan `origin/feature/watermark-space-grotesk-circle`; tidak ada perubahan pada file terlacak.
+- Tiga backup lokal tetap untracked dan wajib dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+
+### Pengujian lokal
+- `npm test`: 147/147 lulus, 0 gagal, 0 skipped.
+- `npm run check`: selesai sukses; pemeriksaan sintaks JavaScript tidak melaporkan error.
+- Python unittest: 48 tes lulus.
+- Total: 195 tes lokal lulus (147 Node.js + 48 Python).
+- Tidak ada file terlacak yang berubah selama verifikasi.
+
+### Smoke test discovery read-only
+- Perintah `discover-recent-hashtag-reels` dijalankan untuk hashtag `#robotic`, limit 2, batas usia 30 hari.
+- Sumber yang digunakan: `instagrapi_3.2.26_paginated_hashtag`.
+- Provider `public_graphql_recent` mengembalikan `ClientUnauthorizedError`, HTTP 401.
+- Hasil terstruktur: `status=unauthorized`, `stoppedForAccessGuard=true`, `rawCount=0`, `candidateCount=0`, `resultCount=0`.
+- Tidak ada fallback mobile setelah HTTP 401; pengaman akses menghentikan discovery.
+- `metadataCompleteCount=0`, `metadataPartialCount=0`.
+- `publishingPerformed=false` dan `sessionPersisted=false`.
+- Tidak ada login ulang, penggantian sesi, download media, atau publikasi Instagram.
+
+### Interpretasi dan tindak lanjut
+- HTTP 401 membuktikan jalur GraphQL yang diuji menolak request saat smoke test; bukan bukti hashtag tidak memiliki Reel.
+- Jangan menyimpulkan shadowban, account restriction, IP ban, atau penyebab lain tanpa bukti independen.
+- Tidak ada dasar untuk menghapus/mengganti sesi atau melakukan login ulang.
+- Klasifikasi error dan penghentian fallback setelah unauthorized telah terverifikasi pada test offline serta smoke test Termux.
+- Status: pengujian lokal selesai; live discovery masih terhambat otorisasi endpoint.
+- Pekerjaan berikutnya: evaluasi jalur discovery alternatif yang didukung secara sah dan tetap menghormati pembatasan akses Instagram. Jangan melakukan retry agresif, rotasi proxy, atau bypass kontrol akses.
+- PR #3 tetap draft/terbuka dan tidak di-merge.
+- Ketiga file backup lokal tidak disentuh.
+- Tidak ada publikasi Instagram nyata.
