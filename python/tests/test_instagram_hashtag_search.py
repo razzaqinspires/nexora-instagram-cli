@@ -385,6 +385,35 @@ class RecentHashtagDiscoveryTests(unittest.TestCase):
                 self.assertEqual(client.mobile_calls, [])
                 self.assertEqual(client.settings_saves, 0)
 
+    def test_http_200_private_error_is_unexpected_response_not_network_failure_or_empty(self):
+        class PrivateError(Exception):
+            def __init__(self):
+                self.response = type("Response", (), {"status_code": 200})()
+
+        class UnexpectedResponseClient(RecentDiscoveryClient):
+            def hashtag_medias_paginated_gql(self, name, amount=27, end_cursor=None):
+                self.graphql_calls.append((name, end_cursor))
+                raise PrivateError()
+
+        client = UnexpectedResponseClient(self.now)
+        with patch("time.sleep"):
+            result = discover_recent_hashtag_reels_with_session(
+                self.session, ["robotic"], client_factory=lambda: client, now=self.now
+            )
+
+        self.assertEqual(result["status"], "response_unexpected")
+        self.assertEqual(result["hashtags"][0]["status"], "response_unexpected")
+        attempt = result["hashtags"][0]["attempts"][0]
+        self.assertEqual(attempt["status"], "response_unexpected")
+        self.assertEqual(attempt["error"]["statusCode"], 200)
+        self.assertEqual(attempt["error"]["exceptionClass"], "PrivateError")
+        self.assertFalse(result["stoppedForAccessGuard"])
+        self.assertEqual(client.graphql_calls, [("robotic", None)])
+        self.assertEqual(client.mobile_calls, [])
+        self.assertEqual(client.settings_saves, 0)
+        self.assertFalse(result["sessionPersisted"])
+        self.assertFalse(result["publishingPerformed"])
+
     def test_source_failure_is_not_reported_as_empty(self):
         class NetworkFailureClient(RecentDiscoveryClient):
             def hashtag_medias_paginated_gql(self, name, amount=27, end_cursor=None):
