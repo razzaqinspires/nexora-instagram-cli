@@ -575,6 +575,13 @@ def _classify_instagram_source_error(summary: dict[str, Any]) -> str:
         "TwoFactorRequired",
     }:
         return "challenge_required"
+    # A 2xx response wrapped in an SDK PrivateError is not a network failure.
+    # The request reached Instagram, but the private endpoint response/schema may
+    # no longer match the SDK's expected payload. Keep it distinct from empty.
+    if isinstance(status_code, int) and 200 <= status_code < 300:
+        if exception_class in {"PrivateError", "ValidationError", "SchemaError"}:
+            return "response_unexpected"
+        return "source_unavailable"
     if (
         isinstance(status_code, int) and status_code >= 500
     ) or exception_class in {
