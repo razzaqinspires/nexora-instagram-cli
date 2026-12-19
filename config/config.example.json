@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Nexora Instagram CLI",
-    "version": "1.19.0",
+    "version": "1.23.0",
     "language": "id",
     "logLevel": "info"
   },
@@ -23,7 +23,9 @@
       "profile"
     ],
     "useAuthenticatedUserSearch": true,
-    "authenticatedUserSearchLimit": 10
+    "authenticatedUserSearchLimit": 10,
+    "useAuthenticatedHashtagSearch": true,
+    "authenticatedHashtagDelayMs": 5000
   },
   "session": {
     "enabled": true,
@@ -72,11 +74,14 @@
     "branding": {
       "enabled": true,
       "watermarkPath": "./assets/xarvionex-lockup.png",
+      "fontPath": "./assets/fonts/SpaceGrotesk-SemiBold.ttf",
       "opacity": 0.5,
-      "sizeRelative": 0.42,
+      "sizeRelative": 0.36,
       "marginRelative": 0.035,
       "deleteRawAfterUpload": true,
-      "deleteEditedAfterUpload": true
+      "deleteEditedAfterUpload": true,
+      "strokeWidthRelative": 0.01,
+      "strokeOpacity": 0.5
     },
     "uploadTimeoutMs": 900000,
     "mediaType": "feed"
@@ -93,7 +98,37 @@
     "maxAgeDays": 30,
     "candidatesPerHashtag": 8,
     "maxPerRun": 3,
-    "historyFile": "./data/discovery-seen.json"
+    "historyFile": "./data/discovery-seen.json",
+    "savedReels": {
+      "enabled": true,
+      "limit": 20
+    },
+    "relevance": {
+      "enabled": true,
+      "keywords": [
+        "machine",
+        "mechine",
+        "machinery",
+        "mechanical",
+        "robot",
+        "robotic",
+        "robotics",
+        "engine",
+        "automotive",
+        "artificial intelligence",
+        "ai",
+        "coding",
+        "programming",
+        "software",
+        "developer",
+        "technology",
+        "teknologi",
+        "mesin",
+        "robotika",
+        "pemrograman"
+      ],
+      "minMatches": 1
+    }
   },
   "scheduler": {
     "enabled": true,
@@ -109,5 +144,10 @@
     "queueFile": "./data/publishing-queue.json",
     "lockFile": "./data/autopilot.lock",
     "windowMinutes": 120
+  },
+  "permission": {
+    "enabled": true,
+    "auditFile": "./data/permission-bypass-audit.jsonl",
+    "storeFile": "./data/creator-permissions.json"
   }
 }

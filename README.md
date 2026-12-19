@@ -1,8 +1,36 @@
-# Nexora Instagram CLI v1.19.0
+# Nexora Instagram CLI v1.23.0
 
 > Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
-## v1.19.0 upgrade
+## Authenticated Instagram Reels discovery
+
+- Autopilot prefers Instagram's authenticated Reels search SERP through the pinned `instagrapi==3.2.26` `fbsearch_reels_v2` method when `auth_ig/instagrapi-settings.json` exists and the Python session is enabled.
+- Each configured hashtag is passed as a Reels search query (for example `#robotic`). The current Reels SERP response shape `reels_serp_modules[].clips[].media` is parsed into Reel URLs, creator, caption, timestamp and engagement metadata.
+- This uses Instagram's Reels search tab, not the older `tags/<hashtag>/sections/` hashtag-page endpoint. A valid empty SERP is reported separately from a malformed/unknown response shape.
+- One Python client/session is reused for the whole configured hashtag batch. The default cooldown is 5 seconds between queries and can be changed with `search.authenticatedHashtagDelayMs`.
+- `search.useAuthenticatedHashtagSearch` defaults to `true`. Set it to `false` to use the public web-search fallback instead.
+- If Instagram returns a rate limit, challenge, or other authenticated API error, the discovery cycle stops without automatic retries or silent fallback. Verify the account through the official Instagram app/site before another attempt.
+- The per-Reel permission gate is enabled by default (permission.enabled=true). Public visibility or search discovery is not permission to download, edit, watermark, or repost.
+- Use `node src/cli.js permission status` to inspect it. `permission disable` is available only for controlled debugging; use `permission enable` to restore checks.
+- Bypasses are written to the local JSONL audit file configured by permission.auditFile (default data/permission-bypass-audit.jsonl). Relevance, metadata, media validation and deduplication checks remain active.
+- Bypass is non-publishing: Autopilot LIVE/queue-only and direct download uploads are blocked. Use `autopilot --dry-run` or `download <reel-url> --no-upload` for debugging.
+- Queue jobs created while the gate is disabled remain pending_approval. They cannot be approved until the gate is re-enabled and a valid per-Reel permission record exists; permission is also rechecked immediately before scheduled publication.
+- Manual `upload <file>` without source-Reel metadata cannot be linked to a creator-permission record and remains a separate local-file workflow.
+
+## Candidate relevance filter (v1.23.0)
+
+- Hashtag discovery and Saved Reels remain separate discovery sources; both enter the same candidate pipeline.
+- A Reel returned by a configured hashtag query keeps that query as its source relevance signal.
+- Saved Reels are checked against caption/title using configured topic keywords and discovery hashtags. Unrelated captions are marked irrelevant; missing text is marked uncertain. Both are excluded before the permission gate and download.
+- Matching is deterministic keyword/phrase matching, not an AI semantic classifier. Edit `discovery.relevance.keywords` in `config/config.json` to fit the intended content niche.
+- Set `discovery.relevance.enabled=false` only if the relevance filter should be bypassed. Permission checks remain mandatory and are never bypassed by this setting.
+
+## v1.22.0 watermark refinement
+
+- Teks `@xarvionex` memakai Space Grotesk SemiBold secara eksplisit ketika konfigurasi lama masih menunjuk ke Inter Display; baseline teks diturunkan 10% dari diameter simbol agar sedikit lebih rendah.
+- Stroke lingkaran logo kini putih tetap dengan ketebalan 1% dan opacity 50%, tidak lagi berubah mengikuti luminansi video.
+- Perbaikan berjalan langsung di mesin render, termasuk saat render dipanggil tanpa migrasi konfigurasi CLI.
+
 
 - Pull the latest main branch and run npm ci.
 - Install the pinned Python dependencies from python/requirements.txt in Python 3.11+.
@@ -563,6 +591,8 @@ Pengaturan publikasi berada di `config/config.json`:
   "branding": {
     "enabled": true,
     "watermarkPath": "./assets/xarvionex-lockup.png",
+    "fontPath": "./assets/fonts/SpaceGrotesk-SemiBold.ttf",
+    "strokeWidthRelative": 0.01,
     "opacity": 0.5,
     "sizeRelative": 0.42,
     "marginRelative": 0.035,
@@ -624,8 +654,8 @@ nexora-instagram-cli/
 │   ├── xarvionex-watermark.png
 │   ├── xarvionex-lockup.png
 │   └── fonts/
-│       ├── InterDisplay-Bold.otf
-│       └── InterDisplay-Bold-LICENSE.txt
+│       ├── SpaceGrotesk-SemiBold.ttf
+│       └── SpaceGrotesk-OFL.txt
 ├── auth_ig/                 # dibuat saat login; tidak masuk Git
 ├── config/config.example.json  # template bawaan yang dilacak Git
 ├── config/config.json          # dibuat lokal; diabaikan Git
@@ -755,3 +785,31 @@ node src/cli.js autopilot --status
 **Verifikasi v1.13.7 sebelum penambahan fallback:** `npm run check` berhasil dan pengguna melaporkan 80/80 unit test Node lulus. Rilis v1.14.0 menambahkan CI Python 3.11/3.12/3.13 untuk tes offline; login dan upload nyata tetap memerlukan pengujian akun secara manual.
 
 **Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.
+
+
+## Sumber discovery tambahan: Instagram Saved Reels
+
+Autopilot dapat membaca Reel yang sudah disimpan oleh akun Instagram yang terautentikasi. Sumber ini berjalan berdampingan dengan pencarian hashtag; ia bukan pengganti atau mesin pencari publik.
+
+Pembacaan menggunakan sesi Python instagrapi yang sudah tersimpan dan koleksi ALL_MEDIA_AUTO_COLLECTION bila tersedia. Metadata saja yang dibaca: URL, shortcode, caption, kreator, tanggal, dan metrik yang disediakan Instagram. Jika koleksi semua-simpanan tidak tersedia, adapter memeriksa paling banyak 10 koleksi bertipe MEDIA, dengan batas total item yang dikonfigurasi.
+
+Konfigurasi:
+
+~~~json
+"discovery": {
+  "savedReels": {
+    "enabled": true,
+    "limit": 20
+  }
+}
+~~~
+
+limit dibatasi 1–50 item per siklus. Set enabled ke false untuk mematikan sumber tersebut. Kandidat dari Saved Reels melewati deduplikasi URL, pemeriksaan tanggal, batas usia, dan permission gate per Reel yang sama dengan hasil hashtag. Menyimpan Reel ke koleksi pribadi tidak dianggap sebagai izin download, pengeditan, watermark, atau repost. Tanpa izin eksplisit yang valid, media tidak diunduh.
+
+Operasi Python metadata-only dapat diuji terpisah:
+
+~~~bash
+.venv/bin/python python/auth_fallback.py list-saved-reels --limit 20
+~~~
+
+Perintah ini hanya membaca koleksi dan metadata; tidak mengunduh atau memublikasikan media. Autopilot dry-run tetap tidak menjalankan worker upload.

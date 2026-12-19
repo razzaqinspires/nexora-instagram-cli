@@ -1,0 +1,726 @@
+# NEXORA Instagram CLI — Project State
+
+Terakhir diperbarui: 17 Desember 2026  
+Zona waktu: Asia/Jakarta
+
+## Repository
+- Repository: https://github.com/razzaqinspires/nexora-instagram-cli
+- Branch kerja: `feature/watermark-space-grotesk-circle`
+- Base sebelum perubahan: `75ab0129aa076f049e6c81d8def65de65bb612b7`
+- Commit implementasi dan CI terverifikasi untuk filter relevansi: `53cef523bee9be6bfb59b21da283791684529cf2`
+- Pull request: https://github.com/razzaqinspires/nexora-instagram-cli/pull/3 (draft, terbuka).
+
+## Status sebelumnya yang dipertahankan
+- Pengujian integrasi CLI queue approve/reject tersedia.
+- `NEXORA_CONFIG_PATH` mendukung konfigurasi fixture terisolasi dan path tetap dibatasi di root proyek.
+- Permission gate per Reel tetap fail-closed: record approved, referensi bukti, attestasi, dan seluruh scope download/edit/watermark/repost wajib ada.
+- `pending_approval` bukan status yang dapat diambil worker upload.
+- Pengujian lokal pengguna sebelumnya: 114/114 test lulus; antrean kosong.
+- CI sebelumnya lulus menurut catatan handoff.
+
+## Implementasi pada pembaruan ini
+- Tambah `src/instagram-autopilot-mode.js` untuk mengatur satu iterasi Autopilot dan menguji batas publikasi.
+- Tambah opsi `autopilot --dry-run` dan alias `--prepare-only`.
+- Mode prepare-only menjalankan pencarian hashtag, inspeksi metadata, deduplikasi, pemeriksaan izin, download, ekstraksi caption, watermark XARVIONEX, dan pembuatan antrean.
+- Job baru pada mode dry-run disimpan sebagai `pending_approval`.
+- Worker upload tidak dipanggil sebelum maupun sesudah discovery pada mode dry-run.
+- Antrean lama tidak dipublikasikan atau dijadwalkan ulang saat mode dry-run aktif.
+- Log terminal bertimestamp menandai search, metadata, permission, download, caption, watermark, queue, ringkasan, serta heartbeat polling saat mode kontinu.
+- Mode live mempertahankan urutan publikasi sebelum/sesudah discovery.
+- Tambah npm scripts `autopilot:dry-run` dan `autopilot:dry-run:once`.
+
+## Batas dan pengamanan
+- Media hanya diunduh bila izin eksplisit per Reel valid. Konten publik bukan izin.
+- Dry-run bukan simulasi tanpa efek samping: untuk Reel yang telah diizinkan, media benar-benar diunduh dan diproses; file serta job persiapan disimpan lokal.
+- Dry-run tidak mengirim media ke Instagram.
+- Perintah permission approve mencatat attestasi dan bukti yang direferensikan; program tidak memverifikasi bukti secara independen.
+- Perintah approval tidak boleh diklaim owner-only; autentikasi shell lokal belum ditambahkan.
+- Tidak ada publikasi Instagram nyata dalam pengujian ini.
+
+## File yang diubah/ditambahkan
+- `src/cli.js`
+- `src/instagram-autopilot-mode.js`
+- `tests/instagram-autopilot-mode.test.js`
+- `tests/instagram-autopilot-dry-run.integration.test.js`
+- `package.json`
+- `PROJECT_STATE.md`
+
+## Verifikasi
+- GitHub Actions run [#49782032271](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49782032271) pada commit kode `f0ce5180eb70fb0262d32d446c39172317c6d51e` selesai sukses.
+- Node 20: 119/119 tes lulus, 0 gagal; Node 22: 119/119 tes lulus, 0 gagal.
+- `npm run check`, `npm audit --audit-level=moderate`, dan diagnosis autentikasi offline lulus pada kedua versi Node.
+- Python 3.11, 3.12, dan 3.13: compile, offline tests, dan `pip check` lulus.
+- Tes integrasi CLI dry-run membuktikan job queued yang sudah due tetap queued, attempts tetap 0, dan file fixture tetap tersimpan.
+- Commit dokumentasi yang memperbarui catatan setelah CI: `401df66c0a3817ad938ffad8799a015a60b6ee03`; pembaruan dokumen terakhir hanya menyelaraskan PROJECT_STATE.md.
+- Tidak ada upload Instagram nyata.
+- Push langsung ke branch feature; tidak melakukan merge PR.
+
+## Perintah setelah CI lulus
+```bash
+cd ~/nexora-instagram-cli
+git fetch origin
+git pull --ff-only origin feature/watermark-space-grotesk-circle
+npm ci
+npm test
+npm run check
+npm run autopilot:dry-run:once
+```
+
+Untuk memantau Autopilot secara terus-menerus:
+```bash
+npm run autopilot:dry-run
+```
+Hentikan dengan Ctrl+C. Job hasil discovery berstatus `pending_approval` dan tidak dikirim ke Instagram.
+
+## Hashtag dan izin
+Hashtag default: `#mechine`, `#robotic`, `#engine`, `#ai`, `#coding`. Hanya kandidat dengan izin eksplisit per Reel yang diproses. Kandidat lain dilaporkan sebagai diblokir tanpa download.
+
+## Data pengguna
+Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
+
+
+## Perbaikan pencarian DuckDuckGo — 16 Desember 2026
+
+### Diagnosis terverifikasi dari perangkat pengguna
+- Node.js Fetch ke `html.duckduckgo.com:443` gagal dengan `ECONNREFUSED`.
+- cURL ke host yang sama juga gagal dengan `curl (7) Failed to connect`.
+- Resolusi DNS sistem mengembalikan IP `182.23.79.195` dan `139.255.196.196`, yang pada output perangkat dipetakan ke `lamanlabuh.aduankonten.id`.
+- Instagram dan Google merespons `HTTP/2 200`; gangguan tidak terlihat sebagai putus internet secara umum.
+- `nslookup` tidak tersedia di Termux sehingga kueri DNS resolver alternatif belum dijalankan.
+- Kesimpulan: penyebab utama yang teramati adalah resolusi/koneksi jaringan ke host DuckDuckGo, bukan typo timeout atau parser NEXORA. Belum dapat dipastikan apakah ini filtering DNS oleh jaringan/ISP atau konfigurasi resolver tanpa pemeriksaan tambahan dari perangkat.
+
+### Implementasi baru pada branch
+- Tambah `src/duckduckgo-search.js`:
+  - Urutan endpoint resmi: `html.duckduckgo.com/html/`, `lite.duckduckgo.com/lite/`, lalu `duckduckgo.com/html/`.
+  - Parser mendukung markup klasik DuckDuckGo dan markup Lite, termasuk URL redirect `uddg`.
+  - Filter host dan tipe konten Instagram tetap dilakukan oleh CLI yang ada.
+- `src/cli.js`:
+  - Mencoba endpoint resmi DuckDuckGo secara berurutan dengan jeda sesuai `search.requestDelayMs`.
+  - Melanjutkan ke Bing dan Google jika semua endpoint DuckDuckGo gagal/tidak menghasilkan link.
+  - Mempertahankan kode error jaringan dan menampilkan ringkasan endpoint yang gagal.
+  - Fallback Bing/Google mengekstrak tautan Instagram generik jika selector hasil spesifik tidak menemukan hasil.
+  - Mengurai redirect Bing `u=a1...` berbasis Base64.
+- Tambah `tests/duckduckgo-search.test.js` untuk urutan endpoint, parser klasik, parser Lite/redirect, deduplikasi, dan filter host.
+- `package.json`: syntax check mencakup modul baru.
+
+### Commit perubahan
+- `9a330b6d693ad97f49fd840e42f0e1fc4ed874df` — modul endpoint/parser.
+- `a5b3e07c9045a3cb57c6f4a9e91101ffbb7988df` — pengujian parser.
+- `1986cfb393d169da4472e9ce90b36270da36e05f` — integrasi endpoint fallback dan fallback parser.
+- `6bd887760b7601178346f7439fd67a9ed9101283` — syntax check modul baru.
+
+### Verifikasi dan batas
+- GitHub Actions run [#49790823042](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49790823042) pada head `a8caf6a36c25c3e200130356aa14cc14b2c50ad0` selesai sukses.
+- Node 20: 123/123 tes lulus, 0 gagal, 0 skipped; `npm run check`, dependency audit, dan offline auth diagnostics lulus.
+- Node 22: syntax check, dependency audit, 123 tes, dan offline auth diagnostics lulus.
+- Python 3.11, 3.12, dan 3.13: instalasi dependencies, compile, offline unit tests, dan `pip check` lulus.
+- CI membuktikan parser klasik/Lite dan urutan endpoint fallback melalui fixture offline; CI tidak membuktikan endpoint dapat dijangkau dari jaringan ISP pengguna.
+- CI tidak dapat membuktikan konektivitas jaringan ISP pengguna. Smoke test Termux tetap diperlukan untuk memastikan apakah subdomain DuckDuckGo alternatif dapat dijangkau.
+- Perubahan ini tidak mengubah aturan izin, download, watermark, antrean, maupun publikasi; tidak ada upload Instagram yang dijalankan.
+- File backup lokal pengguna tetap tidak disentuh.
+
+### Langkah berikutnya
+1. CI untuk implementasi telah lulus pada run #49790823042.
+2. Pengguna dapat fast-forward pull branch yang sama dan menjalankan satu smoke test pencarian.
+3. Jika seluruh host DuckDuckGo tetap ditolak DNS, perbaikan konektivitas perlu dilakukan pada resolver/jaringan perangkat; kode tidak dapat memperbaiki penolakan koneksi yang terjadi sebelum request mencapai server.
+
+
+## Peningkatan Discovery langsung ke Instagram — 16 Desember 2026
+
+### Temuan dari dry-run perangkat
+- Setelah perbaikan fallback web, ketiga host DuckDuckGo tetap gagal dari Termux dengan `ECONNREFUSED` / `ETIMEDOUT`.
+- Bing dan Google dapat diakses tetapi tidak menghasilkan URL Reel yang dapat diekstrak untuk lima hashtag.
+- Dry-run berakhir normal, queue tetap kosong, dan tidak ada upload Instagram.
+- Kesimpulan operasional: public-web fallback tidak memadai sebagai jalur utama; pencarian hashtag perlu menggunakan sumber Instagram langsung.
+
+### Implementasi
+- Tambah `search_hashtag_reels_batch_with_session()` pada Python core.
+- Gunakan API metode `Client.hashtag_medias_reels_v1` yang tersedia pada versi dependency terkunci `instagrapi==3.2.26`.
+- Satu Python client/session dipakai untuk seluruh batch hashtag; metadata hasil mencakup shortcode, URL Reel, akun sumber, caption, timestamp, view count, like count, dan comment count.
+- Default cooldown 5 detik antarhashtag; dapat diubah lewat `search.authenticatedHashtagDelayMs` (rentang 1–60 detik).
+- `search.useAuthenticatedHashtagSearch` default `true`. Jika Python session tidak ada atau fitur dinonaktifkan, Autopilot memakai public-web fallback.
+- Hashtag tidak dikenal (`HashtagNotFound`) dicatat sebagai kosong dan pencarian berlanjut ke hashtag berikutnya.
+- Rate-limit, challenge, atau error sesi/API lainnya menghentikan batch; tidak ada retry otomatis, rotasi proxy, atau fallback diam-diam setelah error autentikasi.
+- Kandidat dari Instagram tetap melewati deduplikasi, validasi metadata/usia, dan permission gate per Reel. Tidak ada download tanpa izin eksplisit.
+- Tidak ada perubahan pada worker publikasi atau perilaku Dry-Run.
+
+### File perubahan terbaru
+- `python/nexora_instagram_auth/core.py`
+- `python/nexora_instagram_auth/cli.py`
+- `python/tests/test_instagram_hashtag_search.py`
+- `python/tests/test_instagram_hashtag_cli.py`
+- `src/instagram-media.js`
+- `src/cli.js`
+- `config/config.example.json`
+- `tests/duckduckgo-search.test.js`
+- `src/duckduckgo-search.js`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Verifikasi
+- CI run [#49794482382](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49794482382) pada commit kode `295b99d11d3813ad218e88ea2f7c612b3c8ef2c8` sukses.
+- Node 20: 123/123 tes lulus; Node 22: 123/123 tes lulus; masing-masing 0 gagal dan 0 skipped.
+- Python 3.11, 3.12, dan 3.13: masing-masing 32 unit tests lulus, dependency install/compile, dan `pip check` selesai sukses.
+- CI memvalidasi metode pencarian dengan fake client/fixture; belum membuktikan koneksi live ke akun Instagram pengguna.
+- User-side status terakhir sebelum implementasi direct search: `npm ci` audit 0 vulnerabilities, `npm test` 123/123, dan `npm run check` sukses.
+- Live Instagram API belum dijalankan dari sesi lokal pengguna. Jangan klaim hasil Reel live sudah terverifikasi sebelum dry-run perangkat melaporkan `SEARCH MODE: Instagram langsung`.
+- Tidak ada Instagram upload nyata.
+
+### Langkah berikutnya
+1. Pull fast-forward branch ini di Termux.
+2. Jalankan satu kali `npm run autopilot:dry-run:once`.
+3. Pastikan log menampilkan `SEARCH MODE: Instagram langsung melalui sesi`. Jika log menampilkan public-web fallback, file sesi Python `auth_ig/instagrapi-settings.json` tidak ada, sesi dinonaktifkan, atau toggle pencarian autentikasi dimatikan.
+4. Periksa jumlah Reel yang ditemukan. Dengan permission registry masih kosong, kandidat harus diblokir sebelum download; jangan approve kecuali izin creator benar-benar sudah diperoleh.
+
+
+## Koreksi pencarian langsung Instagram — 16 Desember 2026
+
+### Diagnosis dari dry-run perangkat
+- Pengguna telah memperbarui branch ke `d83c66d` dan melaporkan `npm ci` sukses (0 vulnerabilities), `npm test` 123/123, serta `npm run check` sukses.
+- File sesi Python ditemukan dan adapter mengonfirmasi sesi `@xarvionex`.
+- Log menunjukkan `SEARCH MODE: Instagram langsung`, tetapi semua lima hashtag menghasilkan 0 Reel tanpa error autentikasi.
+- Implementasi saat itu memakai `Client.hashtag_medias_reels_v1`, yaitu jalur legacy hashtag sections.
+- Temuan upstream: `instagrapi==3.2.26` juga menyediakan `Client.fbsearch_reels_v2(query)` untuk tab Reels pencarian aplikasi Instagram. Repositori upstream mendokumentasikan endpoint `fbsearch/reels_serp/` dan contoh hasil memakai `reels_serp_modules[].clips[].media`.
+- Belum ada bukti bahwa sesi akun pengguna diblokir; tidak ada rate-limit/challenge di log. Nilai 0 sebelumnya bisa berasal dari endpoint legacy yang mengembalikan halaman valid tetapi kosong. Diagnosis akhir perlu menguji Reels SERP baru pada perangkat.
+
+### Implementasi koreksi
+- `search_hashtag_reels_batch_with_session()` sekarang memanggil `client.fbsearch_reels_v2("#hashtag")` satu kali per hashtag.
+- Parser membaca `reels_serp_modules[].clips[].media` sesuai bentuk respons Reels SERP.
+- Tidak lagi menyaring Reel hanya berdasarkan `product_type == clips`; sumber yang dipakai sudah merupakan tab Reels, sehingga filter video menggunakan `media_type == 2` atau keberadaan `video_versions`.
+- Metadata mencakup shortcode/URL, creator, caption, timestamp, view/play count, like count, dan comment count.
+- Respons menghasilkan `rawClipCount`, `resultCount`, `skippedCount`, serta `status=ok|empty|filtered`.
+- Jika `reels_serp_modules` atau struktur module/clip tidak dikenal, fungsi melempar error yang jelas alih-alih mengklaim 0 hasil.
+- Item tanpa timestamp valid tidak dimasukkan ke ranking usia.
+- Satu Python client/session dipakai pada semua query, jeda default 5 detik antarhashtag tetap berlaku.
+- Jalur error rate-limit/challenge tetap fail-closed; tidak ada retry otomatis atau rotasi proxy.
+- Permission gate, dry-run, download, watermark, queue, dan worker publikasi tidak diubah.
+
+### File perubahan koreksi
+- `python/nexora_instagram_auth/core.py`
+- `python/tests/test_instagram_hashtag_search.py`
+- `src/cli.js`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Commit koreksi
+- `d906e27fd5a9b0e1e849c8a2bd0f3142cad75432` — use Reels SERP endpoint.
+- `c65088d8a22c2422fb2e9278f608b027df047395` — tests for current Reels SERP parser.
+- `2d68f0cb33ffb5104d2b2b653b020e654cd2ac80` — report raw/valid/skipped counts in CLI.
+- `4134d5eceb9b780deb9ad8ab5a32d79d05a0d688` — extract play count when view count is absent.
+- `97765042454ddfa978d4bf6e9acfea70cedb46a5` — assert play-count extraction.
+- `0dfa0fe72083bde7c9a95fbea76592a7974fbc19` — fix hashtag validation regex.
+- `59108841afec702d0dd2c8bc4e5a6f3bd6c869c9` — reject malformed SERP modules and missing timestamps.
+
+### Verifikasi dan batas
+- Local device live request to Instagram Reels SERP has not yet been performed; do not claim real Reel results until the next Termux dry-run.
+- New unit tests use an offline fixture matching the upstream Reels SERP structure.
+- GitHub Actions run [#49797413686](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49797413686) for head `fdddbba0a5cef7c2e69dc088fa397efbcf80a1d5` completed successfully.
+- Node 20: 123/123 tests passed, 0 failed, 0 skipped. Node 22: 123/123 tests passed, 0 failed, 0 skipped.
+- Python 3.11, 3.12, and 3.13: 33 tests passed on each version; dependency installation, compile, and `pip check` passed.
+- A fixture test now explicitly verifies that a Reels SERP module with no valid `clips` list fails closed rather than being reported as an empty search.
+- One SERP page is requested per hashtag; pagination is intentionally not used in this pass to avoid expanding request volume.
+- No live Instagram upload is performed.
+
+### Langkah berikutnya
+1. CI is successful on head `5b9a6f22dceb19dcda597dabff8e0047ac6aa060`.
+2. Run a fast-forward pull and `npm ci` in Termux.
+3. Run only `npm run autopilot:dry-run:once`.
+4. Confirm the log says `Instagram Reels SERP` and reports `rawClipCount`, valid videos, and skipped items.
+5. If `rawClipCount=0` on all queries, the new run proves the endpoint returned an empty Reels SERP for those queries/account; if raw count is positive but valid video count is zero, inspect the filtering reasons and metadata.
+6. The permission registry must continue to block candidates lacking actual creator permission; do not approve content just to test discovery.
+
+### Hasil koreksi Reels SERP
+- `d906e27fd5a9b0e1e849c8a2bd0f3142cad75432` — switched authenticated discovery to `fbsearch_reels_v2`.
+- `c65088d8a22c2422fb2e9278f608b027df047395` — Reels SERP parsing tests.
+- `2d68f0cb33ffb5104d2b2b653b020e654cd2ac80` — raw/valid/skipped result diagnostics.
+- `4134d5eceb9b780deb9ad8ab5a32d79d05a0d688` — play count metadata fallback.
+- `97765042454ddfa978d4bf6e9acfea70cedb46a5` — play count test.
+- `0dfa0fe72083bde7c9a95fbea76592a7974fbc19` — hashtag regex correction.
+- `59108841afec702d0dd2c8bc4e5a6f3bd6c869c9` — reject malformed result modules and missing timestamps.
+- `5b9a6f22dceb19dcda597dabff8e0047ac6aa060` — current state documentation and CI tracking.
+- `baf4a7a548e63a8b96996cb1bc509d1e8a4325f4` — fail closed when a Reels SERP module lacks a valid clips list.
+- `98c9768e6bbf48d3fe0ce4fe1f41c032507559b5` — add malformed-module test; first CI run exposed an invalid hashtag fixture.
+- `fdddbba0a5cef7c2e69dc088fa397efbcf80a1d5` — fix fixture to use valid hashtag `#missingclips`; latest full CI passed.
+
+
+## Saved Reels sebagai sumber discovery kedua — 17 Desember 2026
+
+### Hasil diagnosis perangkat pengguna
+- Branch aktif: feature/watermark-space-grotesk-circle.
+- HEAD lokal yang dilaporkan: c31f321, sama dengan head branch GitHub saat pemeriksaan.
+- git status --short hanya menunjukkan tiga file backup lokal yang tidak terlacak; file tersebut wajib dipertahankan.
+- Sesi Python terautentikasi sebagai xarvionex.
+- Instagram mengembalikan satu koleksi; sampel maksimal 10 item menghasilkan 2 video dan keduanya teridentifikasi sebagai Reel.
+- Pemeriksaan ini hanya membaca metadata. Tidak ada media diunduh dan tidak ada unggahan dilakukan.
+
+### Riset search-from-social-kit
+- Repository askjakehow/search-from-social-kit adalah kit ingest konten untuk situs milik pengguna, bukan mesin pencari Reel publik/hashtag.
+- Adapter Instagram membaca video dari feed akun Business/Creator milik sendiri melalui Graph API dengan Instagram Login dan permission instagram_business_basic.
+- Adapter tidak membaca koleksi Saved Reels dan tidak mencari konten akun lain.
+- Pola yang relevan hanya normalisasi sumber, identitas sumber stabil, deduplikasi, dan ingest yang idempotent. Stack PostgreSQL/RabbitMQ/Ollama/website generator tidak diadopsi.
+- Repository memakai lisensi MIT; referensi: https://github.com/askjakehow/search-from-social-kit
+
+### Implementasi pada branch
+- Tambah fungsi metadata-only list_saved_reels_with_session() dengan sesi Python yang sudah ada.
+- Prioritaskan ALL_MEDIA_AUTO_COLLECTION; bila tidak tersedia, periksa paling banyak 10 koleksi MEDIA.
+- Hanya video bertipe clips dengan shortcode dan timestamp valid yang menjadi kandidat.
+- Tambah operasi CLI Python list-saved-reels dan adapter Node listInstagramSavedReels().
+- Autopilot menggabungkan kandidat Saved Reels dengan hasil hashtag sebelum deduplikasi, pemeriksaan usia, permission gate, ranking, dan antrean.
+- Batas default 20 item (rentang 1–50); sumber dapat dimatikan lewat discovery.savedReels.enabled=false.
+- Permission gate tidak berubah. Saved/favorited tidak dianggap sebagai izin untuk mengunduh atau memublikasikan ulang.
+- Tidak ada perubahan ke worker upload atau alur watermark.
+
+### Verifikasi
+- Pengujian Python baru untuk collection selection, filter Reel, deduplikasi, batas item, dan sesi tersimpan ditambahkan.
+- Pengujian CLI untuk operasi list-saved-reels ditambahkan.
+- GitHub Actions run [#49929139777](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49929139777) pada commit `748569711582bde37b9735dce56c305c26c51f18` selesai sukses.
+- Node.js 20 dan 22: masing-masing 123/123 tes lulus, 0 gagal; dependency audit, syntax check, dan offline auth diagnostics lulus.
+- Python 3.11, 3.12, dan 3.13: masing-masing 39/39 tes lulus; compile, instalasi dependency, dan `pip check` lulus.
+- Run #106 sebelumnya gagal hanya karena assertion tes CLI memeriksa argumen `limit` sebagai positional; diperbaiki dengan memeriksa keyword argument sebelum run #107 sukses.
+- README command diperbaiki agar menjalankan `python/auth_fallback.py` melalui interpreter Python virtualenv.
+- Live smoke test Autopilot setelah pull: menunggu hasil perangkat. CI memakai fake client/fixture dan tidak menguji request Instagram live.
+- Tidak ada media diunduh atau diunggah selama implementasi.
+
+### Pekerjaan berikutnya
+1. Fast-forward pull branch ini di Termux dan jalankan unit test serta `npm run check`.
+2. Jalankan dry-run satu kali untuk memastikan dua Saved Reels terdeteksi sebagai kandidat, kemudian tetap diblokir oleh permission gate jika belum ada izin creator yang sesuai.
+3. Jangan hapus file backup lokal atau mengubah permission record hanya untuk membuat uji coba berhasil.
+
+
+## Filter relevansi kandidat — 17 Desember 2026
+
+### Tujuan
+- Menyaring kandidat Saved Reels yang tidak berkaitan dengan niche target sebelum permission gate dan download.
+- Kedua sumber tetap terpisah: hasil hashtag memakai query hashtag sebagai sinyal relevansi; Saved Reels dinilai dari caption/judul terhadap kata kunci topik.
+
+### Implementasi pada branch
+- Tambah `src/instagram-relevance.js` dengan pencocokan deterministik kata/frasa, normalisasi Unicode, batas token utuh, dan status `relevant`, `irrelevant`, atau `uncertain`.
+- Hashtag discovery dinilai relevan jika kandidat berasal dari query hashtag yang aktif.
+- Saved Reels harus memiliki caption/judul yang cocok dengan set kata kunci atau hashtag discovery; teks kosong menjadi `uncertain`, tanpa kecocokan menjadi `irrelevant`. Keduanya tidak diteruskan.
+- Tambah `discovery.relevance.enabled`, `keywords`, dan `minMatches`; konfigurasi lama dimigrasikan tanpa menimpa kata kunci khusus pengguna.
+- Filter berjalan sebelum permission gate. Permission gate tetap fail-closed; filter relevansi tidak memberikan izin unduh/repost.
+- Tambah test unit untuk source hashtag, caption Saved Reels, frasa, konten tidak relevan, teks kosong termasuk judul fallback generik, batas token AI, threshold, dan filter nonaktif.
+
+### Status verifikasi
+- CI GitHub Actions run [#49934185883](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49934185883) pada commit `53cef523bee9be6bfb59b21da283791684529cf2` selesai sukses. Node.js 20 dan 22 masing-masing 133/133 tes lulus; syntax check, dependency audit, dan offline auth diagnostics lulus. Python 3.11, 3.12, dan 3.13 masing-masing 39/39 tes lulus; compile dan `pip check` lulus.
+- Judul placeholder seperti `Reel by @username` dan `Instagram Saved Reel` tidak dihitung sebagai teks relevan.
+- Smoke test lokal Termux untuk versi 1.23.0 masih menunggu; CI tidak melakukan request live ke Instagram.
+- Belum ada media yang diunduh atau dipublikasikan oleh implementasi ini.
+- Setelah CI lulus, pengguna perlu fast-forward pull, menjalankan `npm ci`, `npm test`, `npm run check`, lalu satu dry-run.
+- PR #3 tetap draft dan tidak di-merge.
+- File backup lokal pengguna tetap tidak disentuh.
+## Pengujian jalur kandidat relevan dan permission gate — 17 Desember 2026
+
+### Perubahan implementasi
+- Ekstrak urutan relevance filter dan permission gate ke modul murni `src/instagram-candidate-gate.js`.
+- Urutan tetap: relevansi topik terlebih dahulu, kemudian validasi izin eksplisit per URL Reel.
+- Hanya kandidat berstatus `permitted` yang diteruskan CLI ke ranking dan tahap persiapan media.
+- Kandidat tidak relevan/tidak pasti dihentikan sebelum pemeriksaan izin; kandidat relevan tanpa izin, izin kedaluwarsa, atau scope tidak lengkap dihentikan sebelum download.
+- Modul tidak melakukan request jaringan, download, edit, watermark, antrean, maupun publikasi.
+- CLI mempertahankan format log relevansi dan permission yang sudah ada.
+- `npm run check` sekarang memeriksa sintaks modul gate baru.
+
+### Fixture pengujian
+- Satu kandidat hashtag relevan dengan record izin valid.
+- Saved Reel relevan tanpa record izin.
+- Saved Reel relevan dengan izin kedaluwarsa.
+- Saved Reel relevan dengan scope izin tidak lengkap.
+- Saved Reel tidak relevan.
+- Saved Reel tanpa metadata caption/judul yang dapat dinilai.
+- Pengujian juga memeriksa bahwa input tidak dimutasi.
+- Seluruh data berupa URL dan record fixture; tidak menggunakan permission store atau media pengguna.
+
+### File perubahan
+- `src/instagram-candidate-gate.js` (baru)
+- `tests/instagram-candidate-gate.test.js` (baru)
+- `src/cli.js`
+- `package.json`
+- `PROJECT_STATE.md`
+
+### Status verifikasi dan batas
+- Implementasi sudah dikirim ke branch kerja.
+- CI GitHub Actions run [#49935741444](https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/49935741444) pada commit kode `9c40e72d1724315f4dcc1120949e17669eeab6ed` selesai sukses.
+- Node.js 20 dan 22 masing-masing 135/135 tes lulus, 0 gagal; syntax check, dependency audit, dan offline auth diagnostics lulus.
+- Python 3.11, 3.12, dan 3.13 masing-masing 39/39 tes lulus; compile dan `pip check` lulus.
+- Pengujian Termux untuk commit terbaru setelah fast-forward pull masih menunggu.
+- Tes fixture tidak menghubungi Instagram, tidak mengunduh media, dan tidak menjalankan worker publikasi.
+- PR #3 tetap draft dan belum di-merge.
+- Ketiga file backup lokal pengguna wajib dipertahankan.
+### Verifikasi Termux pengguna — 17 Desember 2026
+- Pengguna berhasil `git pull --ff-only`; branch lokal fast-forward dari `370b701` ke `bd9fb91`.
+- `npm ci` selesai dan audit melaporkan 0 vulnerabilities.
+- `npm test`: 135/135 lulus, 0 gagal, 0 skipped.
+- `npm run check`: selesai sukses, termasuk syntax check `src/instagram-candidate-gate.js`.
+- `git status -sb` menunjukkan branch sinkron dengan origin; tiga file backup lokal yang tidak terlacak tetap utuh.
+- HEAD lokal dan origin: `bd9fb91` (`docs(state): record candidate gate CI success`).
+- Belum menjalankan `permission status` atau Autopilot dry-run pada tahap verifikasi ini; tidak ada request live Instagram dan tidak ada publikasi.
+
+
+## Kebijakan Saved Reels tanpa relevance filter dan pelacakan publikasi — 17 Desember 2026
+
+### Perubahan pada branch
+- Saved Reels melewati pemeriksaan relevansi topik; seluruh kandidat Saved Reels dengan metadata video/timestamp valid langsung menuju permission gate.
+- Saved Reels juga tidak dibatasi jendela usia discovery hashtag 30 hari. Kandidat hashtag tetap memakai relevance filter dan batas usia konfigurasi.
+- Permission gate tetap wajib untuk Saved Reels: status izin harus approved, bukti izin dan pemberi izin tercatat, serta scope download/edit/watermark/repost lengkap dan belum kedaluwarsa. Menyimpan Reel tidak dianggap sebagai izin repost.
+- Deduplikasi memakai riwayat URL yang sudah berhasil dipublikasikan dan job antrean yang masih aktif. Reel published tidak diproses ulang; job aktif tidak dibuat ulang.
+- Job menyimpan field source untuk membedakan sumber hashtag dan Saved Reels.
+- Ringkasan progres menampilkan total Reel unik, jumlah dan persentase sudah diposting, masuk antrean/disiapkan, menunggu izin, ditunda ke siklus berikutnya, dan gagal.
+- Mode live menyiapkan job queued yang dipublikasikan otomatis sesuai slot scheduler tanpa persetujuan antrean manual. Dry-run tetap tidak mengunggah dan job baru berstatus pending_approval.
+
+### Pengujian
+- Fixture candidate-gate membuktikan Saved Reel tanpa kecocokan keyword tetap mencapai permission gate, tetapi tidak lolos tanpa izin valid.
+- Fixture discovery membuktikan Saved Reel berusia lebih dari 30 hari tetap dapat diperingkatkan ketika includeOlder aktif.
+- Tidak ada request live Instagram, download media, atau publikasi sungguhan selama pengujian.
+- Status CI dan verifikasi Termux: menunggu hasil setelah commit implementasi.
+- Tiga file backup lokal pengguna tetap tidak disentuh.
+
+- Follow-up hardening: Saved Reels are ordered before hashtag candidates when applying the per-run preparation limit; successful URL history is retained up to the existing 20,000-entry validation ceiling to reduce repeat processing.
+
+## Hashtag discovery empty-result fallback — 17 Desember 2026
+
+### Implementasi
+- Branch kerja: `feature/watermark-space-grotesk-circle`.
+- Perubahan discovery pada `src/cli.js`: hasil pencarian autentikasi yang kehilangan grup hashtag atau berstatus `empty`/`filtered` sekarang mencoba public search untuk hashtag tersebut.
+- Kandidat dari public search tetap melewati `inspectCandidateVideo()`; metadata autentikasi tidak diasumsikan tersedia.
+- Error dari pencarian autentikasi tetap menghentikan siklus discovery tanpa fallback, sehingga challenge, kegagalan sesi, dan rate limit tidak disamarkan sebagai hasil kosong.
+- Status autentikasi yang tidak dikenal tidak memicu fallback otomatis.
+- Kebijakan fallback dipisahkan ke `src/instagram-discovery-fallback.js`.
+- Test baru: `tests/instagram-discovery-fallback.test.js`.
+- `npm run check` memeriksa sintaks modul fallback.
+
+### Git dan verifikasi
+- Commit branch terbaru saat pencatatan: `40da438364b4bc4bb7c66a0a6c5bcbe7cc72a3fe`.
+- Commit implementasi CLI: `d3aeaaeff13507dbed8b510b7013de59c6ddfee5`.
+- Commit modul fallback: `5823fc6aa6692a1bd42f3687df6159359c8a6d23`.
+- Commit test: `55e3f1f8754f51cd47d2567a905400cd69576eca`.
+- Commit pemeriksaan sintaks: `40da438364b4bc4bb7c66a0a6c5bcbe7cc72a3fe`.
+- CI run #123 (50008238242) pada commit kode 40da438364b4bc4bb7c66a0a6c5bcbe7cc72a3fe selesai sukses: job Node.js 20 dan 22 serta Python 3.11, 3.12, dan 3.13 seluruhnya berhasil. Dependency audit, syntax check, unit tests, offline auth diagnostics, compile, dan pip check pada job terkait berhasil.
+- Test lokal dan Termux belum dijalankan dalam sesi ini.
+- Tidak ada request publikasi Instagram atau upload nyata selama implementasi.
+- PR #3 tetap terbuka; tidak di-merge.
+- File backup lokal pengguna tidak disentuh.
+
+### Berikutnya
+1. Tunggu hasil CI run #123 dan perbaiki bila ada kegagalan.
+2. Lakukan fast-forward pull di Termux, jalankan `npm ci`, `npm run check`, dan `npm test`.
+3. Lanjutkan penguatan provider hashtag tambahan hanya setelah fallback ini lulus verifikasi.
+
+- Follow-up dokumentasi: commit 8cd1cce21af10b425253476fb4e09422975287bb mencatat hasil CI; tidak mengubah kode runtime.
+
+
+## Klasifikasi status public search — 17 Desember 2026
+
+### Perubahan
+- Public search kini menyimpan hasil per provider sebagai status terstruktur: `found`, `no_results`, `source_unavailable`, atau `network_error`.
+- HTTP response non-2xx diberi kode eksplisit `HTTP_<status>`, sehingga penolakan atau pembatasan sumber tidak disamakan dengan hasil pencarian kosong.
+- DuckDuckGo, Bing, dan Google dilaporkan per provider beserta kode/status dan jumlah hasil jika tersedia.
+- CLI pencarian biasa dan fallback hashtag Autopilot menampilkan status akhir serta rincian tiap sumber.
+- Kompatibilitas `failures` string dipertahankan untuk pemanggil yang sudah ada.
+- Tidak ada perubahan pada provider Instagram utama, permission gate, download, watermark, antrean, atau worker publikasi.
+
+### Pengujian
+- Test unit baru untuk klasifikasi HTTP 429, error koneksi, timeout, hasil kosong, sumber tidak tersedia, dan ringkasan status gabungan.
+- Verifikasi CI dan test lokal Termux menunggu setelah commit.
+- Tidak ada request Instagram live, download media, atau publikasi selama perubahan ini.
+
+- Koreksi review implementasi: regex klasifikasi kode HTTP diperbaiki agar mengenali `HTTP_403`, `HTTP_429`, dan status HTTP lain dengan benar. Commit: `ec33128a6609cc664714931d029fa8e424bad529`. CI untuk perubahan ini masih perlu dikonfirmasi; test Termux belum dijalankan.
+
+
+## Perbaikan ketepatan status hasil public search — 17 Desember 2026
+
+- Hasil parser Bing/Google tanpa URL Instagram yang dapat diekstrak kini diberi status `NO_EXTRACTABLE_RESULTS`, bukan klaim `NO_RESULTS`.
+- DuckDuckGo yang berhasil menerima HTML tetapi tidak mengekstrak URL Instagram juga memakai `NO_EXTRACTABLE_RESULTS`.
+- Kombinasi kegagalan jaringan dan kegagalan ekstraksi diringkas sebagai `PARTIAL_UNAVAILABLE`.
+- `NO_RESULTS` dipertahankan hanya untuk hasil kosong yang secara eksplisit dinyatakan provider.
+- Test unit mencakup klasifikasi baru dan kasus campuran yang sama dengan log dry-run pengguna.
+- Belum ada pengujian live atau publikasi Instagram; verifikasi CI dan Termux menunggu.
+
+
+## Penemuan Reel terbaru dan metadata rinci — 17 Desember 2026
+
+### Kondisi awal terverifikasi
+- Session pengguna terautentikasi sebagai `@xarvionex`.
+- Untuk lima hashtag yang diuji, `fbsearch_reels_v2()` mengembalikan `status=ok` tetapi `reels_serp_modules=[]`, `has_more=false`, dan tanpa cursor.
+- `hashtag_medias_top()`, `hashtag_medias_recent()`, dan `hashtag_medias_reels_v1()` masing-masing menghasilkan 0.
+- High-level recent/top pada SDK versi 3.2.26 menggunakan private/mobile path. Path yang belum diuji sebelumnya adalah `hashtag_medias_paginated_gql()`.
+- Dokumentasi dan source tag `instagrapi 3.2.26` mengonfirmasi metode paginated GraphQL, field Media counters, serta Insights hanya untuk akun business/professional.
+
+### Perubahan implementasi
+- Menambahkan operasi CLI read-only `discover-recent-hashtag-reels`.
+- Jalur pertama menggunakan `hashtag_medias_paginated_gql()` dengan cursor milik GraphQL; fallback kedua menggunakan `hashtag_medias_paginated_v1(..., tab_key="clips")`.
+- Candidate disaring menjadi media video bertipe `clips`, hanya dalam rentang usia yang diminta, dideduplikasi dengan shortcode, dan diurutkan terbaru.
+- Candidate terpilih diperkaya melalui `media_info(..., use_cache=False)` untuk URL, caption, creator, timestamp, views/plays, likes, dan komentar jika tersedia.
+- `like_count=-1` atau hidden-count flag dipertahankan sebagai unavailable, bukan dianggap nol.
+- Total saves hanya dibaca melalui `insights_media()` untuk media milik akun yang sedang terautentikasi. Untuk media publik milik akun lain, `saveCount=null` dan `saveCountStatus=not_exposed_for_public_media`; `viewerHasSaved` adalah boolean milik viewer, bukan jumlah saves.
+- Menambahkan pagination, bounded request delay, batas usia, status sumber, dan penghentian setelah rate-limit/challenge.
+- Operasi terpisah ini tidak mengubah pipeline Autopilot, permission gate, downloader, watermark, queue, atau upload.
+
+### Pengujian
+- Test offline untuk pagination dan urutan terbaru, filter Reels dan usia, metadata counters, private/public save-count distinction, hidden likes, validasi input, serta no-login behavior.
+- Hasil live dari session pengguna masih menunggu. Jangan menyebut discovery berhasil sebelum hasil live memuat kandidat dan URL valid.
+- Tidak ada download atau publikasi Instagram selama implementasi.
+
+
+### Review refinement — read-only integrity and metadata completeness
+- The diagnostic no longer persists updated client settings to the user's local Instagram session file.
+- Output now includes total complete and partial metadata counts, and `sessionPersisted=false`.
+- Unit tests explicitly assert that no session settings are written.
+- CLI interruption output was corrected to print a real newline.
+
+## Verifikasi Termux dan diagnosis endpoint hashtag — 17 Desember 2026
+
+### Git dan kondisi lokal
+- Branch aktif: `feature/watermark-space-grotesk-circle`.
+- Sebelum pull, HEAD lokal `20192cd`; remote telah maju ke `c943ae1`.
+- Pengguna menjalankan `git pull --ff-only origin feature/watermark-space-grotesk-circle`; fast-forward berhasil ke `c943ae1` (`docs(state): record read only metadata scan refinement`).
+- Setelah pull, HEAD lokal dan `origin/feature/watermark-space-grotesk-circle` sama-sama `c943ae1`.
+- `git status -sb` menunjukkan tidak ada perubahan pada file terlacak. Tiga backup lokal tetap untracked dan harus dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- Tidak ada backup atau data pengguna yang dihapus.
+
+### Hasil pengujian lokal
+- `npm run check`: sukses; seluruh target syntax check JavaScript lulus.
+- `npm test`: 147/147 lulus, 0 gagal, 0 skipped.
+- Python unittest seluruh suite: 44/44 lulus.
+- Hasil ini memverifikasi syntax dan perilaku unit/integrasi offline pada working tree lokal setelah fast-forward.
+
+### Hasil diagnosis live Instagram
+- Sesi terdeteksi terautentikasi sebagai `@xarvionex`; dependency `instagrapi 3.2.26`.
+- Pemeriksaan Reels SERP untuk `#mechine`, `#robotic`, `#engine`, `#ai`, dan `#coding`: semua respons `API_STATUS=ok`, `has_more=false`, `reels_serp_modules=[]`, tanpa clip, page index, atau cursor.
+- Pengujian `hashtag_medias_top()`, `hashtag_medias_recent()`, dan `hashtag_medias_reels_v1()` untuk `#robotic`, `#engine`, dan `#coding`: seluruhnya mengembalikan list kosong.
+- Operasi read-only `discover-recent-hashtag-reels` pada tiga hashtag mengembalikan `ClientUnauthorizedError` HTTP 401 pada provider `public_graphql_recent`; fallback `private_mobile_clips` menghasilkan 0 kandidat.
+- Ringkasan live: `metadataCompleteCount=0`, `metadataPartialCount=0`, `publishingPerformed=false`, `sessionPersisted=false`.
+- Tidak ada Reel yang ditemukan oleh percobaan tersebut. Ini tidak membuktikan hashtag tidak memiliki Reel; status endpoint GraphQL adalah unauthorized dan jalur mobile menghasilkan kosong.
+- Tidak ada login ulang, penggantian session, download media, perubahan koleksi Saved Reels, atau publikasi Instagram.
+
+### Interpretasi dan batas
+- Autentikasi akun yang berhasil tidak menjamin setiap endpoint pencarian dapat diakses.
+- HTTP 401 pada GraphQL harus dipertahankan sebagai kegagalan akses `unauthorized`, bukan dinormalisasi menjadi hasil pencarian `empty`.
+- Respons SERP `ok` dengan daftar module kosong tetap dicatat sebagai respons kosong dari endpoint tersebut; jangan menyimpulkan bahwa Instagram tidak memiliki konten untuk hashtag itu.
+- Jangan menyimpulkan shadowban, account restriction, IP ban, atau penyebab jaringan tertentu tanpa bukti independen.
+- Tidak ada alasan untuk meminta login ulang atau menghapus/mengganti file session berdasarkan hasil ini.
+- Permission gate per Reel tetap fail-closed; konten publik atau Saved Reel tidak otomatis memberi izin download, edit, watermark, atau repost.
+
+### Status dan pekerjaan berikutnya
+- Selesai: fast-forward pull, Node syntax check, 147 Node tests, dan 44 Python tests.
+- Terverifikasi terbatas: live discovery berjalan dan mengungkap HTTP 401 pada GraphQL serta hasil kosong pada fallback mobile.
+- Belum selesai: perbaikan klasifikasi error provider dan evaluasi jalur discovery alternatif yang didukung secara sah, tanpa mengakali access controls.
+- Berikutnya: audit penanganan exception pada `discover_recent_hashtag_reels_with_session()`; pastikan HTTP 401 tetap berstatus `unauthorized` pada hasil terstruktur, tidak dianggap `empty`, dan tidak memicu retry agresif.
+- Tambahkan/pertahankan test untuk membedakan `unauthorized`, `rate_limited`, `challenge_required`, `source_unavailable`, dan `empty`.
+- Setelah implementasi, jalankan seluruh Node/Python tests dan CI; baru setelah itu minta smoke test read-only terbatas dari Termux.
+- Tidak ada publikasi Instagram nyata yang dilakukan.
+
+## Klasifikasi error hashtag discovery — 18 Desember 2026
+
+### Git dan perubahan
+- Pengguna melakukan fast-forward Termux dari `c943ae1` ke `c61771d`; branch lokal dan remote sinkron sebelum implementasi.
+- Tiga backup lokal tetap untracked dan tidak diubah:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- Perubahan kode: `python/nexora_instagram_auth/core.py`.
+- Perubahan tes: `python/tests/test_instagram_hashtag_search.py`.
+- Commit core: `02b1b25d330d9d63678a612cfcb2f6cd23915f04`.
+- Commit test dan head branch saat pencatatan: `f14e59365db619ef38a7d29ff7d46a055e29152a`.
+
+### Perilaku baru
+- Discovery mengklasifikasikan kegagalan sebagai `unauthorized` (HTTP 401), `rate_limited` (HTTP 429/throttling), `challenge_required`, atau `source_unavailable`.
+- Respons sukses tanpa kandidat tetap `empty`; tidak disamakan dengan exception provider.
+- Setiap kegagalan provider menghentikan fallback/batch saat itu agar error tidak tertutupi oleh sumber berikutnya.
+- HTTP 401 tidak lagi memicu fallback `private_mobile_clips`.
+- Hasil group dan top-level memuat status terstruktur; flag `stoppedForAccessGuard` dipertahankan untuk unauthorized, rate-limit, dan challenge.
+- Error output tetap terbatas pada exception class/status code/error type yang diizinkan; pesan mentah dan response body tidak diekspos.
+- Tidak ada perubahan pada login, penyimpanan sesi, downloader, permission gate, watermark, antrean, atau worker publikasi.
+
+### Tes dan status verifikasi
+- Ditambahkan tes untuk HTTP 401/no mobile fallback, rate-limit, challenge, network/source failure, dan hasil sukses kosong.
+- Semua tes memakai fake client/offline fixture; tidak menghubungi Instagram, tidak mengubah session, tidak mengunduh media, dan tidak mempublikasikan.
+- GitHub Actions CI run #134, ID `50214040676`, pada head kode `f14e59365db619ef38a7d29ff7d46a055e29152a` selesai dengan conclusion `success`.
+- Kelima job sukses: Python 3.11, 3.12, 3.13 serta Node.js 20 dan 22. Langkah compile, Python offline tests, dependency audit, syntax check, Node unit tests, offline auth diagnostics, dan `pip check` pada job terkait selesai sukses.
+- Tes lokal Termux setelah perubahan ini belum dijalankan.
+- Commit dokumentasi status CI: `0ded3f0d2b10a8a329700a6e5f2afb6b17dfc50a`; branch remote saat pencatatan berada pada commit ini.
+- PR #3 tetap draft/terbuka dan tidak di-merge.
+
+### Berikutnya
+1. Pengguna fast-forward pull branch ini di Termux.
+2. Jalankan Python unit tests, `npm test`, dan `npm run check`.
+3. Jika tes lokal lulus, lakukan hanya smoke test discovery read-only terbatas. Jangan login ulang, ubah session, download, atau publish.
+
+
+
+## Verifikasi Termux setelah klasifikasi error — 18 Desember 2026
+
+### Git dan kondisi lokal
+- Branch aktif: `feature/watermark-space-grotesk-circle`.
+- HEAD lokal: `12088a1` — `docs(state): record successful hashtag error classification CI`.
+- HEAD lokal sama dengan `origin/feature/watermark-space-grotesk-circle`; tidak ada perubahan pada file terlacak.
+- Tiga backup lokal tetap untracked dan wajib dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+
+### Pengujian lokal
+- `npm test`: 147/147 lulus, 0 gagal, 0 skipped.
+- `npm run check`: selesai sukses; pemeriksaan sintaks JavaScript tidak melaporkan error.
+- Python unittest: 48 tes lulus.
+- Total: 195 tes lokal lulus (147 Node.js + 48 Python).
+- Tidak ada file terlacak yang berubah selama verifikasi.
+
+### Smoke test discovery read-only
+- Perintah `discover-recent-hashtag-reels` dijalankan untuk hashtag `#robotic`, limit 2, batas usia 30 hari.
+- Sumber yang digunakan: `instagrapi_3.2.26_paginated_hashtag`.
+- Provider `public_graphql_recent` mengembalikan `ClientUnauthorizedError`, HTTP 401.
+- Hasil terstruktur: `status=unauthorized`, `stoppedForAccessGuard=true`, `rawCount=0`, `candidateCount=0`, `resultCount=0`.
+- Tidak ada fallback mobile setelah HTTP 401; pengaman akses menghentikan discovery.
+- `metadataCompleteCount=0`, `metadataPartialCount=0`.
+- `publishingPerformed=false` dan `sessionPersisted=false`.
+- Tidak ada login ulang, penggantian sesi, download media, atau publikasi Instagram.
+
+### Interpretasi dan tindak lanjut
+- HTTP 401 membuktikan jalur GraphQL yang diuji menolak request saat smoke test; bukan bukti hashtag tidak memiliki Reel.
+- Jangan menyimpulkan shadowban, account restriction, IP ban, atau penyebab lain tanpa bukti independen.
+- Tidak ada dasar untuk menghapus/mengganti sesi atau melakukan login ulang.
+- Klasifikasi error dan penghentian fallback setelah unauthorized telah terverifikasi pada test offline serta smoke test Termux.
+- Status: pengujian lokal selesai; live discovery masih terhambat otorisasi endpoint.
+- Pekerjaan berikutnya: evaluasi jalur discovery alternatif yang didukung secara sah dan tetap menghormati pembatasan akses Instagram. Jangan melakukan retry agresif, rotasi proxy, atau bypass kontrol akses.
+- PR #3 tetap draft/terbuka dan tidak di-merge.
+- Ketiga file backup lokal tidak disentuh.
+- Tidak ada publikasi Instagram nyata.
+
+
+## Audit read-only alternatif Instagram discovery — 18 Desember 2026
+
+### Kondisi Git saat audit
+- Branch kerja: `feature/watermark-space-grotesk-circle`.
+- Commit sebelum catatan audit: `d048d57` (sinkron lokal dan origin menurut output Termux pengguna).
+- File terlacak bersih; tiga backup lokal pengguna tetap untracked dan tidak disentuh.
+- Audit ini hanya membaca source NEXORA dan source/tag resmi `instagrapi 3.2.26`; tidak mengubah kode, config, session, atau data lokal.
+- Tidak ada request live tambahan ke Instagram, download, maupun publikasi.
+
+### Temuan implementasi NEXORA
+- `discover_recent_hashtag_reels_with_session()` mencoba `hashtag_info()`, lalu `hashtag_medias_paginated_gql()` sebagai sumber GraphQL publik.
+- Sumber kedua yang tersedia di code path adalah `hashtag_medias_paginated_v1(..., tab_key="clips")` melalui private/mobile API.
+- Bila provider mengembalikan exception, fungsi menandai error dan menghentikan fallback/batch. Karena itu HTTP 401 tidak memicu request mobile tambahan pada smoke test terakhir.
+- Ini perilaku fail-closed yang disengaja; jangan ubah menjadi fallback otomatis untuk unauthorized.
+- Sumber yang telah dicoba sebelumnya: Reels SERP `fbsearch_reels_v2()` memberi respons sukses dengan module kosong; jalur hashtag legacy/mobile yang diuji sebelumnya juga memberi hasil kosong. Hasil kosong tersebut tidak membuktikan tidak ada Reel.
+
+### Temuan source upstream instagrapi 3.2.26
+- Tag source `3.2.26` memiliki `hashtag_medias_paginated_gql()` (public GraphQL) dan `hashtag_medias_paginated_v1()` (private/mobile; tab `top`, `recent`, `clips`). Keduanya sudah tersedia dalam library dan bukan endpoint baru.
+- `fbsearch_reels_v2(query)` menggunakan private endpoint `fbsearch/reels_serp/`; endpoint ini telah diuji sebelumnya oleh NEXORA dan menghasilkan SERP kosong.
+- **Alternatif yang belum diuji live:** `media_search(query, amount)` memakai private endpoint `fbsearch/top_serp/` (tab Top/blended), mengembalikan objek Media, dan mendukung cursor pagination dengan penghentian saat cursor berulang/tidak tersedia. Ini pencarian keyword/top, bukan pencarian hashtag recent yang setara; hasil perlu difilter ke video/Reel dan diperiksa relevansinya. Ini kandidat uji read-only paling masuk akal berikutnya dalam instagrapi.
+- `search_hashtags(query)` hanya mencari entitas/ID hashtag; bukan mengambil media.
+- `fbsearch_topsearch_flat(query)` menghasilkan entri blended seperti akun dan hashtag; bukan pengganti langsung feed media.
+- Saved Reels tetap hanya sumber koleksi akun pengguna sendiri, bukan discovery publik lintas akun.
+
+### Alternatif resmi Meta
+- Meta Instagram Graph API menyediakan jalur hashtag search terkelola melalui Facebook Login/Instagram professional account dan fitur akses konten publik yang memerlukan peninjauan aplikasi. Ini bukan pengganti langsung untuk session CAA `instagrapi`.
+- Panduan teknis terkini yang ditinjau menyebut batas 30 hashtag unik per akun dalam rolling 7 hari; endpoint recent media terbatas pada media publik dan bukan katalog lengkap Reels. Perlu verifikasi ulang terhadap dokumentasi Meta saat implementasi karena ketentuan dapat berubah.
+- Meta Content Library API dapat mencari postingan publik berdasarkan teks dan memfilter video termasuk Reels, tetapi ditujukan untuk riset melalui Secure Research Environment; indeks pencarian tidak mencari tag/hashtag sebagai metadata. Tidak cocok sebagai backend operasional downloader NEXORA.
+
+### Rekomendasi dan status
+- Jangan mengganti atau mengulang GraphQL 401.
+- Langkah eksperimen berikutnya: satu kali uji read-only terukur menggunakan `media_search("robotic", amount=3)` (keyword biasa, bukan hashtag), hanya bila pengguna setuju. Catat status endpoint, jumlah hasil, tipe media, dan metadata yang tersedia. Jangan download, watermark, enqueue, atau publish.
+- Jika Top SERP juga kosong/ditolak, hentikan percobaan API private tambahan dan evaluasi integrasi resmi Meta Graph API sebagai opsi terpisah dengan prasyarat aplikasi dan izin yang jelas.
+- Tidak ada perubahan runtime pada audit ini; semua 195 test lokal sebelumnya tetap merupakan hasil terakhir yang terverifikasi.
+- PR #3 tetap draft/terbuka dan tidak di-merge.
+
+## Klasifikasi respons HTTP 2xx dengan kegagalan schema SDK — 19 Desember 2026
+
+### Temuan
+- Pengujian read-only melalui session lokal menerima respons HTTP 200 berbentuk dictionary dengan key `clear_client_cache`, `has_more`, `list`, `page_token`, `rank_token`, dan `status`.
+- `list` kosong, `page_token=null`, dan payload tidak memiliki `media_grid` yang diwajibkan validator `instagrapi 3.2.26`.
+- Saat wrapper discovery menangkap `PrivateError` HTTP 200, klasifikasi lama mereduksinya menjadi `source_unavailable`. Status ini tidak membedakan kegagalan schema/format respons dari gangguan jaringan atau hasil kosong.
+
+### Perubahan
+- Menambahkan status `response_unexpected` untuk `PrivateError`, `ValidationError`, atau `SchemaError` yang terkait respons HTTP 2xx.
+- Status tersebut tetap berbeda dari `empty`, `unauthorized`, `rate_limited`, `challenge_required`, dan `source_unavailable`.
+- Tidak mengadaptasi `list` menjadi objek media karena pengujian live yang tersedia menghasilkan list kosong dan belum menyediakan contoh item yang valid.
+- Tidak menambahkan retry, tidak mengubah endpoint, session, permission gate, downloader, watermark, queue, atau publisher.
+
+### Tes dan verifikasi
+- Menambahkan tes regresi offline untuk `PrivateError` HTTP 200; tes memastikan status `response_unexpected`, tidak mengaktifkan fallback mobile, dan tidak menyimpan session.
+- Verifikasi CI dan Termux menunggu setelah commit.
+- Tidak ada request Instagram tambahan, download, queue mutation, atau publikasi nyata selama revisi ini.
+
+### Git dan backup
+- Branch: `feature/watermark-space-grotesk-circle`.
+- Tiga backup lokal pengguna tetap tidak disentuh.
+
+
+## Audit lanjutan discovery dan evaluasi API resmi Meta — 19 Desember 2026
+
+### Git dan verifikasi
+- Branch: `feature/watermark-space-grotesk-circle`.
+- HEAD yang diaudit: `286707ae69ec38fd45368b8d3d34a6274259d296` (`docs(state): record unexpected discovery response handling`).
+- PR #3 tetap open, draft, dan belum di-merge.
+- GitHub Actions CI run #140, ID `50483224713`, pada HEAD tersebut selesai dengan conclusion `success`.
+- Pengguna mengonfirmasi bahwa pull Termux sudah cocok dengan HEAD dan pemeriksaan lokal berjalan baik; output rinci tes lokal tidak disalin ke catatan ini.
+- Tiga backup lokal pengguna tetap harus dipertahankan dan tidak disentuh:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+
+### Temuan discovery
+- Percobaan read-only `media_search("robotic", amount=3)` yang tercatat menghasilkan HTTP 200 tetapi SDK mengembalikan `PrivateError`; diagnosis payload menunjukkan `list=[]`, `page_token=null`, dan tidak ada `media_grid` yang diharapkan validator SDK.
+- Klasifikasi `response_unexpected` sudah ditambahkan dan diuji offline; hasil ini tidak boleh disebut sebagai hasil pencarian kosong atau gangguan jaringan.
+- Jalur GraphQL hashtag sebelumnya menghasilkan HTTP 401; jalur tersebut tetap dihentikan oleh access guard.
+- Tidak ada alasan teknis untuk mengulang private endpoint, menambah retry agresif, merotasi proxy, atau mengakali access controls.
+
+### Evaluasi jalur resmi Meta
+- Dokumentasi Meta/Postman menjelaskan Instagram API dengan Facebook Login untuk akun Instagram Professional (Business/Creator) yang terhubung ke Facebook Page; koleksi tersebut mencakup pencarian media ber-hashtag.
+- Changelog Meta menjelaskan Instagram API dengan Instagram Login sebagai jalur terpisah dengan permission `instagram_business_*`; jangan menganggap jalur Instagram Login otomatis menyediakan hashtag search.
+- Implementasi resmi memerlukan app Meta, user access token, Instagram Professional account yang memenuhi prasyarat, dan permission/akses fitur yang sesuai. Persyaratan App Review/Advanced Access dan ketersediaan fitur perlu diperiksa pada konfigurasi aplikasi Meta aktual sebelum implementasi.
+- Belum ada adapter Graph API di branch ini. Belum ada perubahan kode, konfigurasi, session, queue, atau data pada audit tahap ini.
+- Meta Content Library bukan pengganti backend operasional NEXORA; dokumentasinya menempatkan akses API dalam Secure Research Environment.
+
+### Status dan langkah berikutnya
+- Selesai: audit ulang GitHub/PR/CI; evaluasi dokumentasi resmi Meta; keputusan untuk tidak melanjutkan percobaan private endpoint.
+- Tertunda: konfirmasi apakah akun Instagram target adalah Professional (Business/Creator) dan terhubung ke Facebook Page yang dapat diakses pemilik.
+- Setelah prasyarat akun dikonfirmasi: rancang adapter opsional Meta Graph API terpisah dari session `instagrapi`, dengan token hanya di environment lokal/secret store, response schema validation, pagination, rate-limit handling, dan offline tests.
+- Jangan memasukkan token, App Secret, atau kredensial ke GitHub. Jangan mengubah jalur autentikasi yang sudah ada.
+- Tidak ada download media, queue mutation, atau publikasi Instagram nyata dalam tahap audit ini.
+
+
+## Permission Gate toggle untuk debugging — 19 Desember 2026
+
+### Perubahan implementasi
+- Menambahkan permission.enabled dengan default true. Migrasi konfigurasi lama menambahkan default aktif tanpa menimpa nilai false eksplisit milik pengguna.
+- Menambahkan perintah permission disable / permission enable serta alias off / on. permission status menampilkan status gate, jumlah record izin, dan lokasi audit.
+- Mode bypass hanya melewati pemeriksaan persetujuan per Reel. Filter relevansi, validasi metadata/media, deduplikasi, dan validasi jalur tetap berjalan.
+- Setiap perubahan mode dan setiap penggunaan bypass dicatat pada JSONL lokal melalui permission.auditFile. File permission registry dapat diarahkan melalui permission.storeFile agar test memakai fixture terisolasi.
+- Pemeriksaan gate diterapkan pada discovery Autopilot, pipeline, download Reel langsung, penambahan antrean, persetujuan job, serta pemeriksaan ulang sebelum scheduled upload.
+- Saat Gate OFF, Autopilot LIVE/queue-only dan download langsung yang akan mengunggah ditolak. Debugging dibatasi pada dry-run, pipeline yang menghasilkan pending_approval, atau download --no-upload.
+- Job antrean yang disiapkan ketika bypass aktif tetap pending_approval. Job tidak dapat disetujui ketika Gate OFF; setelah Gate ON, izin sah per Reel tetap diwajibkan.
+- Status gate dibaca ulang dari config sebelum operasi sensitif sehingga Autopilot yang sedang berjalan dapat mendeteksi toggle dari proses CLI lain.
+- Upload file lokal manual tanpa URL sumber tidak dapat dikaitkan dengan record izin Reel; batas ini didokumentasikan.
+- Backup pengguna tidak diubah atau dihapus.
+
+### File perubahan
+- src/cli.js
+- src/instagram-permission.js
+- src/instagram-candidate-gate.js
+- config/config.example.json
+- tests/instagram-permission.test.js
+- tests/instagram-candidate-gate.test.js
+- tests/instagram-queue-cli.integration.test.js
+- tests/instagram-permission-toggle.integration.test.js
+- README.md
+- PROJECT_STATE.md
+
+### Verifikasi
+- Test lokal belum dijalankan pada sesi ini. GitHub Actions perlu menjadi verifikasi berikutnya setelah commit.
+- Test integrasi menggunakan fixture lokal; tidak ada unduhan live, perubahan antrean produksi, atau publikasi Instagram sungguhan.
+
+
+### Hasil verifikasi CI — 19 Desember 2026
+- Perbaikan fixture relevansi: `e216a200f86301d20266d65a3a6be6764c18f723` menghapus keyword konfigurasi dari teks fixture kandidat irrelevant. Tidak mengubah perilaku produksi.
+- GitHub Actions run #144: https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/50490731974
+- Hasil keseluruhan: **success** untuk seluruh 5 job.
+- Node.js 20 dan 22: masing-masing 150/150 unit tests lulus, syntax check lulus, dependency audit lulus (0 vulnerabilities), dan offline authentication diagnostics lulus.
+- Python 3.11, 3.12, dan 3.13: masing-masing 49 unit tests lulus; compile module, instalasi dependency, dan `pip check` lulus.
+- Pengujian Permission Gate toggle menggunakan config, permission registry, audit log, antrean, dan media fixture terisolasi. Tidak ada publikasi Instagram nyata.
+- Status PR #3 tetap terbuka dan tidak di-merge.
+- Status lokal pengguna pada awal pekerjaan: branch lokal HEAD `286707a`, tracking branch saat itu sama; tiga file backup untracked tetap harus dipertahankan. Branch GitHub terbaru saat catatan ini dibuat adalah `e216a200f86301d20266d65a3a6be6764c18f723`.
+- Langkah pengguna berikutnya: fast-forward pull branch, jalankan `npm ci`, `npm test`, `npm run check`, lalu `node src/cli.js permission status`. Jangan jalankan `git clean` atau hapus file backup.

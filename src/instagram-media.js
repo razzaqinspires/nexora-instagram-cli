@@ -29,7 +29,18 @@ export async function downloadWithSavedSession(rawUrl, config, root, print = con
   if (!files.length) throw new Error('Python session provider returned no existing media files.');
   files.forEach(file => print(`[OK] ${path.basename(file)}`));
   print(`[SESSION] Download berhasil melalui instagrapi CAA untuk @${result.username || 'akun aktif'}.`);
-  return { files, caption: result.caption || '' };
+  if (result.metadataPath) print(`[METADATA] ${result.metadataPath}`);
+  if (result.captionPath) print(`[CAPTION] Teks lengkap disimpan: ${result.captionPath}`);
+  const hashtags = Array.isArray(result.hashtags) ? result.hashtags : [];
+  print(`[HASHTAGS] ${hashtags.length} hashtag berhasil diekstrak.`);
+  return {
+    files,
+    caption: result.caption || '',
+    hashtags,
+    metadataPath: result.metadataPath || '',
+    captionPath: result.captionPath || '',
+    sourceMetadata: result.sourceMetadata || null
+  };
 }
 
 export async function fetchInstagramSourceCaption(rawUrl, config, root) {
@@ -41,6 +52,62 @@ export async function fetchInstagramSourceCaption(rawUrl, config, root) {
     operation: 'Instagram caption lookup'
   });
   return result.caption || '';
+}
+
+export async function searchInstagramHashtagReels(hashtags, config, root) {
+  if (config.session?.enabled !== true
+    || config.session?.autoRestore !== true
+    || config.search?.useAuthenticatedHashtagSearch !== true) return null;
+  if (!Array.isArray(hashtags) || hashtags.length === 0) return null;
+  if (!fs.existsSync(getPythonSessionPath(root))) return null;
+
+  const limit = Math.min(50, Math.max(1, Number(config.discovery?.candidatesPerHashtag) || 8));
+  const delayMs = Math.min(60_000, Math.max(1000, Number(config.search.authenticatedHashtagDelayMs) || 5000));
+  const timeoutMs = Math.max(
+    Number(config.search.timeoutMs) || 20_000,
+    (hashtags.length - 1) * delayMs + 60_000
+  );
+  const result = await runPythonInstagram('search-hashtag-reels', [
+    '--hashtags',
+    ...hashtags,
+    '--limit', String(limit),
+    '--delay-ms', String(delayMs)
+  ], {
+    root,
+    timeoutMs,
+    operation: 'Instagram authenticated hashtag Reel search'
+  });
+
+  return {
+    authenticatedAs: result.username || '',
+    hashtags: Array.isArray(result.hashtags) ? result.hashtags : []
+  };
+}
+
+export async function listInstagramSavedReels(config, root) {
+  if (config.session?.enabled !== true || config.session?.autoRestore !== true) return null;
+  if (config.discovery?.savedReels?.enabled !== true) return null;
+  if (!fs.existsSync(getPythonSessionPath(root))) return null;
+
+  const limit = Math.min(50, Math.max(1, Number(config.discovery.savedReels.limit) || 20));
+  const result = await runPythonInstagram('list-saved-reels', [
+    '--limit', String(limit)
+  ], {
+    root,
+    timeoutMs: Math.max(Number(config.search?.timeoutMs) || 20_000, 60_000),
+    operation: 'Instagram saved Reels listing'
+  });
+
+  return {
+    authenticatedAs: result.username || '',
+    collectionCount: Number(result.collectionCount || 0),
+    scannedCollectionCount: Number(result.scannedCollectionCount || 0),
+    inspectedCount: Number(result.inspectedCount || 0),
+    resultCount: Number(result.resultCount || 0),
+    skippedCount: Number(result.skippedCount || 0),
+    status: result.status || 'empty',
+    results: Array.isArray(result.results) ? result.results : []
+  };
 }
 
 export async function searchInstagramUsers(query, config, root) {
