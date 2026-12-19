@@ -91,7 +91,7 @@ test('gate does not mutate candidates or permission records', () => {
 
 test('disabled permission gate bypasses only permission decisions and preserves relevance filtering', () => {
   const relevant = { url: 'https://www.instagram.com/reel/DebugBypassFixture01/', source: 'hashtag', hashtag: '#robotic', title: 'Robotics debug fixture', caption: '', timestamp: now / 1000, isVideo: true };
-  const irrelevant = { url: 'https://www.instagram.com/reel/DebugBypassFixture02/', source: 'hashtag', hashtag: '#cooking', title: 'Weekend cooking', caption: 'A cooking video with no robotics context', timestamp: now / 1000, isVideo: true };
+  const irrelevant = { url: 'https://www.instagram.com/reel/DebugBypassFixture02/', source: 'hashtag', hashtag: '#cooking', title: 'Weekend cooking', caption: 'A home cooking video with no technical topics', timestamp: now / 1000, isVideo: true };
   const result = gateDiscoveryCandidates([relevant, irrelevant], { hashtags, keywords, permissionRecords: [], permissionEnabled: false, now });
   assert.deepEqual(result.permissionSummary, { permitted: 0, blocked: 0, bypassed: 1 });
   assert.deepEqual(result.permittedCandidates.map(item => item.url), [relevant.url]);
