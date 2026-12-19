@@ -647,3 +647,37 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 ### Git dan backup
 - Branch: `feature/watermark-space-grotesk-circle`.
 - Tiga backup lokal pengguna tetap tidak disentuh.
+
+
+## Audit lanjutan discovery dan evaluasi API resmi Meta — 19 Desember 2026
+
+### Git dan verifikasi
+- Branch: `feature/watermark-space-grotesk-circle`.
+- HEAD yang diaudit: `286707ae69ec38fd45368b8d3d34a6274259d296` (`docs(state): record unexpected discovery response handling`).
+- PR #3 tetap open, draft, dan belum di-merge.
+- GitHub Actions CI run #140, ID `50483224713`, pada HEAD tersebut selesai dengan conclusion `success`.
+- Pengguna mengonfirmasi bahwa pull Termux sudah cocok dengan HEAD dan pemeriksaan lokal berjalan baik; output rinci tes lokal tidak disalin ke catatan ini.
+- Tiga backup lokal pengguna tetap harus dipertahankan dan tidak disentuh:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+
+### Temuan discovery
+- Percobaan read-only `media_search("robotic", amount=3)` yang tercatat menghasilkan HTTP 200 tetapi SDK mengembalikan `PrivateError`; diagnosis payload menunjukkan `list=[]`, `page_token=null`, dan tidak ada `media_grid` yang diharapkan validator SDK.
+- Klasifikasi `response_unexpected` sudah ditambahkan dan diuji offline; hasil ini tidak boleh disebut sebagai hasil pencarian kosong atau gangguan jaringan.
+- Jalur GraphQL hashtag sebelumnya menghasilkan HTTP 401; jalur tersebut tetap dihentikan oleh access guard.
+- Tidak ada alasan teknis untuk mengulang private endpoint, menambah retry agresif, merotasi proxy, atau mengakali access controls.
+
+### Evaluasi jalur resmi Meta
+- Dokumentasi Meta/Postman menjelaskan Instagram API dengan Facebook Login untuk akun Instagram Professional (Business/Creator) yang terhubung ke Facebook Page; koleksi tersebut mencakup pencarian media ber-hashtag.
+- Changelog Meta menjelaskan Instagram API dengan Instagram Login sebagai jalur terpisah dengan permission `instagram_business_*`; jangan menganggap jalur Instagram Login otomatis menyediakan hashtag search.
+- Implementasi resmi memerlukan app Meta, user access token, Instagram Professional account yang memenuhi prasyarat, dan permission/akses fitur yang sesuai. Persyaratan App Review/Advanced Access dan ketersediaan fitur perlu diperiksa pada konfigurasi aplikasi Meta aktual sebelum implementasi.
+- Belum ada adapter Graph API di branch ini. Belum ada perubahan kode, konfigurasi, session, queue, atau data pada audit tahap ini.
+- Meta Content Library bukan pengganti backend operasional NEXORA; dokumentasinya menempatkan akses API dalam Secure Research Environment.
+
+### Status dan langkah berikutnya
+- Selesai: audit ulang GitHub/PR/CI; evaluasi dokumentasi resmi Meta; keputusan untuk tidak melanjutkan percobaan private endpoint.
+- Tertunda: konfirmasi apakah akun Instagram target adalah Professional (Business/Creator) dan terhubung ke Facebook Page yang dapat diakses pemilik.
+- Setelah prasyarat akun dikonfirmasi: rancang adapter opsional Meta Graph API terpisah dari session `instagrapi`, dengan token hanya di environment lokal/secret store, response schema validation, pagination, rate-limit handling, dan offline tests.
+- Jangan memasukkan token, App Secret, atau kredensial ke GitHub. Jangan mengubah jalur autentikasi yang sudah ada.
+- Tidak ada download media, queue mutation, atau publikasi Instagram nyata dalam tahap audit ini.
