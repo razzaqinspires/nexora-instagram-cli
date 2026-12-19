@@ -47,7 +47,7 @@ test('relevant candidates pass only with a valid per-Reel permission record', ()
   });
 
   assert.deepEqual(result.relevanceSummary, { relevant: 6, irrelevant: 0, uncertain: 0 });
-  assert.deepEqual(result.permissionSummary, { permitted: 2, blocked: 4 });
+  assert.deepEqual(result.permissionSummary, { permitted: 2, blocked: 4, bypassed: 0 });
   assert.deepEqual(result.permittedCandidates.map(item => item.url), [urls.hashtag, urls.irrelevant]);
   assert.deepEqual(result.relevantCandidates.map(item => item.url), [
     urls.hashtag,
@@ -86,4 +86,15 @@ test('gate does not mutate candidates or permission records', () => {
   assert.equal(result.permittedCandidates[0], candidate);
   assert.equal(candidate.caption, '');
   assert.equal(record.status, 'approved');
+});
+
+
+test('disabled permission gate bypasses only permission decisions and preserves relevance filtering', () => {
+  const relevant = { url: 'https://www.instagram.com/reel/DebugBypassFixture01/', source: 'hashtag', hashtag: '#robotic', title: 'Robotics debug fixture', caption: '', timestamp: now / 1000, isVideo: true };
+  const irrelevant = { url: 'https://www.instagram.com/reel/DebugBypassFixture02/', source: 'saved_reels', title: 'Weekend cooking', caption: 'A cooking video with no robotics context', timestamp: now / 1000, isVideo: true };
+  const result = gateDiscoveryCandidates([relevant, irrelevant], { hashtags, keywords, permissionRecords: [], permissionEnabled: false, now });
+  assert.deepEqual(result.permissionSummary, { permitted: 0, blocked: 0, bypassed: 1 });
+  assert.deepEqual(result.permittedCandidates.map(item => item.url), [relevant.url]);
+  assert.deepEqual(result.decisions.map(item => item.status), ['bypassed', 'irrelevant']);
+  assert.equal(result.decisions[0].permission.reason, 'permission_gate_disabled');
 });

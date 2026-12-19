@@ -31,7 +31,7 @@ import { normalizeHashtags, isInstagramReelUrl, rankVideoCandidates } from './in
 import { shouldUsePublicHashtagFallback } from './instagram-discovery-fallback.js';
 import { classifySearchError, summarizeSearchAttempts } from './search-diagnostics.js';
 import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
-import { normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
+import { findVideoPermission, isPermissionGateEnabled, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
@@ -161,11 +161,13 @@ function loadConfig() {
   const needsHashtagSearchMigration = config.search?.useAuthenticatedHashtagSearch == null || config.search?.authenticatedHashtagDelayMs == null;
   const needsSavedReelsMigration = config.discovery?.savedReels?.enabled == null || config.discovery?.savedReels?.limit == null;
   const needsRelevanceMigration = config.discovery?.relevance?.enabled == null || !Array.isArray(config.discovery?.relevance?.keywords) || config.discovery?.relevance?.minMatches == null;
+  const needsPermissionMigration = config.permission?.enabled === undefined || config.permission?.auditFile === undefined || config.permission?.storeFile === undefined;
   const versionState = applyApplicationVersion(config, APP_VERSION);
   const needsVersionUpdate = versionState.changed;
   const hasLegacyTrackedUsername = typeof config.session?.username === 'string' && config.session.username.length > 0;
   if (config.session && Object.hasOwn(config.session, 'username')) delete config.session.username;
   config.download ??= {};
+  config.permission = { enabled: true, auditFile: './data/permission-bypass-audit.jsonl', storeFile: './data/creator-permissions.json', ...(config.permission || {}) };
   config.search = { useAuthenticatedHashtagSearch: true, authenticatedHashtagDelayMs: 5000, ...(config.search || {}) };
   config.discovery = { enabled: true, hashtags: ['#mechine', '#robotic', '#engine', '#ai', '#coding'], maxAgeDays: 30, candidatesPerHashtag: 8, maxPerRun: 3, historyFile: './data/discovery-seen.json', ...(config.discovery || {}) };
   config.discovery.savedReels = { enabled: true, limit: 20, ...(config.discovery.savedReels || {}) };
@@ -236,7 +238,7 @@ function loadConfig() {
     config.publish.confirmBeforeUpload = false;
   }
   validateConfig(config);
-  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsHashtagSearchMigration || needsSavedReelsMigration || needsRelevanceMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
+  if (needsAutoUploadMigration || needsBrandingMigration || needsCleanupMigration || needsCaptionMigration || needsDiscoveryMigration || needsSchedulerMigration || needsWatermarkLockupMigration || needsWatermarkTypographyMigration || needsWatermarkCircleMigration || needsWatermarkPolishMigration || needsHashtagSearchMigration || needsSavedReelsMigration || needsRelevanceMigration || needsPermissionMigration || needsVersionUpdate || hasLegacyTrackedUsername) saveConfig(config);
   return config;
 }
 
@@ -250,6 +252,9 @@ function validateConfig(config) {
   if (!config || typeof config !== 'object') {
     throw new Error('Format konfigurasi harus berupa JSON object.');
   }
+  if (typeof config.permission?.enabled !== 'boolean') throw new Error('permission.enabled harus boolean.');
+  if (typeof config.permission?.auditFile !== 'string' || !config.permission.auditFile.trim()) throw new Error('permission.auditFile harus berupa path file audit yang valid.');
+  if (typeof config.permission?.storeFile !== 'string' || !config.permission.storeFile.trim()) throw new Error('permission.storeFile harus berupa path file permission yang valid.');
   const allowedKinds = ['keyword', 'hashtag', 'username', 'url'];
   if (!allowedKinds.includes(config.target?.kind)) {
     throw new Error(`target.kind harus salah satu dari: ${allowedKinds.join(', ')}`);
@@ -782,8 +787,52 @@ async function inspectCandidateVideo(url, hashtag, config) {
   }
 }
 
-function loadPermissionStore() {
-  const file = assertProjectStoragePath(path.join(ROOT, 'data', 'creator-permissions.json'), 'permission.store');
+function refreshPermissionGateState(config) {
+  let latest;
+  try {
+    const configPath = assertProjectStoragePath(CONFIG_PATH, 'config.path');
+    const stat = fs.lstatSync(configPath);
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('config harus berupa file biasa.');
+    latest = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  } catch (error) {
+    throw new Error('Tidak dapat membaca ulang status Permission Gate dari config: ' + error.message);
+  }
+  const enabled = latest?.permission?.enabled;
+  if (enabled !== undefined && typeof enabled !== 'boolean') throw new Error('permission.enabled pada config terbaru harus boolean.');
+  config.permission.enabled = enabled === undefined ? true : enabled;
+  return isPermissionGateEnabled(config);
+}
+
+function getPermissionAuditFile(config) {
+  return assertProjectStoragePath(resolveFromRoot(config.permission.auditFile), 'permission.auditFile');
+}
+
+function appendPermissionAudit(config, event, operation, url = null, reason = '') {
+  const file = getPermissionAuditFile(config);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const record = { timestamp: new Date().toISOString(), event, operation, url: normalizePermissionUrl(url), reason };
+  const descriptor = fs.openSync(file, 'a', 0o600);
+  try { fs.writeSync(descriptor, JSON.stringify(record) + '\n'); fs.fsyncSync(descriptor); }
+  finally { fs.closeSync(descriptor); }
+  return file;
+}
+
+function assertVideoPermissionForUse(config, rawUrl, operation) {
+  const url = normalizePermissionUrl(rawUrl);
+  if (!url) return { approved: true, skipped: true, reason: 'not_a_supported_reel' };
+  if (!refreshPermissionGateState(config)) {
+    appendPermissionAudit(config, 'bypassed', operation, url, 'permission.enabled=false');
+    print('[PERMISSION BYPASS] ' + operation + ': ' + url + ' · debugging mode aktif; tercatat di audit lokal.');
+    return { approved: true, bypassed: true, reason: 'permission_gate_disabled', url };
+  }
+  const permission = findVideoPermission(loadPermissionStore(config).data.records, url);
+  if (!permission.approved) throw new Error('Izin penggunaan Reel tidak valid: ' + permission.reason + '. Operasi ' + operation + ' dibatalkan.');
+  print('[PERMISSION] ' + operation + ': izin valid (' + permission.reason + ').');
+  return permission;
+}
+
+function loadPermissionStore(config) {
+  const file = assertProjectStoragePath(resolveFromRoot(config.permission.storeFile), 'permission.storeFile');
   if (!fs.existsSync(file)) return { file, data: { schemaVersion: 1, records: [] } };
   let parsed;
   try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -797,35 +846,48 @@ function savePermissionStore(store) {
   writeJsonAtomically(store.file, store.data);
 }
 
-function handlePermissionCommand(args) {
-  const store = loadPermissionStore();
+function handlePermissionCommand(args, config) {
   const action = args[0] || 'status';
+  if (['enable', 'on', 'disable', 'off'].includes(action)) {
+    if (args.length !== 1) throw new Error('Gunakan: permission enable | permission disable tanpa argumen tambahan.');
+    const enabled = action === 'enable' || action === 'on';
+    config.permission.enabled = enabled;
+    getPermissionAuditFile(config);
+    saveConfig(config);
+    const auditFile = appendPermissionAudit(config, enabled ? 'gate_enabled' : 'gate_disabled', 'permission ' + action, null, enabled ? 'explicitly_enabled' : 'debug_bypass_enabled');
+    if (enabled) print('[PERMISSION GATE] ENABLED. Pemeriksaan izin per Reel kembali diwajibkan.');
+    else {
+      print('[PERMISSION GATE] DISABLED — DEBUG BYPASS AKTIF.');
+      print('[WARNING] Pemeriksaan izin pemilik konten akan dilewati pada jalur yang dilindungi. Gunakan hanya untuk debugging pada konten milik sendiri/berlisensi/fixture.');
+      print('[SAFETY] Autopilot LIVE dan publikasi langsung dari perintah download ditolak saat bypass aktif. Gunakan dry-run atau download --no-upload.');
+    }
+    print('[AUDIT] ' + path.relative(ROOT, auditFile));
+    return;
+  }
   if (action === 'status' || action === 'list') {
-    print(`[PERMISSION] ${store.data.records.length} catatan izin video.`);
+    const enabled = refreshPermissionGateState(config);
+    const store = loadPermissionStore(config);
+    print('[PERMISSION GATE] ' + (enabled ? 'ENABLED' : 'DISABLED — DEBUG BYPASS'));
+    print('[PERMISSION] ' + store.data.records.length + ' catatan izin video.');
+    print('[AUDIT] ' + path.relative(ROOT, getPermissionAuditFile(config)));
+    if (!enabled) print('[WARNING] Bypass aktif; autopilot live dan approval antrean dinonaktifkan sampai gate diaktifkan kembali.');
     for (const item of store.data.records) {
       const result = findVideoPermission(store.data.records, item.url);
-      print(`${item.status.toUpperCase().padEnd(9)} ${item.url} · ${result.reason}`);
+      print(item.status.toUpperCase().padEnd(9) + ' ' + item.url + ' · ' + result.reason);
     }
     return;
   }
+  const store = loadPermissionStore(config);
   if (action === 'approve') {
     const url = normalizePermissionUrl(args[1]);
     const evidenceIndex = args.indexOf('--evidence');
     const byIndex = args.indexOf('--by');
     const evidence = evidenceIndex >= 0 ? args[evidenceIndex + 1] : '';
     const approvedBy = byIndex >= 0 ? args[byIndex + 1] : '';
-    if (!url || !evidence || !approvedBy) {
-      throw new Error('Gunakan: node src/cli.js permission approve <reel-url> --evidence <referensi-bukti-izin> --by <owner-id>');
-    }
-    const record = {
-      url, status: 'approved', evidence: String(evidence).trim(),
-      approvedBy: String(approvedBy).trim(),
-      scopes: ['download', 'edit', 'watermark', 'repost'],
-      approvedAt: new Date().toISOString(), expiresAt: null
-    };
+    if (!url || !evidence || !approvedBy) throw new Error('Gunakan: node src/cli.js permission approve <reel-url> --evidence <referensi-bukti-izin> --by <owner-id>');
+    const record = { url, status: 'approved', evidence: String(evidence).trim(), approvedBy: String(approvedBy).trim(), scopes: ['download', 'edit', 'watermark', 'repost'], approvedAt: new Date().toISOString(), expiresAt: null };
     const existing = store.data.records.findIndex(item => normalizePermissionUrl(item.url) === url);
-    if (existing >= 0) store.data.records[existing] = record;
-    else store.data.records.push(record);
+    if (existing >= 0) store.data.records[existing] = record; else store.data.records.push(record);
     savePermissionStore(store);
     print('[PERMISSION] Izin video dicatat berdasarkan attestasi owner. Pastikan referensi bukti benar-benar berisi persetujuan yang mencakup download, edit, watermark, dan repost.');
     return;
@@ -838,10 +900,10 @@ function handlePermissionCommand(args) {
     record.status = action === 'revoke' ? 'revoked' : 'rejected';
     record.updatedAt = new Date().toISOString();
     savePermissionStore(store);
-    print(`[PERMISSION] Izin ${action === 'revoke' ? 'dicabut' : 'ditolak'}.`);
+    print('[PERMISSION] Izin ' + (action === 'revoke' ? 'dicabut.' : 'ditolak.'));
     return;
   }
-  throw new Error('Gunakan: permission status | permission approve <reel-url> --evidence <ref> --by <owner> | permission revoke <reel-url>');
+  throw new Error('Gunakan: permission status | permission enable | permission disable | permission approve <reel-url> --evidence <ref> --by <owner> | permission revoke <reel-url>');
 }
 
 function loadDiscoveryHistory(config) {
@@ -969,6 +1031,7 @@ function scheduleLocalUpload(args, config) {
 
   const sourceUrl = normalizeUrl(sourceArgument, config);
   if (!isInstagramReelUrl(sourceUrl)) throw new Error('--source-url harus berupa URL Instagram Reel HTTPS yang valid.');
+  const sourcePermission = assertVideoPermissionForUse(config, sourceUrl, 'queue_add');
   if (caption.length > 2200) throw new Error('Caption maksimal 2200 karakter.');
 
   const delayMs = parseScheduleDelay(delayArgument);
@@ -989,7 +1052,7 @@ function scheduleLocalUpload(args, config) {
     sourceCaption: caption,
     rawFile: relativeProjectPath(rawFile),
     editedFile: relativeProjectPath(editedFile),
-    status: 'queued',
+    status: sourcePermission.bypassed ? 'pending_approval' : 'queued',
     attempts: 0,
     manualSchedule: true,
     preserveFiles: args.includes('--keep-files'),
@@ -1007,6 +1070,7 @@ function scheduleLocalUpload(args, config) {
   savePublishingQueue(queue, config);
   const second = String(local.second).padStart(2, '0');
   print('[SCHEDULED] Upload satu-kali masuk antrean: ' + job.date + ' ' + job.time + ':' + second + ' ' + job.timeZone + '.');
+  if (sourcePermission.bypassed) print('[PUBLISH HOLD] Job bypass disimpan sebagai pending_approval; aktifkan Permission Gate dan validasi izin sebelum menyetujui job.');
   print('[SCHEDULED] Target file: ' + path.relative(ROOT, editedFile));
   print('[SCHEDULED] ID: ' + job.id.slice(0, 8) + ' · waktu tunda: ' + delayArgument + (job.preserveFiles ? ' · file dipertahankan' : ''));
   print('[NEXT] Jalankan: node src/cli.js autopilot --queue-only');
@@ -1075,6 +1139,17 @@ async function publishDueQueueJobs(config, queue, history) {
       continue;
     }
 
+    try {
+      if (!refreshPermissionGateState(config)) throw new Error('permission_gate_disabled');
+      const permission = findVideoPermission(loadPermissionStore(config).data.records, job.url);
+      if (!permission.approved) throw new Error(permission.reason);
+    } catch (error) {
+      job.status = 'pending_approval';
+      job.lastError = 'Permission Gate menahan publikasi: ' + error.message + '. Aktifkan gate dan pastikan izin valid sebelum approval.';
+      savePublishingQueue(queue, config);
+      print('[PERMISSION HOLD] ' + job.id.slice(0, 8) + ' dipindahkan ke pending_approval; tidak diunggah.');
+      continue;
+    }
     job.status = 'uploading';
     job.startedAt = new Date().toISOString();
     savePublishingQueue(queue, config);
@@ -1163,7 +1238,10 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   const hashtags = normalizeHashtags(config.discovery.hashtags);
   if (!hashtags.length) throw new Error('Tidak ada hashtag valid di discovery.hashtags.');
   const uploaded = new Set(history.data.uploaded || []);
-  const permissions = loadPermissionStore();
+  const permissionGateEnabled = refreshPermissionGateState(config);
+  if (!permissionGateEnabled && !dryRun) throw new Error('Permission Gate dinonaktifkan saat Autopilot LIVE berjalan. Siklus dihentikan demi keamanan.');
+  const permissions = permissionGateEnabled ? loadPermissionStore(config) : { data: { schemaVersion: 1, records: [] } };
+  if (!permissionGateEnabled) printAutopilotProgress('PERMISSION WARNING', 'Permission Gate DISABLED untuk debugging. Kandidat relevan dapat diproses tanpa izin; mode LIVE dilarang.', config.scheduler.timeZone);
   const candidates = [];
   const savedReelsProgress = { total: 0, published: 0, queued: 0, waitingPermission: 0, deferred: 0, failed: 0 };
   const seenSavedReels = new Set();
@@ -1370,7 +1448,8 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
     keywords: relevanceConfig.keywords,
     minMatches: relevanceConfig.minMatches,
     relevanceEnabled: relevanceConfig.enabled,
-    permissionRecords: permissions.data.records
+    permissionRecords: permissions.data.records,
+    permissionEnabled: permissionGateEnabled
   });
   for (const decision of gate.decisions) {
     const item = decision.candidate;
@@ -1383,7 +1462,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
       continue;
     }
     if (item.source === 'saved_reels') {
-      printAutopilotProgress('SAVED REELS POLICY', `${item.url} · filter relevansi dan batas usia dilewati; pemeriksaan izin tetap wajib.`, config.scheduler.timeZone);
+      printAutopilotProgress('SAVED REELS POLICY', `${item.url} · filter relevansi dan batas usia dilewati; ${permissionGateEnabled ? 'pemeriksaan izin tetap wajib.' : 'Permission Gate bypass aktif untuk debugging.'}`, config.scheduler.timeZone);
     } else {
       printAutopilotProgress(
         'RELEVANCE OK',
@@ -1394,6 +1473,9 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
     if (decision.status === 'blocked') {
       if (item.source === 'saved_reels') savedReelsProgress.waitingPermission += 1;
       printAutopilotProgress('PERMISSION BLOCK', `${item.url} · ${decision.permission.reason}; download ditahan.`, config.scheduler.timeZone);
+    } else if (decision.status === 'bypassed') {
+      appendPermissionAudit(config, 'bypassed', 'autopilot_candidate', item.url, 'permission.enabled=false');
+      printAutopilotProgress('PERMISSION BYPASS', `${item.url} · pemeriksaan izin dilewati untuk debugging; tercatat di audit lokal.`, config.scheduler.timeZone);
     } else {
       printAutopilotProgress('PERMISSION OK', `${item.url} · izin eksplisit mencakup download, edit, watermark, dan repost.`, config.scheduler.timeZone);
     }
@@ -1411,7 +1493,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
     `${hashtagRelevanceSummary.relevant} relevan; ${hashtagRelevanceSummary.irrelevant} tidak relevan; ${hashtagRelevanceSummary.uncertain} tidak pasti.`,
     config.scheduler.timeZone
   );
-  printAutopilotProgress('PERMISSION SUMMARY', `${gate.permissionSummary.permitted} diizinkan; ${blockedCandidates} diblokir; ${candidates.length} diperiksa.`, config.scheduler.timeZone);
+  printAutopilotProgress('PERMISSION SUMMARY', `${gate.permissionSummary.permitted} diizinkan; ${blockedCandidates} diblokir; ${gate.permissionSummary.bypassed} bypass debugging; ${candidates.length} diperiksa.`, config.scheduler.timeZone);
 
   const savedPermittedCandidates = permittedCandidates.filter(item => item.source === 'saved_reels');
   const hashtagPermittedCandidates = permittedCandidates.filter(item => item.source !== 'saved_reels');
@@ -1439,7 +1521,10 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
     printAutopilotProgress('PREPARE', `Kandidat ${index + 1}/${selected.length}: ${safeConsoleText(item.title || item.url)} · ${safeConsoleText(item.hashtag, 60)}.`, config.scheduler.timeZone);
     try {
       printAutopilotProgress('DOWNLOAD', `Mulai mengunduh sumber yang telah berizin: ${item.url}`, config.scheduler.timeZone);
-      const result = await downloadOne(item.url, config, { deferPublish: true, returnDetails: true });
+      const currentGateEnabled = refreshPermissionGateState(config);
+      if (!currentGateEnabled && !dryRun) throw new Error('Permission Gate dinonaktifkan ketika Autopilot LIVE sedang menyiapkan kandidat.');
+      assertVideoPermissionForUse(config, item.url, 'autopilot_download');
+      const result = await downloadOne(item.url, config, { deferPublish: true, returnDetails: true, permissionGateEvaluated: true });
       const videos = [...new Set((result?.files || []).filter(isInstagramUploadVideo))];
       printAutopilotProgress('DOWNLOAD', `Selesai; ${videos.length} file video valid ditemukan.`, config.scheduler.timeZone);
       if (!videos.length) {
@@ -1559,6 +1644,7 @@ async function runAutopilot(config, args = []) {
   const once = args.includes('--once');
   const queueOnly = args.includes('--queue-only');
   const dryRun = args.includes('--dry-run') || args.includes('--prepare-only');
+  if (!refreshPermissionGateState(config) && !dryRun) throw new Error('Permission Gate sedang DISABLED untuk debugging. Autopilot LIVE/queue-only ditolak; jalankan --dry-run atau aktifkan kembali dengan permission enable.');
   const pollArgIndex = args.indexOf('--poll-seconds');
   const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
   if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) throw new Error('--poll-seconds harus berupa bilangan bulat 5 sampai 3600.');
@@ -1798,6 +1884,10 @@ async function publishDownloadedFiles(files, config, {
 
 async function downloadOne(rawUrl, config, uploadOptions = {}) {
   const url = normalizeUrl(rawUrl, config);
+  if (uploadOptions.permissionGateEvaluated !== true) {
+    const permission = assertVideoPermissionForUse(config, url, 'download');
+    if (permission.bypassed && !uploadOptions.deferPublish && getDownloadPublishMode(config, uploadOptions).shouldUpload) throw new Error('Mode Permission Gate bypass hanya untuk debugging tanpa publikasi. Gunakan --no-upload atau autopilot --dry-run.');
+  }
 
   if (config.download.authenticatedFirst && config.session?.enabled && config.session?.useForDownloads) {
     let authenticatedFiles = null;
@@ -2023,7 +2113,13 @@ Perintah:
       Cari tautan publik; pencarian @username memakai sesi jika tersedia.
 
   node src/cli.js permission status
-      Tampilkan status izin penggunaan per video.
+      Tampilkan status gate, jumlah catatan izin, dan lokasi audit bypass.
+
+  node src/cli.js permission disable
+      Nonaktifkan pemeriksaan izin sementara untuk debugging. Bypass dicatat; live autopilot/upload tetap diblokir.
+
+  node src/cli.js permission enable
+      Aktifkan kembali pemeriksaan izin per Reel (default). Wajib sebelum approval job bypass.
 
   node src/cli.js permission approve <reel-url> --evidence <referensi> --by <owner>
       Catat attestasi owner atas bukti izin yang mencakup download, edit, watermark, dan repost.
@@ -2495,12 +2591,7 @@ async function runPipeline(args, config) {
 
   const url = normalizeUrl(positional[0], config);
   if (!isInstagramReelUrl(url)) throw new Error('URL harus berupa Instagram Reel HTTPS yang valid.');
-  const permissionStore = loadPermissionStore();
-  const permission = findVideoPermission(permissionStore.data.records, url);
-  if (!permission.approved) {
-    throw new Error(`Izin penggunaan Reel tidak valid: ${permission.reason}. Download dibatalkan.`);
-  }
-  print(`[PERMISSION] Izin valid: ${permission.reason}.`);
+  assertVideoPermissionForUse(config, url, 'pipeline');
 
   const history = loadDiscoveryHistory(config);
   const queue = loadPublishingQueue(config);
@@ -2514,7 +2605,7 @@ async function runPipeline(args, config) {
 
   print('\n[PIPELINE] Memulai proses Reel.');
   print('[1/5] Mengunduh tanpa upload langsung...');
-  const result = await downloadOne(url, config, { deferPublish: true, returnDetails: true });
+  const result = await downloadOne(url, config, { deferPublish: true, returnDetails: true, permissionGateEvaluated: true });
   const videos = [...new Set((result?.files || []).filter(isInstagramUploadVideo))];
 
   if (videos.length !== 1) {
@@ -2594,7 +2685,7 @@ async function main() {
   }
   if (command === 'doctor') return doctor(config);
   if (command === 'auth') return handleAuthCommand(args, config);
-  if (command === 'permission') return handlePermissionCommand(args);
+  if (command === 'permission') return handlePermissionCommand(args, config);
   if (command === 'target') return runConfiguredTarget(config);
   if (command === 'pipeline') return runPipeline(args, config);
   if (command === 'autopilot') return runAutopilot(config, args);
@@ -2605,6 +2696,12 @@ async function main() {
         throw new Error(`Gunakan: node src/cli.js queue ${args[0]} <full-job-id>`);
       }
       const queue = loadPublishingQueue(config);
+      if (args[0] === 'approve') {
+        if (!refreshPermissionGateState(config)) throw new Error('Aktifkan Permission Gate terlebih dahulu sebelum menyetujui job.');
+        const pendingJob = queue.data.jobs.find(item => item.id === args[1]);
+        if (!pendingJob) throw new Error('Job tidak ditemukan. Gunakan UUID lengkap.');
+        assertVideoPermissionForUse(config, pendingJob.url, 'queue_approve');
+      }
       const job = args[0] === 'approve'
         ? approvePendingApprovalJob(queue.data.jobs, args[1])
         : rejectPendingApprovalJob(queue.data.jobs, args[1]);

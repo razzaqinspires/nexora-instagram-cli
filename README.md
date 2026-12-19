@@ -10,7 +10,12 @@
 - One Python client/session is reused for the whole configured hashtag batch. The default cooldown is 5 seconds between queries and can be changed with `search.authenticatedHashtagDelayMs`.
 - `search.useAuthenticatedHashtagSearch` defaults to `true`. Set it to `false` to use the public web-search fallback instead.
 - If Instagram returns a rate limit, challenge, or other authenticated API error, the discovery cycle stops without automatic retries or silent fallback. Verify the account through the official Instagram app/site before another attempt.
-- The existing per-Reel permission gate remains mandatory; public visibility or search discovery is not permission to download, edit, watermark, or repost.
+- The per-Reel permission gate is enabled by default (permission.enabled=true). Public visibility or search discovery is not permission to download, edit, watermark, or repost.
+- Use `node src/cli.js permission status` to inspect it. `permission disable` is available only for controlled debugging; use `permission enable` to restore checks.
+- Bypasses are written to the local JSONL audit file configured by permission.auditFile (default data/permission-bypass-audit.jsonl). Relevance, metadata, media validation and deduplication checks remain active.
+- Bypass is non-publishing: Autopilot LIVE/queue-only and direct download uploads are blocked. Use `autopilot --dry-run` or `download <reel-url> --no-upload` for debugging.
+- Queue jobs created while the gate is disabled remain pending_approval. They cannot be approved until the gate is re-enabled and a valid per-Reel permission record exists; permission is also rechecked immediately before scheduled publication.
+- Manual `upload <file>` without source-Reel metadata cannot be linked to a creator-permission record and remains a separate local-file workflow.
 
 ## Candidate relevance filter (v1.23.0)
 

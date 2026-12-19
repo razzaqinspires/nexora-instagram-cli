@@ -144,5 +144,10 @@
     "queueFile": "./data/publishing-queue.json",
     "lockFile": "./data/autopilot.lock",
     "windowMinutes": 120
+  },
+  "permission": {
+    "enabled": true,
+    "auditFile": "./data/permission-bypass-audit.jsonl",
+    "storeFile": "./data/creator-permissions.json"
   }
 }

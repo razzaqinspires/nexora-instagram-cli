@@ -16,6 +16,7 @@ test('CLI persists approval and rejection transitions without publishing or dele
   const mediaDir = path.join(ROOT, 'downloads', 'instagram');
   const configPath = path.join(dataDir, `.queue-cli-test-config-${suffix}.json`);
   const queuePath = path.join(dataDir, `.queue-cli-test-queue-${suffix}.json`);
+  const permissionPath = path.join(dataDir, `.queue-cli-test-permissions-${suffix}.json`);
   const queueRelativePath = path.relative(ROOT, queuePath).split(path.sep).join('/');
   const configTemplate = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'config.example.json'), 'utf8'));
   const defaultQueuePath = path.resolve(ROOT, configTemplate.scheduler.queueFile);
@@ -30,7 +31,7 @@ test('CLI persists approval and rejection transitions without publishing or dele
   ];
 
   const cleanup = () => {
-    for (const file of [configPath, queuePath, ...mediaFiles]) {
+    for (const file of [configPath, queuePath, permissionPath, ...mediaFiles]) {
       fs.rmSync(file, { force: true });
     }
   };
@@ -39,7 +40,9 @@ test('CLI persists approval and rejection transitions without publishing or dele
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(mediaDir, { recursive: true });
   configTemplate.scheduler.queueFile = queueRelativePath;
+  configTemplate.permission.storeFile = path.relative(ROOT, permissionPath).split(path.sep).join('/');
   fs.writeFileSync(configPath, JSON.stringify(configTemplate, null, 2));
+  fs.writeFileSync(permissionPath, JSON.stringify({ schemaVersion: 1, records: [{ url: 'https://www.instagram.com/reel/NexoraQueueTestA/', status: 'approved', evidence: 'creator-consent-fixture-2026', approvedBy: 'fixture-owner', scopes: ['download', 'edit', 'watermark', 'repost'], expiresAt: null }] }, null, 2));
   for (const file of mediaFiles) fs.writeFileSync(file, Buffer.from('fixture-only-not-a-video'));
 
   const options = {

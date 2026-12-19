@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findVideoPermission, normalizePermissionUrl, validatePermissionRecord, validatePermissionStore } from '../src/instagram-permission.js';
+import { findVideoPermission, isPermissionGateEnabled, normalizePermissionUrl, validatePermissionRecord, validatePermissionStore } from '../src/instagram-permission.js';
 
 const url = 'https://www.instagram.com/reel/AbCd123/';
 
@@ -26,4 +26,13 @@ test('requires evidence reference, owner attestation, all reuse scopes, and unex
 test('validates persistent permission store and rejects duplicate Reel records', () => {
   assert.equal(validatePermissionStore({ records: [] }).schemaVersion, 1);
   assert.throws(() => validatePermissionStore({ records: [{ url, status: 'pending' }, { url: url + '?x=1', status: 'pending' }] }));
+});
+
+
+test('permission gate defaults on for old configs and only explicit false enables bypass', () => {
+  assert.equal(isPermissionGateEnabled({}), true);
+  assert.equal(isPermissionGateEnabled({ permission: {} }), true);
+  assert.equal(isPermissionGateEnabled({ permission: { enabled: true } }), true);
+  assert.equal(isPermissionGateEnabled({ permission: { enabled: false } }), false);
+  assert.throws(() => isPermissionGateEnabled({ permission: { enabled: 'false' } }), /harus berupa boolean/);
 });

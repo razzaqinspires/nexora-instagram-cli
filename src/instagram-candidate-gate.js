@@ -13,6 +13,7 @@ export function gateDiscoveryCandidates(candidates, {
   minMatches = 1,
   relevanceEnabled = true,
   permissionRecords = [],
+  permissionEnabled = true,
   now = Date.now()
 } = {}) {
   if (!Array.isArray(candidates)) {
@@ -20,7 +21,7 @@ export function gateDiscoveryCandidates(candidates, {
   }
 
   const relevanceSummary = { relevant: 0, irrelevant: 0, uncertain: 0 };
-  const permissionSummary = { permitted: 0, blocked: 0 };
+  const permissionSummary = { permitted: 0, blocked: 0, bypassed: 0 };
   const relevantCandidates = [];
   const permittedCandidates = [];
   const decisions = [];
@@ -42,6 +43,13 @@ export function gateDiscoveryCandidates(candidates, {
     }
 
     relevantCandidates.push(candidate);
+    if (!permissionEnabled) {
+      const permission = { approved: true, reason: 'permission_gate_disabled' };
+      permissionSummary.bypassed += 1;
+      permittedCandidates.push(candidate);
+      decisions.push({ candidate, relevance, permission, status: 'bypassed' });
+      continue;
+    }
     const permission = findVideoPermission(permissionRecords, candidate?.url, now);
     if (!permission.approved) {
       permissionSummary.blocked += 1;

@@ -681,3 +681,34 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Setelah prasyarat akun dikonfirmasi: rancang adapter opsional Meta Graph API terpisah dari session `instagrapi`, dengan token hanya di environment lokal/secret store, response schema validation, pagination, rate-limit handling, dan offline tests.
 - Jangan memasukkan token, App Secret, atau kredensial ke GitHub. Jangan mengubah jalur autentikasi yang sudah ada.
 - Tidak ada download media, queue mutation, atau publikasi Instagram nyata dalam tahap audit ini.
+
+
+## Permission Gate toggle untuk debugging — 19 Desember 2026
+
+### Perubahan implementasi
+- Menambahkan permission.enabled dengan default true. Migrasi konfigurasi lama menambahkan default aktif tanpa menimpa nilai false eksplisit milik pengguna.
+- Menambahkan perintah permission disable / permission enable serta alias off / on. permission status menampilkan status gate, jumlah record izin, dan lokasi audit.
+- Mode bypass hanya melewati pemeriksaan persetujuan per Reel. Filter relevansi, validasi metadata/media, deduplikasi, dan validasi jalur tetap berjalan.
+- Setiap perubahan mode dan setiap penggunaan bypass dicatat pada JSONL lokal melalui permission.auditFile. File permission registry dapat diarahkan melalui permission.storeFile agar test memakai fixture terisolasi.
+- Pemeriksaan gate diterapkan pada discovery Autopilot, pipeline, download Reel langsung, penambahan antrean, persetujuan job, serta pemeriksaan ulang sebelum scheduled upload.
+- Saat Gate OFF, Autopilot LIVE/queue-only dan download langsung yang akan mengunggah ditolak. Debugging dibatasi pada dry-run, pipeline yang menghasilkan pending_approval, atau download --no-upload.
+- Job antrean yang disiapkan ketika bypass aktif tetap pending_approval. Job tidak dapat disetujui ketika Gate OFF; setelah Gate ON, izin sah per Reel tetap diwajibkan.
+- Status gate dibaca ulang dari config sebelum operasi sensitif sehingga Autopilot yang sedang berjalan dapat mendeteksi toggle dari proses CLI lain.
+- Upload file lokal manual tanpa URL sumber tidak dapat dikaitkan dengan record izin Reel; batas ini didokumentasikan.
+- Backup pengguna tidak diubah atau dihapus.
+
+### File perubahan
+- src/cli.js
+- src/instagram-permission.js
+- src/instagram-candidate-gate.js
+- config/config.example.json
+- tests/instagram-permission.test.js
+- tests/instagram-candidate-gate.test.js
+- tests/instagram-queue-cli.integration.test.js
+- tests/instagram-permission-toggle.integration.test.js
+- README.md
+- PROJECT_STATE.md
+
+### Verifikasi
+- Test lokal belum dijalankan pada sesi ini. GitHub Actions perlu menjadi verifikasi berikutnya setelah commit.
+- Test integrasi menggunakan fixture lokal; tidak ada unduhan live, perubahan antrean produksi, atau publikasi Instagram sungguhan.

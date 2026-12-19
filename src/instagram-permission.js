@@ -49,3 +49,12 @@ export function validatePermissionStore(data) {
   }
   return { schemaVersion: 1, records: data.records };
 }
+
+
+/** Return true unless the config explicitly disables the gate. */
+export function isPermissionGateEnabled(config) {
+  const enabled = config?.permission?.enabled;
+  if (enabled === undefined) return true;
+  if (typeof enabled !== 'boolean') throw new TypeError('permission.enabled harus berupa boolean.');
+  return enabled;
+}
