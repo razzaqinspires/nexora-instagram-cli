@@ -625,3 +625,25 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Jika Top SERP juga kosong/ditolak, hentikan percobaan API private tambahan dan evaluasi integrasi resmi Meta Graph API sebagai opsi terpisah dengan prasyarat aplikasi dan izin yang jelas.
 - Tidak ada perubahan runtime pada audit ini; semua 195 test lokal sebelumnya tetap merupakan hasil terakhir yang terverifikasi.
 - PR #3 tetap draft/terbuka dan tidak di-merge.
+
+## Klasifikasi respons HTTP 2xx dengan kegagalan schema SDK — 19 Desember 2026
+
+### Temuan
+- Pengujian read-only melalui session lokal menerima respons HTTP 200 berbentuk dictionary dengan key `clear_client_cache`, `has_more`, `list`, `page_token`, `rank_token`, dan `status`.
+- `list` kosong, `page_token=null`, dan payload tidak memiliki `media_grid` yang diwajibkan validator `instagrapi 3.2.26`.
+- Saat wrapper discovery menangkap `PrivateError` HTTP 200, klasifikasi lama mereduksinya menjadi `source_unavailable`. Status ini tidak membedakan kegagalan schema/format respons dari gangguan jaringan atau hasil kosong.
+
+### Perubahan
+- Menambahkan status `response_unexpected` untuk `PrivateError`, `ValidationError`, atau `SchemaError` yang terkait respons HTTP 2xx.
+- Status tersebut tetap berbeda dari `empty`, `unauthorized`, `rate_limited`, `challenge_required`, dan `source_unavailable`.
+- Tidak mengadaptasi `list` menjadi objek media karena pengujian live yang tersedia menghasilkan list kosong dan belum menyediakan contoh item yang valid.
+- Tidak menambahkan retry, tidak mengubah endpoint, session, permission gate, downloader, watermark, queue, atau publisher.
+
+### Tes dan verifikasi
+- Menambahkan tes regresi offline untuk `PrivateError` HTTP 200; tes memastikan status `response_unexpected`, tidak mengaktifkan fallback mobile, dan tidak menyimpan session.
+- Verifikasi CI dan Termux menunggu setelah commit.
+- Tidak ada request Instagram tambahan, download, queue mutation, atau publikasi nyata selama revisi ini.
+
+### Git dan backup
+- Branch: `feature/watermark-space-grotesk-circle`.
+- Tiga backup lokal pengguna tetap tidak disentuh.
