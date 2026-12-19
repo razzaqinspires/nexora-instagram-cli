@@ -712,3 +712,15 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 ### Verifikasi
 - Test lokal belum dijalankan pada sesi ini. GitHub Actions perlu menjadi verifikasi berikutnya setelah commit.
 - Test integrasi menggunakan fixture lokal; tidak ada unduhan live, perubahan antrean produksi, atau publikasi Instagram sungguhan.
+
+
+### Hasil verifikasi CI — 19 Desember 2026
+- Perbaikan fixture relevansi: `e216a200f86301d20266d65a3a6be6764c18f723` menghapus keyword konfigurasi dari teks fixture kandidat irrelevant. Tidak mengubah perilaku produksi.
+- GitHub Actions run #144: https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/50490731974
+- Hasil keseluruhan: **success** untuk seluruh 5 job.
+- Node.js 20 dan 22: masing-masing 150/150 unit tests lulus, syntax check lulus, dependency audit lulus (0 vulnerabilities), dan offline authentication diagnostics lulus.
+- Python 3.11, 3.12, dan 3.13: masing-masing 49 unit tests lulus; compile module, instalasi dependency, dan `pip check` lulus.
+- Pengujian Permission Gate toggle menggunakan config, permission registry, audit log, antrean, dan media fixture terisolasi. Tidak ada publikasi Instagram nyata.
+- Status PR #3 tetap terbuka dan tidak di-merge.
+- Status lokal pengguna pada awal pekerjaan: branch lokal HEAD `286707a`, tracking branch saat itu sama; tiga file backup untracked tetap harus dipertahankan. Branch GitHub terbaru saat catatan ini dibuat adalah `e216a200f86301d20266d65a3a6be6764c18f723`.
+- Langkah pengguna berikutnya: fast-forward pull branch, jalankan `npm ci`, `npm test`, `npm run check`, lalu `node src/cli.js permission status`. Jangan jalankan `git clean` atau hapus file backup.
