@@ -10,7 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'src', 'cli.js');
 const relative = file => path.relative(ROOT, file).split(path.sep).join('/');
 
-test('permission toggle audits bypass, keeps bypass jobs pending, and blocks live publishing', t => {
+test('permission bypass continues queue and live autopilot without manual approval', t => {
   const suffix = randomUUID();
   const dataDir = path.join(ROOT, 'data');
   const mediaDir = path.join(ROOT, 'downloads', 'instagram');
@@ -49,32 +49,28 @@ test('permission toggle audits bypass, keeps bypass jobs pending, and blocks liv
   assert.equal(queueAdd.error, undefined, queueAdd.error?.message);
   assert.equal(queueAdd.status, 0, queueAdd.stdout + queueAdd.stderr);
   assert.match(queueAdd.stdout, /PERMISSION BYPASS/);
-  const queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+  let queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
   assert.equal(queue.jobs.length, 1);
-  assert.equal(queue.jobs[0].status, 'pending_approval');
+  assert.equal(queue.jobs[0].status, 'queued');
 
-  const liveAutopilot = run('autopilot', '--once');
-  assert.notEqual(liveAutopilot.status, 0);
-  assert.match(liveAutopilot.stderr + liveAutopilot.stdout, /Autopilot LIVE\/queue-only ditolak/);
-
-  const directPublish = run('download', bypassUrl, '--upload');
-  assert.notEqual(directPublish.status, 0);
-  assert.match(directPublish.stderr + directPublish.stdout, /bypass hanya untuk debugging tanpa publikasi/);
-
-  const approveWhileOff = run('queue', 'approve', queue.jobs[0].id);
-  assert.notEqual(approveWhileOff.status, 0);
-  assert.match(approveWhileOff.stderr + approveWhileOff.stdout, /Aktifkan Permission Gate terlebih dahulu/);
+  // Simulate a job left pending by an earlier dry-run. Live mode must promote
+  // it when the operator has explicitly disabled the gate, without publishing
+  // the fixture media or contacting Instagram.
+  queue.jobs[0].status = 'pending_approval';
+  fs.writeFileSync(queuePath, JSON.stringify(queue, null, 2));
+  const liveAutopilot = run('autopilot', '--once', '--queue-only');
+  assert.equal(liveAutopilot.error, undefined, liveAutopilot.error?.message);
+  assert.equal(liveAutopilot.status, 0, liveAutopilot.stdout + liveAutopilot.stderr);
+  assert.doesNotMatch(liveAutopilot.stderr + liveAutopilot.stdout, /Autopilot LIVE\/queue-only ditolak/);
+  assert.match(liveAutopilot.stdout, /diteruskan ke antrean publikasi tanpa konfirmasi manual/);
+  queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+  assert.equal(queue.jobs[0].status, 'queued');
+  assert.ok(queue.jobs[0].permissionBypassedAt);
 
   const enable = run('permission', 'enable');
   assert.equal(enable.error, undefined, enable.error?.message);
   assert.equal(enable.status, 0, enable.stdout + enable.stderr);
   assert.equal(JSON.parse(fs.readFileSync(configPath, 'utf8')).permission.enabled, true);
-
-  const approveWithoutCreatorPermission = run('queue', 'approve', queue.jobs[0].id);
-  assert.notEqual(approveWithoutCreatorPermission.status, 0);
-  assert.match(approveWithoutCreatorPermission.stderr + approveWithoutCreatorPermission.stdout, /no_permission_record/);
-  const persistedQueue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
-  assert.equal(persistedQueue.jobs[0].status, 'pending_approval');
 
   const status = run('permission', 'status');
   assert.equal(status.status, 0, status.stdout + status.stderr);
@@ -83,7 +79,7 @@ test('permission toggle audits bypass, keeps bypass jobs pending, and blocks liv
   assert.ok(audit.some(item => item.event === 'gate_disabled'));
   assert.ok(audit.some(item => item.event === 'gate_enabled'));
   assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'queue_add'));
-  assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'download'));
+  assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'autopilot_queue_publish'));
   assert.equal(fs.existsSync(rawFile), true);
   assert.equal(fs.existsSync(editedFile), true);
 });
