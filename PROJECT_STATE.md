@@ -746,3 +746,10 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Test memverifikasi bypass tidak menolak `autopilot --once --queue-only` dan job pending dipromosikan.
 - Tidak ada upload Instagram nyata yang dijalankan.
 - CI dan smoke test lokal Termux masih menunggu hasil; jangan menyatakan publikasi live berhasil sebelum pengujian dan observasi perangkat selesai.
+
+
+### Hasil CI — Autopilot LIVE bypass
+- GitHub Actions run #146: https://github.com/razzaqinspires/nexora-instagram-cli/actions/runs/50627147858 — **success**, seluruh 5 job selesai.
+- Node.js 20 dan 22: syntax check, dependency audit, offline auth diagnostics, dan unit tests lulus; log Node 22 menunjukkan 150/150 tes lulus.
+- Python 3.11, 3.12, dan 3.13: compile, unit tests, dan pip check lulus.
+- Test menggunakan fixture lokal; tidak ada request discovery live dan tidak ada publikasi Instagram nyata.
