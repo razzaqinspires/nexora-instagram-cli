@@ -724,3 +724,25 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Status PR #3 tetap terbuka dan tidak di-merge.
 - Status lokal pengguna pada awal pekerjaan: branch lokal HEAD `286707a`, tracking branch saat itu sama; tiga file backup untracked tetap harus dipertahankan. Branch GitHub terbaru saat catatan ini dibuat adalah `e216a200f86301d20266d65a3a6be6764c18f723`.
 - Langkah pengguna berikutnya: fast-forward pull branch, jalankan `npm ci`, `npm test`, `npm run check`, lalu `node src/cli.js permission status`. Jangan jalankan `git clean` atau hapus file backup.
+
+
+## 20 Desember 2026 — Perbaikan Autopilot LIVE saat Permission Gate bypass
+
+### Branch dan commit
+- Branch perbaikan: `fix/autopilot-live-permission-bypass`.
+- Base: `42a1f0751a79f9d760496ead4bde5432d1eb7642`.
+- Commit implementasi: `07f423d1d71d7b8f6422e3f136efd611885e2fb8`.
+- Commit regression test: `fde384aecc39e1976505814a7cbcdc6e1291bf4a`.
+
+### Perubahan
+- Permission Gate nonaktif tidak lagi menghentikan Autopilot LIVE atau jalur publikasi langsung.
+- Kandidat discovery yang lolos filter relevansi dapat diteruskan saat gate bypass; event bypass dicatat pada audit lokal.
+- Job lama berstatus `pending_approval` dipromosikan menjadi `queued` pada awal Autopilot LIVE jika gate nonaktif, tanpa persetujuan antrean manual.
+- Job yang ditambahkan saat bypass langsung berstatus `queued`.
+- Worker publikasi tetap memeriksa validitas file, path, status antrean, dan error Instagram; pengamanan duplikasi/interrupted-upload tetap dipertahankan.
+
+### Verifikasi
+- Test integrasi direvisi untuk memakai config, audit log, antrean, dan media fixture terisolasi.
+- Test memverifikasi bypass tidak menolak `autopilot --once --queue-only` dan job pending dipromosikan.
+- Tidak ada upload Instagram nyata yang dijalankan.
+- CI dan smoke test lokal Termux masih menunggu hasil; jangan menyatakan publikasi live berhasil sebelum pengujian dan observasi perangkat selesai.
