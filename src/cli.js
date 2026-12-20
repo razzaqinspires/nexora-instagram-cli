@@ -859,7 +859,8 @@ function handlePermissionCommand(args, config) {
     else {
       print('[PERMISSION GATE] DISABLED — DEBUG BYPASS AKTIF.');
       print('[WARNING] Pemeriksaan izin pemilik konten akan dilewati pada jalur yang dilindungi. Gunakan hanya untuk debugging pada konten milik sendiri/berlisensi/fixture.');
-      print('[SAFETY] Autopilot LIVE dan publikasi langsung dari perintah download ditolak saat bypass aktif. Gunakan dry-run atau download --no-upload.');
+      print('[AUTOPILOT] Permission bypass aktif: Autopilot LIVE akan melewati pemeriksaan izin per Reel dan konfirmasi antrean, lalu mencatat setiap bypass ke audit lokal.');
+      print('[NOTICE] Gunakan mode ini hanya untuk konten yang Anda miliki atau sudah diizinkan untuk dipublikasikan. Download langsung di luar Autopilot tetap tidak dapat auto-upload saat bypass aktif.');
     }
     print('[AUDIT] ' + path.relative(ROOT, auditFile));
     return;
@@ -870,7 +871,7 @@ function handlePermissionCommand(args, config) {
     print('[PERMISSION GATE] ' + (enabled ? 'ENABLED' : 'DISABLED — DEBUG BYPASS'));
     print('[PERMISSION] ' + store.data.records.length + ' catatan izin video.');
     print('[AUDIT] ' + path.relative(ROOT, getPermissionAuditFile(config)));
-    if (!enabled) print('[WARNING] Bypass aktif; autopilot live dan approval antrean dinonaktifkan sampai gate diaktifkan kembali.');
+    if (!enabled) print('[WARNING] Permission checks dan konfirmasi antrean dilewati pada Autopilot LIVE; setiap bypass dicatat.');
     for (const item of store.data.records) {
       const result = findVideoPermission(store.data.records, item.url);
       print(item.status.toUpperCase().padEnd(9) + ' ' + item.url + ' · ' + result.reason);
@@ -1102,6 +1103,32 @@ function cleanupUploadedJob(job, config) {
   }
 }
 
+function releasePendingApprovalJobsForBypass(queue, config) {
+  let released = 0;
+  const timestamp = new Date().toISOString();
+  for (const job of queue.data.jobs) {
+    if (job.status !== 'pending_approval') continue;
+    const url = normalizePermissionUrl(job.url);
+    if (!url) {
+      print('[PUBLISH HOLD] ' + String(job.id || '').slice(0, 8) + ' tetap pending_approval karena URL sumber tidak valid.');
+      continue;
+    }
+    job.status = 'queued';
+    job.permissionBypass = true;
+    job.permissionBypassAt = timestamp;
+    job.permissionBypassReason = 'permission_gate_disabled';
+    job.lastError = null;
+    appendPermissionAudit(config, 'bypassed', 'autopilot_queue_confirmation', url, 'permission.enabled=false; owner-requested-live-autopilot');
+    print('[QUEUE BYPASS] ' + String(job.id || '').slice(0, 8) + ' dilepas dari pending_approval; konfirmasi antrean dilewati.');
+    released += 1;
+  }
+  if (released) {
+    savePublishingQueue(queue, config);
+    print('[QUEUE BYPASS] ' + released + ' job dipindahkan ke queued; seluruh bypass dicatat.');
+  }
+  return released;
+}
+
 async function publishDueQueueJobs(config, queue, history) {
   const now = Date.now();
   queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now, {
@@ -1140,9 +1167,7 @@ async function publishDueQueueJobs(config, queue, history) {
     }
 
     try {
-      if (!refreshPermissionGateState(config)) throw new Error('permission_gate_disabled');
-      const permission = findVideoPermission(loadPermissionStore(config).data.records, job.url);
-      if (!permission.approved) throw new Error(permission.reason);
+      assertVideoPermissionForUse(config, job.url, 'scheduled_upload');
     } catch (error) {
       job.status = 'pending_approval';
       job.lastError = 'Permission Gate menahan publikasi: ' + error.message + '. Aktifkan gate dan pastikan izin valid sebelum approval.';
@@ -1239,9 +1264,8 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   if (!hashtags.length) throw new Error('Tidak ada hashtag valid di discovery.hashtags.');
   const uploaded = new Set(history.data.uploaded || []);
   const permissionGateEnabled = refreshPermissionGateState(config);
-  if (!permissionGateEnabled && !dryRun) throw new Error('Permission Gate dinonaktifkan saat Autopilot LIVE berjalan. Siklus dihentikan demi keamanan.');
   const permissions = permissionGateEnabled ? loadPermissionStore(config) : { data: { schemaVersion: 1, records: [] } };
-  if (!permissionGateEnabled) printAutopilotProgress('PERMISSION WARNING', 'Permission Gate DISABLED untuk debugging. Kandidat relevan dapat diproses tanpa izin; mode LIVE dilarang.', config.scheduler.timeZone);
+  if (!permissionGateEnabled) printAutopilotProgress('PERMISSION BYPASS', 'Gate DISABLED oleh owner: pemeriksaan izin per Reel dan konfirmasi antrean dilewati. Semua bypass dicatat; pastikan hak publikasi sudah dimiliki.', config.scheduler.timeZone);
   const candidates = [];
   const savedReelsProgress = { total: 0, published: 0, queued: 0, waitingPermission: 0, deferred: 0, failed: 0 };
   const seenSavedReels = new Set();
@@ -1520,9 +1544,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
     let savedItemQueued = false;
     printAutopilotProgress('PREPARE', `Kandidat ${index + 1}/${selected.length}: ${safeConsoleText(item.title || item.url)} · ${safeConsoleText(item.hashtag, 60)}.`, config.scheduler.timeZone);
     try {
-      printAutopilotProgress('DOWNLOAD', `Mulai mengunduh sumber yang telah berizin: ${item.url}`, config.scheduler.timeZone);
-      const currentGateEnabled = refreshPermissionGateState(config);
-      if (!currentGateEnabled && !dryRun) throw new Error('Permission Gate dinonaktifkan ketika Autopilot LIVE sedang menyiapkan kandidat.');
+      printAutopilotProgress('DOWNLOAD', `Mulai mengunduh kandidat: ${item.url}`, config.scheduler.timeZone);
       assertVideoPermissionForUse(config, item.url, 'autopilot_download');
       const result = await downloadOne(item.url, config, { deferPublish: true, returnDetails: true, permissionGateEvaluated: true });
       const videos = [...new Set((result?.files || []).filter(isInstagramUploadVideo))];
@@ -1555,7 +1577,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   }
   printAutopilotProgress('SUMMARY', `${queuedCount} job baru masuk antrean.`, config.scheduler.timeZone);
   printSavedReelsProgress(savedReelsProgress, config.scheduler.timeZone, dryRun);
-  if (dryRun) printAutopilotProgress('DRY RUN', 'Tidak ada fungsi upload yang dijalankan. Job baru berstatus pending_approval; mode live akan memublikasikan job berizin sesuai slot tanpa persetujuan antrean manual.', config.scheduler.timeZone);
+  if (dryRun) printAutopilotProgress('DRY RUN', 'Tidak ada fungsi upload yang dijalankan. Job baru berstatus pending_approval; Autopilot LIVE memproses job terjadwal tanpa konfirmasi antrean terpisah setelah pemeriksaan izin lolos atau Permission Gate sengaja dinonaktifkan oleh owner.', config.scheduler.timeZone);
   return queuedCount;
 }
 
@@ -1644,7 +1666,7 @@ async function runAutopilot(config, args = []) {
   const once = args.includes('--once');
   const queueOnly = args.includes('--queue-only');
   const dryRun = args.includes('--dry-run') || args.includes('--prepare-only');
-  if (!refreshPermissionGateState(config) && !dryRun) throw new Error('Permission Gate sedang DISABLED untuk debugging. Autopilot LIVE/queue-only ditolak; jalankan --dry-run atau aktifkan kembali dengan permission enable.');
+  const permissionGateEnabled = refreshPermissionGateState(config);
   const pollArgIndex = args.indexOf('--poll-seconds');
   const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
   if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) throw new Error('--poll-seconds harus berupa bilangan bulat 5 sampai 3600.');
@@ -1655,6 +1677,7 @@ async function runAutopilot(config, args = []) {
     queue = loadPublishingQueue(config);
     history = loadDiscoveryHistory(config);
     recoverInterruptedUploads(queue, config);
+    if (!dryRun && !permissionGateEnabled) releasePendingApprovalJobsForBypass(queue, config);
   } catch (error) {
     try { const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8')); if (lock.pid === process.pid) fs.rmSync(lockFile, { force: true }); } catch { /* Keep an untrusted lock for manual inspection. */ }
     throw error;
