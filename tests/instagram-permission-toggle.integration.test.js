@@ -36,7 +36,8 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   config.scheduler.lockFile = relative(lockPath);
   config.session.enabled = false;
   config.download.authenticatedFirst = false;
-  config.download.uploadAfterDownload = false;
+  config.download.uploadAfterDownload = true;
+  config.publish.enabled = true;
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
   fs.writeFileSync(permissionPath, JSON.stringify({ schemaVersion: 1, records: [] }, null, 2));
   fs.writeFileSync(rawFile, 'fixture-only-not-a-video');
@@ -64,6 +65,7 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   let queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
   assert.equal(queue.jobs.length, 1);
   assert.equal(queue.jobs[0].status, 'pending_approval');
+  assert.ok(Date.parse(queue.jobs[0].scheduledAt) > Date.now(), 'fixture job must be scheduled in the future to prevent a real upload');
 
   // The future slot ensures the live one-shot can release the queue job without
   // reaching the upload worker or making any Instagram request.
