@@ -10,12 +10,12 @@
 - One Python client/session is reused for the whole configured hashtag batch. The default cooldown is 5 seconds between queries and can be changed with `search.authenticatedHashtagDelayMs`.
 - `search.useAuthenticatedHashtagSearch` defaults to `true`. Set it to `false` to use the public web-search fallback instead.
 - If Instagram returns a rate limit, challenge, or other authenticated API error, the discovery cycle stops without automatic retries or silent fallback. Verify the account through the official Instagram app/site before another attempt.
-- The per-Reel permission gate is enabled by default (permission.enabled=true). Public visibility or search discovery is not permission to download, edit, watermark, or repost.
-- Use `node src/cli.js permission status` to inspect it. `permission disable` is available only for controlled debugging; use `permission enable` to restore checks.
-- Bypasses are written to the local JSONL audit file configured by permission.auditFile (default data/permission-bypass-audit.jsonl). Relevance, metadata, media validation and deduplication checks remain active.
-- Bypass is non-publishing: Autopilot LIVE/queue-only and direct download uploads are blocked. Use `autopilot --dry-run` or `download <reel-url> --no-upload` for debugging.
-- Queue jobs created while the gate is disabled remain pending_approval. They cannot be approved until the gate is re-enabled and a valid per-Reel permission record exists; permission is also rechecked immediately before scheduled publication.
-- Manual `upload <file>` without source-Reel metadata cannot be linked to a creator-permission record and remains a separate local-file workflow.
+- The per-Reel Permission Gate is enabled by default (`permission.enabled=true`). Public visibility or search discovery alone is not permission to download, edit, watermark, or repost.
+- Use `node src/cli.js permission status` to inspect it. `permission enable` restores per-Reel permission-record checks. The owner may explicitly run `permission disable` to bypass those checks for the Autopilot workflow.
+- Every Gate toggle and per-Reel bypass is written to the local JSONL audit file configured by `permission.auditFile` (default `data/permission-bypass-audit.jsonl`). Relevance, metadata, media validation, deduplication, URL and storage-path checks remain active.
+- With the Gate disabled, Autopilot LIVE/queue-only continues: candidate permission checks are bypassed, prepared `pending_approval` jobs are moved to `queued` without a separate queue confirmation, and scheduled uploads proceed when their slots are due. Each bypass is audited.
+- Use that owner override only for media you own or have explicit permission to publish. The Gate is an operational override, not a way to obtain creator consent.
+- Standalone `download <reel-url> --upload` remains blocked while bypass is active; use Autopilot for the owner-controlled live workflow. Manual `upload <file>` without source-Reel metadata remains a separate local-file workflow.
 
 ## Candidate relevance filter (v1.23.0)
 
