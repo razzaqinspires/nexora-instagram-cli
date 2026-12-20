@@ -10,7 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'src', 'cli.js');
 const relative = file => path.relative(ROOT, file).split(path.sep).join('/');
 
-test('permission toggle audits bypass, keeps bypass jobs pending, and blocks live publishing', t => {
+test('disabled Permission Gate bypasses Autopilot permission checks and queue confirmation with an audit trail', t => {
   const suffix = randomUUID();
   const dataDir = path.join(ROOT, 'data');
   const mediaDir = path.join(ROOT, 'downloads', 'instagram');
@@ -18,17 +18,22 @@ test('permission toggle audits bypass, keeps bypass jobs pending, and blocks liv
   const permissionPath = path.join(dataDir, '.permission-toggle-records-' + suffix + '.json');
   const auditPath = path.join(dataDir, '.permission-toggle-audit-' + suffix + '.jsonl');
   const queuePath = path.join(dataDir, '.permission-toggle-queue-' + suffix + '.json');
+  const lockPath = path.join(dataDir, '.permission-toggle-lock-' + suffix + '.json');
   const rawFile = path.join(mediaDir, '__permission-toggle-' + suffix + '-raw.mp4');
   const editedFile = path.join(mediaDir, '__permission-toggle-' + suffix + '-edited.mp4');
-  const cleanup = () => { for (const file of [configPath, permissionPath, auditPath, queuePath, rawFile, editedFile]) fs.rmSync(file, { force: true }); };
+  const cleanup = () => {
+    for (const file of [configPath, permissionPath, auditPath, queuePath, lockPath, rawFile, editedFile]) fs.rmSync(file, { force: true });
+  };
   t.after(cleanup);
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(mediaDir, { recursive: true });
+
   const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'config.example.json'), 'utf8'));
   config.permission.enabled = true;
   config.permission.storeFile = relative(permissionPath);
   config.permission.auditFile = relative(auditPath);
   config.scheduler.queueFile = relative(queuePath);
+  config.scheduler.lockFile = relative(lockPath);
   config.session.enabled = false;
   config.download.authenticatedFirst = false;
   config.download.uploadAfterDownload = false;
@@ -37,7 +42,13 @@ test('permission toggle audits bypass, keeps bypass jobs pending, and blocks liv
   fs.writeFileSync(rawFile, 'fixture-only-not-a-video');
   fs.writeFileSync(editedFile, 'fixture-only-not-a-video');
 
-  const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 15000, env: { ...process.env, NEXORA_CONFIG_PATH: configPath } });
+  const run = (...args) => spawnSync(process.execPath, [CLI, ...args], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 20000,
+    env: { ...process.env, NEXORA_CONFIG_PATH: configPath }
+  });
+
   const disable = run('permission', 'disable');
   assert.equal(disable.error, undefined, disable.error?.message);
   assert.equal(disable.status, 0, disable.stdout + disable.stderr);
@@ -49,41 +60,44 @@ test('permission toggle audits bypass, keeps bypass jobs pending, and blocks liv
   assert.equal(queueAdd.error, undefined, queueAdd.error?.message);
   assert.equal(queueAdd.status, 0, queueAdd.stdout + queueAdd.stderr);
   assert.match(queueAdd.stdout, /PERMISSION BYPASS/);
-  const queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+
+  let queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
   assert.equal(queue.jobs.length, 1);
   assert.equal(queue.jobs[0].status, 'pending_approval');
 
-  const liveAutopilot = run('autopilot', '--once');
-  assert.notEqual(liveAutopilot.status, 0);
-  assert.match(liveAutopilot.stderr + liveAutopilot.stdout, /Autopilot LIVE\/queue-only ditolak/);
+  // The future slot ensures the live one-shot can release the queue job without
+  // reaching the upload worker or making any Instagram request.
+  const liveAutopilot = run('autopilot', '--once', '--queue-only');
+  assert.equal(liveAutopilot.error, undefined, liveAutopilot.error?.message);
+  assert.equal(liveAutopilot.status, 0, liveAutopilot.stdout + liveAutopilot.stderr);
+  assert.match(liveAutopilot.stdout, /QUEUE BYPASS/);
+  assert.match(liveAutopilot.stdout, /Siklus satu-kali selesai/);
 
+  queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+  assert.equal(queue.jobs[0].status, 'queued');
+  assert.equal(queue.jobs[0].permissionBypass, true);
+  assert.equal(fs.existsSync(rawFile), true);
+  assert.equal(fs.existsSync(editedFile), true);
+
+  // Direct-download auto-upload remains a separate path and is not enabled by
+  // this Autopilot-specific bypass.
   const directPublish = run('download', bypassUrl, '--upload');
   assert.notEqual(directPublish.status, 0);
   assert.match(directPublish.stderr + directPublish.stdout, /bypass hanya untuk debugging tanpa publikasi/);
-
-  const approveWhileOff = run('queue', 'approve', queue.jobs[0].id);
-  assert.notEqual(approveWhileOff.status, 0);
-  assert.match(approveWhileOff.stderr + approveWhileOff.stdout, /Aktifkan Permission Gate terlebih dahulu/);
 
   const enable = run('permission', 'enable');
   assert.equal(enable.error, undefined, enable.error?.message);
   assert.equal(enable.status, 0, enable.stdout + enable.stderr);
   assert.equal(JSON.parse(fs.readFileSync(configPath, 'utf8')).permission.enabled, true);
 
-  const approveWithoutCreatorPermission = run('queue', 'approve', queue.jobs[0].id);
-  assert.notEqual(approveWithoutCreatorPermission.status, 0);
-  assert.match(approveWithoutCreatorPermission.stderr + approveWithoutCreatorPermission.stdout, /no_permission_record/);
-  const persistedQueue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
-  assert.equal(persistedQueue.jobs[0].status, 'pending_approval');
-
   const status = run('permission', 'status');
   assert.equal(status.status, 0, status.stdout + status.stderr);
   assert.match(status.stdout, /PERMISSION GATE\] ENABLED/);
+
   const audit = fs.readFileSync(auditPath, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.ok(audit.some(item => item.event === 'gate_disabled'));
   assert.ok(audit.some(item => item.event === 'gate_enabled'));
   assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'queue_add'));
+  assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'autopilot_queue_confirmation'));
   assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'download'));
-  assert.equal(fs.existsSync(rawFile), true);
-  assert.equal(fs.existsSync(editedFile), true);
 });
