@@ -724,3 +724,38 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Status PR #3 tetap terbuka dan tidak di-merge.
 - Status lokal pengguna pada awal pekerjaan: branch lokal HEAD `286707a`, tracking branch saat itu sama; tiga file backup untracked tetap harus dipertahankan. Branch GitHub terbaru saat catatan ini dibuat adalah `e216a200f86301d20266d65a3a6be6764c18f723`.
 - Langkah pengguna berikutnya: fast-forward pull branch, jalankan `npm ci`, `npm test`, `npm run check`, lalu `node src/cli.js permission status`. Jangan jalankan `git clean` atau hapus file backup.
+
+## Permission Gate owner bypass through Autopilot LIVE — 20 December 2026
+
+This section supersedes the 19 December restriction that blocked Autopilot LIVE whenever Permission Gate was disabled.
+
+### Updated behavior
+- Permission Gate remains **enabled by default**.
+- When the owner explicitly disables it, Autopilot LIVE and queue-only no longer stop at the Gate check.
+- Candidate relevance, title/caption, date/age, media-type, deduplication, URL, file-path, session, watermark, scheduler, and upload validation remain active.
+- The per-Reel permission-record check is bypassed and each bypass is written to the configured local JSONL audit log.
+- Before live processing, existing `pending_approval` jobs are promoted to `queued` while Gate is disabled. The job records bypass metadata and the audit log records `autopilot_queue_confirmation`; there is no separate manual queue-confirmation step.
+- The scheduled upload worker now uses the same permission assertion, so it records and accepts the owner bypass instead of moving the job back to `pending_approval`.
+- Standalone `download <url> --upload` remains blocked when Gate is disabled; the bypass is applied to the owner-controlled Autopilot live workflow.
+- Use Gate DISABLED only for media the account owner owns or already has permission to publish. The feature does not establish creator consent; it only bypasses the local permission registry.
+- Dry-run remains non-publishing and continues to create `pending_approval` jobs.
+
+### Files changed
+- `src/cli.js`
+- `tests/instagram-permission-toggle.integration.test.js`
+- `README.md`
+
+### Verification
+- GitHub Actions run #50633567973: **success** on commit `30c3e4761bf502c2b617655102d28abb34f29a63`.
+- Node.js 20 and 22: 150/150 tests passed for each; syntax check and offline authentication diagnostics passed.
+- Python 3.11, 3.12, and 3.13: 49/49 tests passed for each; compile, dependency validation, and `pip check` passed.
+- Permission integration test uses a future-dated fixture job and `--queue-only`; it verifies pending-to-queued release and audit entries without reaching the upload worker.
+- No Instagram download, queue production mutation, or actual Instagram upload was performed.
+- PR #3 remains open and draft: https://github.com/razzaqinspires/nexora-instagram-cli/pull/3.
+
+### Next steps
+1. Wait for the current Ocarliz PR CI to finish on its latest head.
+2. Pull the NEXORA CLI feature branch and Ocarliz integration branch into the target host only after reviewing the local Git status and preserving backup files.
+3. Verify that `config.local.js` points to the intended NEXORA checkout.
+4. Start with `.nexoraig permission status`; then use `.nexoraig autopilot dry-run` for a non-publishing check.
+5. Run `.nexoraig autopilot once` only when the Instagram session, account configuration, and media rights are ready. This command is live and can publish eligible due jobs.
