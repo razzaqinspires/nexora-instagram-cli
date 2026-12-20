@@ -822,7 +822,7 @@ function assertVideoPermissionForUse(config, rawUrl, operation) {
   if (!url) return { approved: true, skipped: true, reason: 'not_a_supported_reel' };
   if (!refreshPermissionGateState(config)) {
     appendPermissionAudit(config, 'bypassed', operation, url, 'permission.enabled=false');
-    print('[PERMISSION BYPASS] ' + operation + ': ' + url + ' · debugging mode aktif; tercatat di audit lokal.');
+    print('[PERMISSION BYPASS] ' + operation + ': ' + url + ' · owner override aktif; tercatat di audit lokal.');
     return { approved: true, bypassed: true, reason: 'permission_gate_disabled', url };
   }
   const permission = findVideoPermission(loadPermissionStore(config).data.records, url);
@@ -858,7 +858,7 @@ function handlePermissionCommand(args, config) {
     if (enabled) print('[PERMISSION GATE] ENABLED. Pemeriksaan izin per Reel kembali diwajibkan.');
     else {
       print('[PERMISSION GATE] DISABLED — DEBUG BYPASS AKTIF.');
-      print('[WARNING] Pemeriksaan izin pemilik konten akan dilewati pada jalur yang dilindungi. Gunakan hanya untuk debugging pada konten milik sendiri/berlisensi/fixture.');
+      print('[WARNING] Pemeriksaan izin per Reel dan konfirmasi antrean Autopilot akan dilewati. Gunakan hanya untuk konten milik sendiri atau yang sudah mendapat izin publikasi.');
       print('[AUTOPILOT] Permission bypass aktif: Autopilot LIVE akan melewati pemeriksaan izin per Reel dan konfirmasi antrean, lalu mencatat setiap bypass ke audit lokal.');
       print('[NOTICE] Gunakan mode ini hanya untuk konten yang Anda miliki atau sudah diizinkan untuk dipublikasikan. Download langsung di luar Autopilot tetap tidak dapat auto-upload saat bypass aktif.');
     }
@@ -1499,7 +1499,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
       printAutopilotProgress('PERMISSION BLOCK', `${item.url} · ${decision.permission.reason}; download ditahan.`, config.scheduler.timeZone);
     } else if (decision.status === 'bypassed') {
       appendPermissionAudit(config, 'bypassed', 'autopilot_candidate', item.url, 'permission.enabled=false');
-      printAutopilotProgress('PERMISSION BYPASS', `${item.url} · pemeriksaan izin dilewati untuk debugging; tercatat di audit lokal.`, config.scheduler.timeZone);
+      printAutopilotProgress('PERMISSION BYPASS', `${item.url} · pemeriksaan izin dilewati oleh owner override; tercatat di audit lokal.`, config.scheduler.timeZone);
     } else {
       printAutopilotProgress('PERMISSION OK', `${item.url} · izin eksplisit mencakup download, edit, watermark, dan repost.`, config.scheduler.timeZone);
     }
@@ -1517,7 +1517,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
     `${hashtagRelevanceSummary.relevant} relevan; ${hashtagRelevanceSummary.irrelevant} tidak relevan; ${hashtagRelevanceSummary.uncertain} tidak pasti.`,
     config.scheduler.timeZone
   );
-  printAutopilotProgress('PERMISSION SUMMARY', `${gate.permissionSummary.permitted} diizinkan; ${blockedCandidates} diblokir; ${gate.permissionSummary.bypassed} bypass debugging; ${candidates.length} diperiksa.`, config.scheduler.timeZone);
+  printAutopilotProgress('PERMISSION SUMMARY', `${gate.permissionSummary.permitted} diizinkan; ${blockedCandidates} diblokir; ${gate.permissionSummary.bypassed} bypass owner; ${candidates.length} diperiksa.`, config.scheduler.timeZone);
 
   const savedPermittedCandidates = permittedCandidates.filter(item => item.source === 'saved_reels');
   const hashtagPermittedCandidates = permittedCandidates.filter(item => item.source !== 'saved_reels');
@@ -1531,7 +1531,7 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
   const ranked = [...rankedSavedReels, ...rankedHashtagReels];
   printAutopilotProgress('RANKING', `${ranked.length} kandidat lolos validasi metadata dan dapat diperingkatkan.`, config.scheduler.timeZone);
   if (!ranked.length) {
-    printAutopilotProgress('DISCOVERY', 'Tidak ada Reel berizin yang siap diproses. Antrean yang sudah ada tetap dipertahankan.', config.scheduler.timeZone);
+    printAutopilotProgress('DISCOVERY', 'Tidak ada Reel yang lolos filter dan siap diproses. Antrean yang sudah ada tetap dipertahankan.', config.scheduler.timeZone);
     printSavedReelsProgress(savedReelsProgress, config.scheduler.timeZone, dryRun);
     return 0;
   }
