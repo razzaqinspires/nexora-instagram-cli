@@ -813,3 +813,20 @@ Operasi Python metadata-only dapat diuji terpisah:
 ~~~
 
 Perintah ini hanya membaca koleksi dan metadata; tidak mengunduh atau memublikasikan media. Autopilot dry-run tetap tidak menjalankan worker upload.
+
+## Remote control from another device
+
+NEXORA can be controlled by Ocarliz without installing or copying the NEXORA repository onto the bot server. The Instagram session, download folders, watermark assets, queue, audit log, and publisher remain on the device that runs NEXORA.
+
+On the NEXORA device:
+
+1. Generate a private token with \`openssl rand -hex 32\`.
+2. Put the generated value in the ignored local \`.env\` file as \`NEXORA_REMOTE_CONTROL_TOKEN=...\`. Do not send it in WhatsApp or commit it.
+3. Start the API with \`npm run remote-control:server\`. It binds only to \`127.0.0.1:8787\`.
+4. Expose that loopback port through a trusted HTTPS tunnel. For a temporary connectivity test, \`cloudflared tunnel --url http://127.0.0.1:8787\` can provide an HTTPS URL. A named tunnel with a stable hostname is preferable for persistent use.
+
+The API requires the bearer token on every endpoint. It accepts only a fixed set of status, diagnostic, Permission Gate, queue, and Autopilot actions; it does not accept shell commands or arbitrary executable arguments. Commands run on the NEXORA device. The API returns a job ID and the caller polls for the bounded result, so a longer media cycle does not hold one HTTP request open.
+
+On the Ocarliz server, set the HTTPS tunnel URL in \`NEXORA_INSTAGRAM_API_URL\` and use the same token in \`NEXORA_INSTAGRAM_API_TOKEN\`. The Bot process reads these environment values; keep them in the server's private environment or secret manager, never in tracked files. Do not expose port 8787 directly to the public internet, and do not use an unauthenticated tunnel.
+
+The remote live-once action can publish eligible queued content. Use dry-run and status checks first. Never use the remote controls for media that the account owner does not own or have permission to publish.

@@ -753,3 +753,24 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Node.js 20 dan 22: syntax check, dependency audit, offline auth diagnostics, dan unit tests lulus; log Node 22 menunjukkan 150/150 tes lulus.
 - Python 3.11, 3.12, dan 3.13: compile, unit tests, dan pip check lulus.
 - Test menggunakan fixture lokal; tidak ada request discovery live dan tidak ada publikasi Instagram nyata.
+
+## Cross-device remote control API — 23 December 2026
+
+### Implemented on branch \`feat/remote-control-api\`
+- Added an authenticated HTTP control API for Ocarliz-to-NEXORA communication across separate devices.
+- API binds to loopback only; HTTPS tunnel termination is expected outside the CLI process.
+- Uses a minimum 32-byte bearer token from the private \`.env\` variable \`NEXORA_REMOTE_CONTROL_TOKEN\`; the token is not included in child-process environments or logged.
+- Exposes only allowlisted actions: status, diagnostics, auth status, Permission Gate status/enable/disable, queue status, Autopilot status, dry-run once, and live once.
+- Long-running commands return a job ID and are polled through the authenticated job endpoint.
+- One command is allowed at a time; request bodies and output are bounded; output is sanitized.
+- Added isolated API tests using injected fixture runners. Tests do not invoke the Instagram SDK, download media, mutate the real queue, or publish.
+- Added \`npm run remote-control:server\`; no existing CLI default behavior was changed.
+
+### Device topology
+- NEXORA CLI, Instagram session, local queue, and media remain on the NEXORA device.
+- Ocarliz server stores only the HTTPS API URL and bearer token in private environment variables.
+- Use a trusted HTTPS tunnel to the loopback listener. Never expose the API port directly or commit credentials.
+
+### Validation
+- Pending GitHub Actions CI for this branch.
+- No real Instagram login, download, media processing, or publication performed.

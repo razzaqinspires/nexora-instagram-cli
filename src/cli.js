@@ -40,6 +40,7 @@ import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
+import { startRemoteControlServer } from './remote-control-server.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -2701,6 +2702,7 @@ async function main() {
     print(JSON.stringify(config, null, 2));
     return;
   }
+  if (command === 'remote-control-server') return startRemoteControlServer({ root: ROOT });
   if (command === 'doctor') return doctor(config);
   if (command === 'auth') return handleAuthCommand(args, config);
   if (command === 'permission') return handlePermissionCommand(args, config);
