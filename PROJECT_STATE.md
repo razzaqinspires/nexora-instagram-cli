@@ -756,15 +756,15 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 
 ## Cross-device remote control API — 23 December 2026
 
-### Implemented on branch \`feat/remote-control-api\`
+### Implemented on branch `feat/remote-control-api`
 - Added an authenticated HTTP control API for Ocarliz-to-NEXORA communication across separate devices.
 - API binds to loopback only; HTTPS tunnel termination is expected outside the CLI process.
-- Uses a minimum 32-byte bearer token from the private \`.env\` variable \`NEXORA_REMOTE_CONTROL_TOKEN\`; the token is not included in child-process environments or logged.
+- Uses a minimum 32-byte bearer token from the private `.env` variable `NEXORA_REMOTE_CONTROL_TOKEN`; the token is not included in child-process environments or logged.
 - Exposes only allowlisted actions: status, diagnostics, auth status, Permission Gate status/enable/disable, queue status, Autopilot status, dry-run once, and live once.
 - Long-running commands return a job ID and are polled through the authenticated job endpoint.
 - One command is allowed at a time; request bodies and output are bounded; output is sanitized.
 - Added isolated API tests using injected fixture runners. Tests do not invoke the Instagram SDK, download media, mutate the real queue, or publish.
-- Added \`npm run remote-control:server\`; no existing CLI default behavior was changed.
+- Added `npm run remote-control:server`; no existing CLI default behavior was changed.
 
 ### Device topology
 - NEXORA CLI, Instagram session, local queue, and media remain on the NEXORA device.
@@ -772,7 +772,7 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - Use a trusted HTTPS tunnel to the loopback listener. Never expose the API port directly or commit credentials.
 
 ### Validation
-- Pending GitHub Actions CI for this branch.
+- GitHub Actions run #156 (51269890569) pada commit `2c42f3a870f66a9573343ca2691e149b18e7df1d`: **success**, seluruh 5 job selesai (Node.js 20/22 serta Python 3.11/3.12/3.13). Syntax check, audit dependency, Node tests, Python compile/unit tests, dan pip check lulus.
 - No real Instagram login, download, media processing, or publication performed.
 
 
@@ -780,4 +780,11 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 - GitHub Actions exposed newly published domutils advisories in the Node.js dependency audit. The prior lock had htmlparser2 9.1.0 and domutils 3.2.2; the new audit classified the parser chain as high severity.
 - Updated htmlparser2 to 12.0.0 and the compatible domutils resolution to 4.1.2 through the lock graph. The parser packages require Node.js 20.19.0 or newer; the project engine requirement now reflects this.
 - Updated the parser dependency tree to domutils 4.1.2 and dom-serializer 3.2.0. The serializer's entities 9.0.0 dependency is nested to preserve htmlparser2's entities 8.x range.
-- CI is rerunning after this update. Do not mark the dependency audit or full test suite as passed until GitHub Actions reports success.
+- GitHub Actions run #156 pada head branch setelah pembaruan dependency: **success**. Node.js 20/22 dan Python 3.11/3.12/3.13 seluruhnya selesai sukses.
+
+
+### Pull request and deployment state — 23 December 2026
+- PR #5 remains open and draft: https://github.com/razzaqinspires/nexora-instagram-cli/pull/5.
+- The feature branch has not been merged or installed on the NEXORA device.
+- Device-side configuration, HTTPS tunnel reachability, and `.nexoraig status` from Ocarliz remain pending.
+- No live Instagram publication was executed.
