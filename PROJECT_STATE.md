@@ -774,3 +774,10 @@ Jangan menghapus file backup atau data lokal pengguna tanpa persetujuan.
 ### Validation
 - Pending GitHub Actions CI for this branch.
 - No real Instagram login, download, media processing, or publication performed.
+
+
+## Dependency security update — 23 December 2026
+- GitHub Actions exposed newly published domutils advisories in the Node.js dependency audit. The prior lock had htmlparser2 9.1.0 and domutils 3.2.2; the new audit classified the parser chain as high severity.
+- Updated htmlparser2 to 12.0.0 and the compatible domutils resolution to 4.1.2 through the lock graph. The parser packages require Node.js 20.19.0 or newer; the project engine requirement now reflects this.
+- Updated the parser dependency tree to domutils 4.1.2 and dom-serializer 3.2.0. The serializer's entities 9.0.0 dependency is nested to preserve htmlparser2's entities 8.x range.
+- CI is rerunning after this update. Do not mark the dependency audit or full test suite as passed until GitHub Actions reports success.
