@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Instagram CLI with Python CAA authentication, local session governance, media workflows, and optional legacy Node compatibility.",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "start": "node src/cli.js",
@@ -28,6 +28,6 @@
   },
   "dependencies": {
     "dotenv": "^16.4.7",
-    "htmlparser2": "9.1.0"
+    "htmlparser2": "12.0.0"
   }
 }
