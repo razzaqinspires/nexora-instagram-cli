@@ -10,6 +10,23 @@ const JOB_STATUSES = new Set([
   'cancelled'
 ]);
 
+/** Keep discovery source labels separate from validated hashtag metadata. */
+export function getQueueAttribution(candidate = {}) {
+  const source = candidate.source || 'unknown';
+  const hashtag = source === 'saved_reels' && candidate.hashtag === 'Saved Reels'
+    ? undefined
+    : candidate.hashtag;
+  return {
+    source,
+    ...(hashtag !== undefined ? { hashtag } : {})
+  };
+}
+
+export function getQueueAttributionLabel(candidate = {}) {
+  const attribution = getQueueAttribution(candidate);
+  return attribution.hashtag || (attribution.source === 'saved_reels' ? 'Saved Reels' : String(attribution.source));
+}
+
 export function getZonedParts(value = Date.now(), timeZone = 'Asia/Jakarta') {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone,
