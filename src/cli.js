@@ -2533,172 +2533,344 @@ async function handleAuthCommand(args, config) {
   throw new Error('Gunakan: auth login [username] | auth python-login [username] [--two-factor] | auth python-import <path> [--replace] | auth python-status | auth python-diagnose | auth verify | auth status | auth import <path> | auth logout [--local]');
 }
 
+function handleQueueCommand(args, config) {
+  if (args[0] === 'add') return scheduleLocalUpload(args.slice(1), config);
+  if (args[0] === 'approve' || args[0] === 'reject') {
+    if (args.length !== 2 || !args[1]) {
+      throw new Error('Gunakan: node src/cli.js queue ' + args[0] + ' <full-job-id>');
+    }
+    const queue = loadPublishingQueue(config);
+    if (args[0] === 'approve') {
+      if (!refreshPermissionGateState(config)) throw new Error('Aktifkan Permission Gate terlebih dahulu sebelum menyetujui job.');
+      const pendingJob = queue.data.jobs.find(item => item.id === args[1]);
+      if (!pendingJob) throw new Error('Job tidak ditemukan. Gunakan UUID lengkap.');
+      assertVideoPermissionForUse(config, pendingJob.url, 'queue_approve');
+    }
+    const job = args[0] === 'approve'
+      ? approvePendingApprovalJob(queue.data.jobs, args[1])
+      : rejectPendingApprovalJob(queue.data.jobs, args[1]);
+    savePublishingQueue(queue, config);
+    print(args[0] === 'approve'
+      ? '[APPROVED] Job ' + job.id + ' masuk antrean publikasi pada ' + job.date + ' ' + job.time + '.'
+      : '[REJECTED] Job ' + job.id + ' dibatalkan. File persiapan tetap disimpan.');
+    return job;
+  }
+  if (args.length && args[0] !== '--status') {
+    throw new Error('Gunakan: node src/cli.js queue [--status | add ... | approve <full-job-id> | reject <full-job-id>]');
+  }
+  return printQueue(loadPublishingQueue(config), config);
+}
+
 async function interactiveMenu(config) {
-  const rl = createInterface({ input, output });
-  let choice;
-  let values = {};
-  try {
-    print(`\n=== NEXORA INSTAGRAM CLI v${APP_VERSION} ===`);
-    print('1. Search Instagram');
-    print('2. Download URL');
-    print('3. Jalankan target dari config');
-    print('4. Login Instagram (Python CAA sebagai provider utama)');
-    print('5. Status session');
-    print('6. Logout Instagram');
-    print('7. Lihat config');
-    print('8. Doctor / cek dependensi');
-    print('9. Upload video lokal ke Instagram');
-    print('10. Lihat jadwal posting');
-    print('0. Keluar');
-    choice = (await rl.question('\nPilih menu: ')).trim();
+  const pick = async (rl, title, entries) => {
+    print('\n' + title);
+    for (const entry of entries) print(entry);
+    return (await rl.question('Pilih menu (0 untuk kembali): ')).trim();
+  };
 
-    if (choice === '1') {
-      values.keyword = await rl.question('Keyword / hashtag / username: ');
-      values.type = (await rl.question('Tipe (all/reel/post/profile) [all]: ')).trim() || 'all';
-      values.download = (await rl.question('Download hasil terpilih? (y/N): ')).trim().toLowerCase();
-      values.selection = values.download === 'y'
-        ? await rl.question('Nomor hasil (contoh 1,2 atau all): ')
-        : '';
-    } else if (choice === '2') {
-      values.url = await rl.question('URL Instagram: ');
-      values.upload = (await rl.question('Upload video ke Instagram setelah download? (y/N): ')).trim().toLowerCase() === 'y';
-      if (values.upload) values.caption = await rl.question('Caption (Enter untuk kosong): ');
-    } else if (choice === '4') {
-      values.username = await rl.question('Instagram username (Enter = isi melalui prompt): ');
-    } else if (choice === '6') {
-      values.localOnly = (await rl.question('Hapus file lokal saja? (y/N): ')).trim().toLowerCase() === 'y';
-    } else if (choice === '9') {
-      values.videoPath = await rl.question('Path file video: ');
-      values.caption = await rl.question('Caption (Enter untuk kosong): ');
-    }
-  } finally {
-    rl.close();
-  }
+  while (true) {
+    const rl = createInterface({ input, output });
+    let action = null;
+    let shouldExit = false;
+    let menuError = '';
 
-  if (choice === '1') {
-    const keyword = values.keyword.trim();
-    const kind = keyword.startsWith('#') ? 'hashtag' : keyword.startsWith('@') ? 'username' : 'keyword';
-    const results = await searchTarget(kind, keyword, values.type, config);
-    if (results.length && values.selection) {
-      const answer = values.selection.trim().toLowerCase();
-      const selected = parseSelection(answer, results.length, config.download.maxFilesPerTarget)
-        .map(index => results[index]);
-      for (const item of selected) await downloadOne(item.url, config);
+    try {
+      print('\n=== NEXORA INSTAGRAM CLI v' + APP_VERSION + ' ===');
+      print('CONTROL CENTER');
+      print('1. Discovery & Search');
+      print('2. Media Operations');
+      print('3. Account & Session');
+      print('4. Publishing Queue');
+      print('5. Autopilot & Scheduler');
+      print('6. Permission Gate');
+      print('7. Configuration');
+      print('8. Diagnostics & Health');
+      print('9. Remote Control API');
+      print('10. Command Reference');
+      print('0. Keluar');
+
+      const choice = (await rl.question('\nPilih menu: ')).trim();
+
+      if (choice === '0') {
+        shouldExit = true;
+      } else if (choice === '1') {
+        const sub = await pick(rl, 'DISCOVERY & SEARCH', [
+          '1. Search Instagram (keyword / hashtag / username)',
+          '2. Jalankan target dari config/config.json',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          const keyword = (await rl.question('Keyword / hashtag / username: ')).trim();
+          const type = (await rl.question('Tipe (all/reel/post/profile) [all]: ')).trim() || 'all';
+          action = async () => {
+            if (!keyword) throw new Error('Keyword tidak boleh kosong.');
+            const kind = keyword.startsWith('#') ? 'hashtag' : keyword.startsWith('@') ? 'username' : 'keyword';
+            const results = await searchTarget(kind, keyword, type, config);
+            if (results.length) await chooseSearchResults(results, config);
+          };
+        } else if (sub === '2') {
+          action = async () => runConfiguredTarget(config);
+        }
+      } else if (choice === '2') {
+        const sub = await pick(rl, 'MEDIA OPERATIONS', [
+          '1. Download URL (simpan lokal, tanpa upload)',
+          '2. Download URL lalu publikasikan (LIVE)',
+          '3. Upload video lokal (LIVE)',
+          '4. Pipeline Reel (download + watermark + pending approval)',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          const url = (await rl.question('URL Instagram: ')).trim();
+          action = async () => {
+            if (!url) throw new Error('URL Instagram tidak boleh kosong.');
+            await downloadOne(url, config, { disabled: true });
+          };
+        } else if (sub === '2') {
+          const url = (await rl.question('URL Instagram: ')).trim();
+          const caption = await rl.question('Caption (Enter untuk kosong): ');
+          const confirmation = (await rl.question('Ketik PUBLISH untuk mengirim postingan nyata: ')).trim();
+          if (confirmation === 'PUBLISH') {
+            action = async () => {
+              if (!url) throw new Error('URL Instagram tidak boleh kosong.');
+              await downloadOne(url, config, { requested: true, caption, yes: true });
+            };
+          } else {
+            menuError = 'Publikasi dibatalkan; tidak ada upload yang dijalankan.';
+          }
+        } else if (sub === '3') {
+          const videoPath = (await rl.question('Path file video: ')).trim();
+          const caption = await rl.question('Caption (Enter untuk kosong): ');
+          const confirmation = (await rl.question('Ketik PUBLISH untuk mengirim postingan nyata: ')).trim();
+          if (confirmation === 'PUBLISH') {
+            action = async () => {
+              if (!videoPath) throw new Error('Path file video tidak boleh kosong.');
+              await publishDownloadedFiles([videoPath], config, { requested: true, caption, yes: true });
+            };
+          } else {
+            menuError = 'Publikasi dibatalkan; file lokal tidak diunggah.';
+          }
+        } else if (sub === '4') {
+          const url = (await rl.question('URL Instagram Reel: ')).trim();
+          action = async () => {
+            if (!url) throw new Error('URL Reel tidak boleh kosong.');
+            await runPipeline([url], config);
+          };
+        }
+      } else if (choice === '3') {
+        const sub = await pick(rl, 'ACCOUNT & SESSION', [
+          '1. Login Instagram (Python CAA)',
+          '2. Status session lokal (offline)',
+          '3. Verifikasi session aktif (request ke Instagram)',
+          '4. Metadata session Python',
+          '5. Diagnosis Python offline',
+          '6. Import session/settings Python',
+          '7. Logout session lokal',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          const username = (await rl.question('Instagram username: ')).trim();
+          const twoFactor = (await rl.question('Akun memakai two-factor authentication? (y/N): ')).trim().toLowerCase() === 'y';
+          action = async () => {
+            if (!username) throw new Error('Username Instagram tidak boleh kosong.');
+            await handleAuthCommand(['login', username, ...(twoFactor ? ['--two-factor'] : [])], config);
+          };
+        } else if (sub === '2') {
+          action = async () => handleAuthCommand(['status', '--local'], config);
+        } else if (sub === '3') {
+          const confirmation = (await rl.question('Verifikasi dapat mengirim request baca ke Instagram. Ketik VERIFY: ')).trim();
+          if (confirmation === 'VERIFY') action = async () => handleAuthCommand(['verify'], config);
+          else menuError = 'Verifikasi session dibatalkan.';
+        } else if (sub === '4') {
+          action = async () => handleAuthCommand(['python-status'], config);
+        } else if (sub === '5') {
+          action = async () => handleAuthCommand(['python-diagnose'], config);
+        } else if (sub === '6') {
+          const sessionPath = (await rl.question('Path file instagrapi-settings.json: ')).trim();
+          const replace = (await rl.question('Ganti session Python yang sudah ada? (y/N): ')).trim().toLowerCase() === 'y';
+          const confirmation = replace
+            ? (await rl.question('Ketik REPLACE SESSION untuk melanjutkan: ')).trim()
+            : 'IMPORT';
+          if (sessionPath && (!replace || confirmation === 'REPLACE SESSION')) {
+            action = async () => handleAuthCommand(['python-import', sessionPath, ...(replace ? ['--replace'] : [])], config);
+          } else {
+            menuError = 'Import dibatalkan atau path session kosong.';
+          }
+        } else if (sub === '7') {
+          const confirmation = (await rl.question('Logout lokal akan menghapus session tersimpan. Ketik LOGOUT: ')).trim();
+          if (confirmation === 'LOGOUT') action = async () => handleAuthCommand(['logout', '--local'], config);
+          else menuError = 'Logout dibatalkan; session tidak diubah.';
+        }
+      } else if (choice === '4') {
+        const sub = await pick(rl, 'PUBLISHING QUEUE', [
+          '1. Lihat antrean dan jadwal',
+          '2. Tambahkan video lokal ke antrean',
+          '3. Approve job pending (wajib UUID lengkap + izin valid)',
+          '4. Reject job pending (file tetap disimpan)',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          action = async () => handleQueueCommand([], config);
+        } else if (sub === '2') {
+          const edited = (await rl.question('Path video hasil edit MP4: ')).trim();
+          const raw = (await rl.question('Path video sumber: ')).trim();
+          const sourceUrl = (await rl.question('URL Instagram Reel sumber: ')).trim();
+          const delay = (await rl.question('Jadwalkan setelah (contoh 5m, 30s, 2h): ')).trim();
+          const caption = await rl.question('Caption (Enter untuk kosong): ');
+          const keepFiles = (await rl.question('Pertahankan file setelah upload sukses? (y/N): ')).trim().toLowerCase() === 'y';
+          const confirmation = (await rl.question('Penjadwalan dapat memicu publikasi saat Autopilot LIVE aktif. Ketik SCHEDULE: ')).trim();
+          if (confirmation === 'SCHEDULE') {
+            action = async () => handleQueueCommand([
+              'add', edited, '--raw', raw, '--source-url', sourceUrl, '--after', delay,
+              ...(caption ? ['--caption', caption] : []), ...(keepFiles ? ['--keep-files'] : [])
+            ], config);
+          } else {
+            menuError = 'Penjadwalan dibatalkan; antrean tidak diubah.';
+          }
+        } else if (sub === '3' || sub === '4') {
+          const id = (await rl.question('UUID lengkap job: ')).trim();
+          const verb = sub === '3' ? 'approve' : 'reject';
+          const confirmation = (await rl.question('Ketik ' + (sub === '3' ? 'APPROVE' : 'REJECT') + ' untuk konfirmasi: ')).trim();
+          if (id && confirmation === (sub === '3' ? 'APPROVE' : 'REJECT')) {
+            action = async () => handleQueueCommand([verb, id], config);
+          } else {
+            menuError = 'Perubahan antrean dibatalkan.';
+          }
+        }
+      } else if (choice === '5') {
+        const sub = await pick(rl, 'AUTOPILOT & SCHEDULER', [
+          '1. Status antrean dan slot',
+          '2. Dry-run satu siklus (boleh download jika izin valid; tanpa upload)',
+          '3. Dry-run berkelanjutan (Ctrl+C untuk berhenti; tanpa upload)',
+          '4. Queue-only LIVE (dapat memublikasikan job yang jatuh tempo)',
+          '5. Autopilot LIVE satu siklus',
+          '6. Autopilot LIVE berkelanjutan (Ctrl+C untuk berhenti)',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          action = async () => runAutopilot(config, ['--status']);
+        } else if (sub === '2') {
+          action = async () => runAutopilot(config, ['--dry-run', '--once']);
+        } else if (sub === '3') {
+          action = async () => runAutopilot(config, ['--dry-run']);
+        } else if (sub === '4' || sub === '5' || sub === '6') {
+          const confirmation = (await rl.question('Mode LIVE dapat memublikasikan video ke Instagram. Ketik PUBLISH: ')).trim();
+          if (confirmation === 'PUBLISH') {
+            const args = sub === '4' ? ['--queue-only'] : sub === '5' ? ['--once'] : [];
+            action = async () => runAutopilot(config, args);
+          } else {
+            menuError = 'Autopilot LIVE dibatalkan; worker publikasi tidak dijalankan.';
+          }
+        }
+      } else if (choice === '6') {
+        const sub = await pick(rl, 'PERMISSION GATE', [
+          '1. Status dan daftar izin video',
+          '2. Aktifkan Permission Gate',
+          '3. Nonaktifkan Permission Gate (DEBUG BYPASS)',
+          '4. Catat attestasi izin creator untuk satu Reel',
+          '5. Cabut izin Reel',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          action = async () => handlePermissionCommand(['status'], config);
+        } else if (sub === '2') {
+          action = async () => handlePermissionCommand(['enable'], config);
+        } else if (sub === '3') {
+          print('[WARNING] DEBUG BYPASS melewati pemeriksaan izin dan konfirmasi antrean pada Autopilot LIVE.');
+          const confirmation = (await rl.question('Gunakan hanya untuk konten milik sendiri/berizin. Ketik DISABLE GATE: ')).trim();
+          if (confirmation === 'DISABLE GATE') action = async () => handlePermissionCommand(['disable'], config);
+          else menuError = 'Permission Gate tetap aktif.';
+        } else if (sub === '4') {
+          const url = (await rl.question('URL Instagram Reel: ')).trim();
+          const evidence = (await rl.question('Referensi bukti persetujuan creator: ')).trim();
+          const owner = (await rl.question('Owner/attestor ID: ')).trim();
+          const confirmation = (await rl.question('Attestasi ini mencakup download, edit, watermark, dan repost. Ketik ATTEST: ')).trim();
+          if (url && evidence && owner && confirmation === 'ATTEST') {
+            action = async () => handlePermissionCommand(['approve', url, '--evidence', evidence, '--by', owner], config);
+          } else {
+            menuError = 'Attestasi izin dibatalkan atau datanya belum lengkap.';
+          }
+        } else if (sub === '5') {
+          const url = (await rl.question('URL Instagram Reel: ')).trim();
+          const confirmation = (await rl.question('Pencabutan izin akan memblokir pemrosesan berikutnya. Ketik REVOKE: ')).trim();
+          if (url && confirmation === 'REVOKE') action = async () => handlePermissionCommand(['revoke', url], config);
+          else menuError = 'Pencabutan izin dibatalkan.';
+        }
+      } else if (choice === '7') {
+        const sub = await pick(rl, 'CONFIGURATION', [
+          '1. Lihat seluruh konfigurasi',
+          '2. Ubah satu pengaturan (path + JSON value)',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          action = async () => print(JSON.stringify(config, null, 2));
+        } else if (sub === '2') {
+          const dottedPath = (await rl.question('Path pengaturan (contoh publish.branding.opacity): ')).trim();
+          const rawValue = await rl.question('Nilai baru (format JSON, contoh true / 0.5 / "720"): ');
+          action = async () => {
+            const nextConfig = JSON.parse(JSON.stringify(config));
+            setNestedValue(nextConfig, dottedPath, rawValue);
+            validateConfig(nextConfig);
+            Object.assign(config, nextConfig);
+            saveConfig(config);
+            print('[CONFIG] ' + dottedPath + ' berhasil diperbarui dan divalidasi.');
+          };
+        }
+      } else if (choice === '8') {
+        const sub = await pick(rl, 'DIAGNOSTICS & HEALTH', [
+          '1. Doctor (dependensi, assets, session, runtime)',
+          '2. Diagnosis provider Python offline',
+          '3. Diagnosis autentikasi offline',
+          '4. Probe launcher sekali (network request, tanpa mengirim password)',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          action = async () => doctor(config);
+        } else if (sub === '2') {
+          action = async () => handleAuthCommand(['python-diagnose'], config);
+        } else if (sub === '3') {
+          action = async () => handleAuthCommand(['diagnose'], config);
+        } else if (sub === '4') {
+          const confirmation = (await rl.question('Probe menghubungi endpoint launcher Instagram tanpa password. Ketik PROBE: ')).trim();
+          if (confirmation === 'PROBE') action = async () => handleAuthCommand(['diagnose', '--probe'], config);
+          else menuError = 'Probe dibatalkan.';
+        }
+      } else if (choice === '9') {
+        const sub = await pick(rl, 'REMOTE CONTROL API', [
+          '1. Jalankan server API lokal (127.0.0.1)',
+          '0. Kembali'
+        ]);
+        if (sub === '1') {
+          print('[SECURITY] Server hanya bind ke 127.0.0.1; jangan expose port langsung ke internet.');
+          print('[SECURITY] Token harus tersedia di .env dan tidak boleh dibagikan.');
+          const confirmation = (await rl.question('Server berjalan sampai dihentikan dengan Ctrl+C. Ketik START SERVER: ')).trim();
+          if (confirmation === 'START SERVER') {
+            action = async () => startRemoteControlServer({ root: ROOT, token: REMOTE_CONTROL_TOKEN });
+          } else {
+            menuError = 'Remote Control API tidak dijalankan.';
+          }
+        }
+      } else if (choice === '10') {
+        action = async () => printHelp();
+      } else {
+        menuError = 'Pilihan menu tidak dikenal.';
+      }
+    } catch (error) {
+      menuError = error.message || String(error);
+    } finally {
+      rl.close();
     }
-  } else if (choice === '2') {
-    await downloadOne(values.url.trim(), config, {
-      requested: values.upload,
-      caption: values.caption
-    });
-  } else if (choice === '3') {
-    await runConfiguredTarget(config);
-  } else if (choice === '4') {
-    await handleAuthCommand(['login', values.username.trim()], config);
-  } else if (choice === '5') {
-    await handleAuthCommand(['status'], config);
-  } else if (choice === '6') {
-    await handleAuthCommand(values.localOnly ? ['logout', '--local'] : ['logout'], config);
-  } else if (choice === '7') {
-    print(JSON.stringify(config, null, 2));
-  } else if (choice === '8') {
-    await doctor(config);
-  } else if (choice === '9') {
-    await publishDownloadedFiles([values.videoPath.trim()], config, {
-      requested: true,
-      caption: values.caption
-    });
-  } else if (choice === '10') {
-    printQueue(loadPublishingQueue(config), config);
-  } else if (choice !== '0') {
-    print('Pilihan tidak dikenal.');
+
+    if (shouldExit) return;
+    if (menuError) print('[MENU] ' + safeConsoleText(menuError, 320));
+    if (action) {
+      try {
+        await action();
+      } catch (error) {
+        print('[MENU ERROR] ' + safeConsoleText(error.message || error, 500));
+      }
+    }
   }
 }
-
-
-async function runPipeline(args, config) {
-  const positional = args.filter(value => !value.startsWith('--'));
-  if (positional.length !== 1) {
-    throw new Error('Gunakan: node src/cli.js pipeline <instagram-reel-url>');
-  }
-
-  if (config.scheduler?.enabled !== true) throw new Error('scheduler.enabled harus true.');
-  if (config.publish?.enabled !== true) throw new Error('publish.enabled harus true.');
-  if (config.publish?.branding?.enabled !== true) throw new Error('Watermark XARVIONEX harus aktif.');
-  if (config.publish.branding.deleteRawAfterUpload !== true
-    || config.publish.branding.deleteEditedAfterUpload !== true) {
-    throw new Error('Aktifkan penghapusan kedua file setelah upload sukses.');
-  }
-
-  const url = normalizeUrl(positional[0], config);
-  if (!isInstagramReelUrl(url)) throw new Error('URL harus berupa Instagram Reel HTTPS yang valid.');
-  assertVideoPermissionForUse(config, url, 'pipeline');
-
-  const history = loadDiscoveryHistory(config);
-  const queue = loadPublishingQueue(config);
-
-  if ((history.data.uploaded || []).includes(url)) {
-    throw new Error('Reel sudah tercatat dipublikasikan. Pipeline dihentikan untuk mencegah duplikasi.');
-  }
-  if (queueHasUrl(queue, url)) {
-    throw new Error('Reel sudah ada dalam antrean. Periksa: node src/cli.js queue');
-  }
-
-  print('\n[PIPELINE] Memulai proses Reel.');
-  print('[1/5] Mengunduh tanpa upload langsung...');
-  const result = await downloadOne(url, config, { deferPublish: true, returnDetails: true, permissionGateEvaluated: true });
-  const videos = [...new Set((result?.files || []).filter(isInstagramUploadVideo))];
-
-  if (videos.length !== 1) {
-    throw new Error(`Dibutuhkan tepat satu video; ditemukan ${videos.length}. File unduhan dipertahankan.`);
-  }
-
-  const rawFile = videos[0];
-  if (!fs.statSync(rawFile, { throwIfNoEntry: false })?.isFile()) {
-    throw new Error('File video unduhan tidak ditemukan.');
-  }
-
-  let caption = String(result.caption || '').trim();
-  const hashtags = Array.isArray(result.hashtags) ? result.hashtags : [];
-  const missingTags = hashtags.map(tag => String(tag || '').trim())
-    .filter(Boolean)
-    .map(tag => tag.startsWith('#') ? tag : `#${tag}`)
-    .filter(tag => !caption.toLowerCase().includes(tag.toLowerCase()));
-
-  if (missingTags.length) caption = [caption, missingTags.join(' ')].filter(Boolean).join('\n\n');
-  if (caption.length > 2200) throw new Error('Caption melebihi batas 2200 karakter. File dipertahankan.');
-
-  print('[2/5] Membuat watermark XARVIONEX...');
-  const editedFile = await renderXarvionexWatermark(rawFile, config, ROOT, { print });
-  if (!fs.statSync(editedFile, { throwIfNoEntry: false })?.isFile()) {
-    throw new Error('File hasil watermark tidak ditemukan. File sumber dipertahankan.');
-  }
-
-  print('[3/5] Memeriksa ulang riwayat dan antrean terbaru...');
-  const latestHistory = loadDiscoveryHistory(config);
-  const latestQueue = loadPublishingQueue(config);
-
-  if ((latestHistory.data.uploaded || []).includes(url)) {
-    throw new Error('Reel sudah dipublikasikan selama proses persiapan. File dipertahankan.');
-  }
-  if (queueHasUrl(latestQueue, url)) {
-    throw new Error('Reel sudah dimasukkan ke antrean oleh proses lain. File dipertahankan.');
-  }
-
-  print('[4/5] Menjadwalkan pada slot kosong berikutnya...');
-  const job = scheduleQueueJob(latestQueue, config, {
-    url,
-    hashtag: '',
-    title: path.basename(rawFile),
-    timestamp: null
-  }, rawFile, editedFile, caption, { status: 'pending_approval' });
-
-  print(`[5/5] Job tersimpan: ${job.id.slice(0, 8)} · ${job.date} ${job.time} ${job.timeZone}`);
-  print('[5/5] Persiapan selesai. Job tersimpan dalam antrean.');
-  print('[PUBLISH HOLD] Tidak ada upload yang dijalankan otomatis.');
-  print('[PUBLISH HOLD] Tinjau job dan berikan persetujuan publikasi secara terpisah.');
-  return job;
-}
-
 async function main() {
   const config = loadConfig();
   const [command, ...args] = process.argv.slice(2);
@@ -2733,31 +2905,7 @@ async function main() {
   if (command === 'target') return runConfiguredTarget(config);
   if (command === 'pipeline') return runPipeline(args, config);
   if (command === 'autopilot') return runAutopilot(config, args);
-  if (command === 'queue') {
-    if (args[0] === 'add') return scheduleLocalUpload(args.slice(1), config);
-    if (args[0] === 'approve' || args[0] === 'reject') {
-      if (args.length !== 2 || !args[1]) {
-        throw new Error(`Gunakan: node src/cli.js queue ${args[0]} <full-job-id>`);
-      }
-      const queue = loadPublishingQueue(config);
-      if (args[0] === 'approve') {
-        if (!refreshPermissionGateState(config)) throw new Error('Aktifkan Permission Gate terlebih dahulu sebelum menyetujui job.');
-        const pendingJob = queue.data.jobs.find(item => item.id === args[1]);
-        if (!pendingJob) throw new Error('Job tidak ditemukan. Gunakan UUID lengkap.');
-        assertVideoPermissionForUse(config, pendingJob.url, 'queue_approve');
-      }
-      const job = args[0] === 'approve'
-        ? approvePendingApprovalJob(queue.data.jobs, args[1])
-        : rejectPendingApprovalJob(queue.data.jobs, args[1]);
-      savePublishingQueue(queue, config);
-      print(args[0] === 'approve'
-        ? `[APPROVED] Job ${job.id} masuk antrean publikasi pada ${job.date} ${job.time}.`
-        : `[REJECTED] Job ${job.id} dibatalkan. File persiapan tetap disimpan.`);
-      return job;
-    }
-    if (args.length && args[0] !== '--status') throw new Error('Gunakan: node src/cli.js queue [--status | add ... | approve <full-job-id> | reject <full-job-id>]');
-    return printQueue(loadPublishingQueue(config), config);
-  }
+  if (command === 'queue') return handleQueueCommand(args, config);
   if (command === 'download') {
     if (args.includes('--no-upload') && args.includes('--upload')) {
       throw new Error('Pilih salah satu: --no-upload atau --upload, jangan keduanya.');
