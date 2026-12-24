@@ -813,3 +813,12 @@ Operasi Python metadata-only dapat diuji terpisah:
 ~~~
 
 Perintah ini hanya membaca koleksi dan metadata; tidak mengunduh atau memublikasikan media. Autopilot dry-run tetap tidak menjalankan worker upload.
+
+
+## Terminal logging and background diagnostics
+
+NEXORA CLI formats tagged terminal output with ANSI true-color 24-bit accents and a restrained spectrum gradient on stage labels. Color is enabled automatically on interactive terminals; set `NO_COLOR=1` to disable it or `FORCE_COLOR=1` to force it. The CLI prints a run identifier, command summary, Python child-process start/exit events, and final process duration/exit status. Sensitive option values are masked in command summaries.
+
+When NEXORA is launched by Ocarliz Bot, the bot assigns a run ID and streams every complete stdout/stderr line from the NEXORA child process into the Ocarliz terminal logger in real time. The same output remains available for the WhatsApp command response. Logs include run correlation, stream, timeout, exit code, signal, and duration. ANSI/terminal control sequences and credential-like assignments are sanitized before being forwarded.
+
+This logging layer does not change discovery, permission checks, queue approval, dry-run behavior, or Instagram publishing policy.
