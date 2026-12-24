@@ -47,7 +47,7 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
     cwd: ROOT,
     encoding: 'utf8',
     timeout: 20000,
-    env: { ...process.env, NEXORA_CONFIG_PATH: configPath }
+    env: { ...process.env, NO_COLOR: '1', NEXORA_CONFIG_PATH: configPath }
   });
 
   const disable = run('permission', 'disable');
