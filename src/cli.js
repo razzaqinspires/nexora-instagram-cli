@@ -40,6 +40,7 @@ import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
+import { startRemoteControlServer } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
 
 const execFile = promisify(execFileCallback);
@@ -2706,6 +2707,7 @@ async function main() {
 
   if (!command) return interactiveMenu(config);
   if (command === 'help' || command === '--help' || command === '-h') return printHelp();
+  if (command === 'remote-control-server') return startRemoteControlServer({ root: ROOT });
   if (command === 'config:set') {
     if (args.length < 2) throw new Error('Gunakan: config:set <path> <json-value>');
     setNestedValue(config, args[0], args.slice(1).join(' '));

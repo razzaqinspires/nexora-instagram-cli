@@ -822,3 +822,27 @@ NEXORA CLI formats tagged terminal output with ANSI true-color 24-bit accents an
 When NEXORA is launched by Ocarliz Bot, the bot assigns a run ID and streams every complete stdout/stderr line from the NEXORA child process into the Ocarliz terminal logger in real time. The same output remains available for the WhatsApp command response. Logs include run correlation, stream, timeout, exit code, signal, and duration. ANSI/terminal control sequences and credential-like assignments are sanitized before being forwarded.
 
 This logging layer does not change discovery, permission checks, queue approval, dry-run behavior, or Instagram publishing policy.
+
+## Remote control API untuk integrasi Ocarliz
+
+NEXORA menyediakan API lokal untuk menerima perintah terpilih dari perangkat Ocarliz. Listener **hanya bind ke `127.0.0.1`**. Untuk akses lintas perangkat, gunakan tunnel HTTPS tepercaya yang memiliki kontrol akses; jangan bind server ke `0.0.0.0` atau membuka port ini langsung ke internet.
+
+Buat token privat minimal 32 byte, simpan hanya di `.env`, lalu jalankan server:
+
+```bash
+openssl rand -hex 32
+# Masukkan hasilnya ke NEXORA_REMOTE_CONTROL_TOKEN di .env
+npm run remote-control:server
+```
+
+Port default adalah `8787`; dapat diubah melalui `NEXORA_REMOTE_CONTROL_PORT`. Contoh pemeriksaan health (token tidak boleh dimasukkan ke URL atau log):
+
+```bash
+curl -H "Authorization: Bearer $NEXORA_REMOTE_CONTROL_TOKEN" \
+  http://127.0.0.1:8787/v1/health
+```
+
+API menggunakan bearer token, batas ukuran request, rate limiting, antrean job terbatas, output yang dibatasi dan disanitasi, serta allowlist tindakan tetap. API tidak menerima perintah shell atau argumen CLI bebas. Tindakan yang tersedia meliputi status, doctor, auth/permission/queue status, Permission Gate enable/disable, Autopilot status, dry-run sekali, dan live sekali.
+
+**Peringatan operasi:** tindakan `permission.disable` melewati pemeriksaan izin per-Reel lokal sesuai owner override yang sudah ada, sedangkan `autopilot.live-once` dapat memublikasikan job yang memenuhi syarat. Gunakan hanya untuk konten milik sendiri atau yang sudah memiliki izin publikasi. Menonaktifkan gate bukan bukti persetujuan kreator. Setiap penggunaan bypass tetap dicatat oleh audit lokal NEXORA.
+
