@@ -40,7 +40,7 @@ import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
-import { startRemoteControlServer } from './remote-control-server.js';
+import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
 
 const execFile = promisify(execFileCallback);
@@ -98,8 +98,7 @@ const CONFIG_PATH = assertProjectStoragePath(
 const CONFIG_TEMPLATE_PATH = path.join(ROOT, 'config', 'config.example.json');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
-const REMOTE_CONTROL_TOKEN = process.env.NEXORA_REMOTE_CONTROL_TOKEN || '';
-delete process.env.NEXORA_REMOTE_CONTROL_TOKEN;
+const REMOTE_CONTROL_TOKEN = takeRemoteControlToken();
 
 const RUN_ID = process.env.NEXORA_RUN_ID || randomUUID().slice(0, 8);
 const RUN_STARTED_AT = Date.now();
