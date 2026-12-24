@@ -7,8 +7,9 @@ test('terminal logger emits plain text when color is disabled', () => {
 test('terminal logger applies true-color spectrum to stage labels', () => {
   const line = formatTerminalLine('[12:30:00] [DISCOVERY] started', { color: true });
   assert.match(line, /\x1b\[38;2;/);
-  assert.match(line, /DISCOVERY/);
-  assert.match(line, /started/);
+  const plain = line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
+  assert.match(plain, /DISCOVERY/);
+  assert.match(plain, /started/);
 });
 test('terminal logger strips hostile control sequences before formatting', () => {
   const line = formatTerminalLine('[ERROR] bad\x1b]0;title\x07 message', { color: false });
