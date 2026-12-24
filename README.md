@@ -70,9 +70,10 @@ Worker berjalan pada perangkat lokal, bukan layanan penjadwalan cloud. Terminal,
 
 - Hashtag discovery and Saved Reels remain separate discovery sources; both enter the same candidate pipeline.
 - A Reel returned by a configured hashtag query keeps that query as its source relevance signal.
-- Saved Reels are checked against caption/title using configured topic keywords and discovery hashtags. Unrelated captions are marked irrelevant; missing text is marked uncertain. Both are excluded before the permission gate and download.
-- Matching is deterministic keyword/phrase matching, not an AI semantic classifier. Edit `discovery.relevance.keywords` in `config/config.json` to fit the intended content niche.
-- Set `discovery.relevance.enabled=false` only if the relevance filter should be bypassed. Permission checks remain mandatory and are never bypassed by this setting.
+- Hashtag discovery candidates are checked against their query and configured topic keywords using deterministic keyword/phrase matching.
+- Saved Reels use a separate policy path: the current implementation bypasses the same topic-relevance and maximum-age filtering applied to hashtag discovery. This behavior is surfaced in the `[SAVED REELS POLICY]` log. Metadata validation, deduplication, and the separate per-Reel permission check still apply.
+- Set `discovery.relevance.enabled=false` only to bypass the hashtag-discovery relevance filter. This setting does not alter the Permission Gate.
+- The scheduled upload worker checks per-Reel permission again when a job becomes due. With the Gate enabled, a job without valid permission is moved to `pending_approval`; with the Gate disabled, the owner override is audited.
 
 ## v1.22.0 watermark refinement
 
