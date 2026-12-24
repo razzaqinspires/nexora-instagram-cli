@@ -30,12 +30,13 @@ export function rainbow(text, options = {}) {
 }
 export function formatTerminalLine(input, options = {}) {
   const line = String(input ?? '')
+    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\\\)/g, '')
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '');
   const color = options.color === undefined ? enabled() : Boolean(options.color);
   if (!line || !color) return line;
   const stamp = line.match(/^(\[[^\]]{1,24}\])\s*(.*)$/);
-  if (!stamp) return rainbow(line, options);
+  if (!stamp) return line;
   const first = stamp[1], rest = stamp[2];
   const timeLike = /^\[\d{1,2}:\d{2}/.test(first);
   const timestamp = timeLike ? ESC + '38;2;120;190;220m' + first + RESET : rainbow(first, options);
