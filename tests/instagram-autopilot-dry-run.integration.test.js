@@ -86,7 +86,7 @@ test('CLI dry-run queue-only keeps an already-due job queued and never enters up
     cwd: ROOT,
     encoding: 'utf8',
     timeout: 15000,
-    env: { ...process.env, NEXORA_CONFIG_PATH: configPath }
+    env: { ...process.env, NO_COLOR: '1', NEXORA_CONFIG_PATH: configPath }
   });
 
   assert.equal(result.error, undefined, result.error?.message);
