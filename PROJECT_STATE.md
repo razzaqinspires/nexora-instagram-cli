@@ -855,3 +855,15 @@ node src/cli.js permission status
 
 Jangan jalankan `git clean`, jangan hapus backup, dan jangan melakukan live publish selama verifikasi.
 
+### Security hardening tambahan — remote-control token isolation (24 Desember 2026)
+- Saat startup, CLI membaca `NEXORA_REMOTE_CONTROL_TOKEN` dari environment/.env ke variabel runtime server, lalu menghapus key tersebut dari `process.env`.
+- Server listener menerima token secara eksplisit melalui parameter. Perintah CLI turunan dan Python child process tidak mewarisi token API tersebut melalui environment.
+- Helper `takeRemoteControlToken()` ditambahkan agar pengambilan/penghapusan token terisolasi dan diuji.
+- Regression test: `tests/remote-control-server.test.js` memastikan token dikembalikan kepada caller dan key rahasia dihapus dari environment, sementara variabel environment lain tetap ada.
+- Perubahan kode:
+  - `c1a5cb5e2677f088c4678646c4979b42e30d2dd4` — capture token and remove it from inherited process environment.
+  - `2fba4c2150d718f733fdd0d9e030d0cff17ebe2b` — helper `takeRemoteControlToken()`.
+  - `cbddca7845ce3fc8119f811cd6c9fea510087dd6` — regression test.
+  - `1bd17fe02e6f00d0614f08270ab3bc88afd71d5f` — wire tested helper into CLI.
+- CI final untuk revisi ini harus lulus sebelum PR #3 digabung ke `main`.
+
