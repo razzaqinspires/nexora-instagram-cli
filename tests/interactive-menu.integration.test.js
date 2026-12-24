@@ -84,7 +84,7 @@ function runInteractiveCli(configPath, steps) {
 test('interactive main menu exposes all primary feature groups', async t => {
   const configPath = createConfigFixture(t);
   const result = await runInteractiveCli(configPath, [
-    { prompt: 'Pilih menu: ', occurrence: 1, answer: '0' }
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 1, answer: '0' }
   ]);
 
   assert.equal(result.code, 0, result.stderr);
@@ -107,9 +107,9 @@ test('interactive main menu exposes all primary feature groups', async t => {
 test('interactive menu can open queue submenu and return to main menu without changing queue data', async t => {
   const configPath = createConfigFixture(t);
   const result = await runInteractiveCli(configPath, [
-    { prompt: 'Pilih menu: ', occurrence: 1, answer: '4' },
-    { prompt: 'Pilih menu (0 untuk kembali): ', occurrence: 1, answer: '0' },
-    { prompt: 'Pilih menu: ', occurrence: 2, answer: '0' }
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 1, answer: '4' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk kembali): ', occurrence: 1, answer: '0' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 2, answer: '0' }
   ]);
 
   assert.equal(result.code, 0, result.stderr);
@@ -121,9 +121,10 @@ test('interactive menu can open queue submenu and return to main menu without ch
 test('interactive Autopilot requires typed confirmation and cancels LIVE before starting it', async t => {
   const configPath = createConfigFixture(t);
   const result = await runInteractiveCli(configPath, [
-    { prompt: 'Pilih menu: ', occurrence: 1, answer: '5' },
-    { prompt: 'Pilih menu (0 untuk kembali): ', occurrence: 1, answer: '4' },
-    { prompt: 'Ketik PUBLISH: ', occurrence: 1, answer: 'CANCEL' }
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 1, answer: '5' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk kembali): ', occurrence: 1, answer: '4' },
+    { prompt: 'Ketik PUBLISH: ', occurrence: 1, answer: 'CANCEL' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 2, answer: '0' }
   ]);
 
   assert.equal(result.code, 0, result.stderr);
@@ -133,4 +134,25 @@ test('interactive Autopilot requires typed confirmation and cancels LIVE before 
   assert.ok(result.stdout.includes('Mode LIVE dapat memublikasikan video ke Instagram.'));
   assert.ok(result.stdout.includes('Autopilot LIVE dibatalkan'));
   assert.ok(!result.stdout.includes('[MODE] LIVE aktif'));
+});
+
+
+test('Autopilot queue-only once shows its guide and returns to the same Control Center session', async t => {
+  const configPath = createConfigFixture(t);
+  const result = await runInteractiveCli(configPath, [
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 1, answer: '5' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk kembali): ', occurrence: 1, answer: '?' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk kembali): ', occurrence: 2, answer: '4' },
+    { prompt: 'Ketik PUBLISH: ', occurrence: 1, answer: 'PUBLISH' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 2, answer: '0' }
+  ]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.stdout.includes('[PANDUAN LENGKAP] AUTOPILOT & SCHEDULER'));
+  assert.ok(result.stdout.includes('--queue-only --once'));
+  assert.ok(result.stdout.includes('[AUTOPILOT] Siklus satu-kali selesai.'));
+  assert.ok(result.stdout.includes('[MENU RETURN] Aksi selesai. Kembali ke CONTROL CENTER.'));
+  assert.ok(result.stdout.split('CONTROL CENTER').length - 1 >= 2);
+  assert.ok(!result.stdout.includes('[POSTING]'));
+  assert.ok(!result.stdout.includes('[PUBLISHED]'));
 });
