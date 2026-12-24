@@ -2,6 +2,55 @@
 
 > Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
+## Interactive Control Center, panduan kontekstual, dan worker
+
+Jalankan `npm start` atau `node src/cli.js` untuk membuka Control Center. Sepuluh kategori utama tetap dipertahankan. Ketik `?` pada prompt utama untuk panduan lengkap, atau ketik `?` pada prompt submenu untuk melihat petunjuk kategori tersebut tanpa meninggalkan submenu. Setiap aksi satu-kali akan mengembalikan proses ke Control Center; pilih `0` untuk keluar dari aplikasi.
+
+### Mode Autopilot
+
+| Menu Autopilot | Perilaku |
+|---|---|
+| Status antrean dan slot | Membaca status dan jadwal; tidak menjalankan worker. |
+| Dry-run satu siklus | Discovery dan persiapan satu kali; tidak memublikasikan. Download/watermark tetap dapat terjadi untuk kandidat yang lolos kebijakan. |
+| Dry-run berkelanjutan | Mengulangi discovery dan persiapan; tidak menjalankan worker upload. Hentikan dengan Ctrl+C. |
+| Queue-only LIVE satu siklus | Memeriksa antrean yang sudah ada satu kali; tidak melakukan discovery. |
+| Queue-only LIVE berkelanjutan | Worker untuk antrean yang sudah ada; tidak melakukan discovery. Hentikan dengan Ctrl+C. |
+| Autopilot LIVE satu siklus | Menjalankan satu iterasi discovery dan worker untuk job yang sudah jatuh tempo. Setelah selesai, Control Center tampil kembali. |
+| Autopilot LIVE berkelanjutan | Discovery berkala dan pemeriksaan jadwal upload terus berjalan sampai Ctrl+C. |
+
+### Cara menjalankan worker
+
+```bash
+# Satu siklus lengkap; proses command-line berakhir setelah selesai
+npm run autopilot:once
+
+# Worker LIVE dengan discovery berkala
+npm run autopilot
+
+# Worker LIVE hanya untuk job yang sudah ada; tidak mencari Reel baru
+node src/cli.js autopilot --queue-only
+
+# Memeriksa antrean satu kali tanpa discovery
+node src/cli.js autopilot --queue-only --once
+```
+
+Dari Control Center: pilih `5. Autopilot & Scheduler`, lalu `5` untuk Queue-only LIVE berkelanjutan atau `7` untuk Autopilot LIVE berkelanjutan. Menu akan meminta konfirmasi `PUBLISH` sebelum menjalankan mode LIVE. Pilih `4` untuk menjalankan worker antrean satu kali tanpa discovery.
+
+### Alur satu iterasi LIVE
+
+1. Worker memeriksa job antrean yang sudah jatuh tempo.
+2. Mode Autopilot melakukan discovery hashtag dan Saved Reels. Mode queue-only melewati tahap ini.
+3. Kandidat dideduplikasi dan diperiksa metadata, usia, relevansi, serta kebijakan izin.
+4. Kandidat yang lolos diproses: download, ekstraksi caption/hashtag, dan watermark.
+5. Job baru serta slot publikasinya disimpan di antrean lokal.
+6. Worker memeriksa kembali job yang sudah jatuh tempo dan mengirim job yang lolos validasi ke Instagram.
+
+`QUEUED` berarti pekerjaan tersimpan dan menunggu jadwal, bukan berarti upload selesai. `PUBLISHED` hanya dicatat setelah upload dikonfirmasi. Job yang masuk `PENDING_APPROVAL` atau `NEEDS_REVIEW` tidak boleh dianggap siap dipublikasikan.
+
+Worker berjalan pada perangkat lokal, bukan layanan penjadwalan cloud. Terminal, perangkat, koneksi internet, dan session harus tetap tersedia ketika slot tiba. Worker LIVE dapat membuat postingan sungguhan. Gunakan hanya konten milik sendiri atau yang memiliki izin publikasi eksplisit.
+
+---
+
 ## Authenticated Instagram Reels discovery
 
 - Autopilot prefers Instagram's authenticated Reels search SERP through the pinned `instagrapi==3.2.26` `fbsearch_reels_v2` method when `auth_ig/instagrapi-settings.json` exists and the Python session is enabled.
