@@ -932,3 +932,23 @@ node src/cli.js permission status
 - Jangan menjalankan `autopilot once`, `upload`, `download --upload`, atau remote API action `autopilot.live-once` selama verifikasi.
 - Jangan menghapus backup pengguna.
 
+## Verifikasi akhir pasca-merge — 24 Desember 2026
+
+### Main dan CI final
+- Main telah menerima consolidated PR #3 dengan merge commit `a1a5f06ce4dd70ff0e465e0409e62274ed264c4a`.
+- Handoff dokumentasi di main diperbarui oleh commit `74489114ae2ae1370fa441809d241f3b01cd15f1`.
+- CI pada merge commit main, run #51546887291: **success, 5/5 jobs**.
+- CI pada pembaruan dokumentasi main, run #51547013154: **success, 5/5 jobs**.
+- Kedua run mencakup Node.js 20, Node.js 22, Python 3.11, Python 3.12, dan Python 3.13.
+- PR #3 merged; PR #6 dan #7 merged; PR #2 tercatat merged; PR #1 merged sebelumnya. PR #4 dan #5 closed sebagai superseded, tidak di-merge. Branch sumber tidak dihapus.
+- Perbandingan branch menunjukkan branch feature konsolidasi tidak memiliki commit kode unik yang belum masuk main (main berada 2 commit di depannya setelah merge + pembaruan dokumentasi). Branch logging dan rebased remote-control juga seluruh commit-nya berada dalam sejarah main.
+- Branch lama `feat/remote-control-api`, `fix/autopilot-live-permission-bypass`, dan `v1.19.0-legacy-sdk-isolation` masih menunjukkan ancestry yang divergen/berbeda karena fork sejarahnya; tidak digabung mentah-mentah. Perubahan remote API dan bypass yang dibutuhkan telah direkonsiliasi, sementara PR #1 sudah pernah digabung.
+- Ini adalah baseline CI-stable pada GitHub. Verifikasi runtime Termux pengguna tetap belum dilakukan sampai pengguna menarik main dan mengirim hasil test lokal.
+
+### Status tugas
+- **Selesai:** audit branch, rekonsiliasi fitur, remediation dependency, spectrum logger, remote-control API, token isolation, PR konsolidasi ke main, dan CI pasca-merge.
+- **Tertunda:** smoke test Termux di perangkat pengguna sesudah fast-forward pull main.
+- **Tidak dilakukan:** Instagram login baru, live discovery, download media, mutasi queue produksi, atau publikasi Instagram nyata.
+- **Backup lokal:** tiga file backup pada bagian sebelumnya tetap harus dipertahankan.
+- Semua langkah pra-main pada bagian handoff sebelumnya telah selesai; untuk pekerjaan berikutnya mulai dari branch `main` dan gunakan prosedur sinkronisasi Termux di atas.
+
