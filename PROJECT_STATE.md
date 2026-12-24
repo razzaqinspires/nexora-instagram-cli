@@ -759,3 +759,19 @@ This section supersedes the 19 December restriction that blocked Autopilot LIVE 
 3. Verify that `config.local.js` points to the intended NEXORA checkout.
 4. Start with `.nexoraig permission status`; then use `.nexoraig autopilot dry-run` for a non-publishing check.
 5. Run `.nexoraig autopilot once` only when the Instagram session, account configuration, and media rights are ready. This command is live and can publish eligible due jobs.
+
+
+## 2026-12-24 — Spectrum terminal logging and background visibility
+
+### Implemented on `feature/spectrum-terminal-logging`
+- Added `src/terminal-logger.js`: ANSI true-color 24-bit spectrum accents for tagged log lines, severity colors, NO_COLOR/FORCE_COLOR support, and terminal-control sequence sanitization.
+- CLI run start/end now include run ID, sanitized command summary, PID, elapsed time, and exit code.
+- Python child process logs now include spawn/action and exit/signal information; child output remains visible through inherited stdio.
+- Ocarliz integration streams stdout/stderr lines with the same run ID and records spawn, timeout, completion, duration, exit code, and signal.
+- Sensitive command values and credential-like output assignments are redacted before logging.
+- Discovery, relevance, permission gate, queue, dry-run, and upload behavior are unchanged.
+
+### Verification status
+- Added `tests/terminal-logger.test.js` for plain mode, true-color mode, control-sequence sanitization, rainbow helper, and command redaction.
+- CI has not yet completed for this branch. Do not treat implementation as verified until GitHub Actions passes.
+- No live Instagram API request, download, or upload was executed for this logging work.
