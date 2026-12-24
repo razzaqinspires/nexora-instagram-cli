@@ -31,6 +31,7 @@ export function rainbow(text, options = {}) {
 export function formatTerminalLine(input, options = {}) {
   const line = String(input ?? '')
     .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\\\)/g, '')
+    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '')
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '');
   const color = options.color === undefined ? enabled() : Boolean(options.color);
