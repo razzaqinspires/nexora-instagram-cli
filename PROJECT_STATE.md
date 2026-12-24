@@ -867,3 +867,68 @@ Jangan jalankan `git clean`, jangan hapus backup, dan jangan melakukan live publ
   - `1bd17fe02e6f00d0614f08270ab3bc88afd71d5f` — wire tested helper into CLI.
 - CI final untuk revisi ini harus lulus sebelum PR #3 digabung ke `main`.
 
+## 2026-12-24 — Konsolidasi selesai di main
+
+### Hasil merge dan status akhir
+- PR #3 berhasil digabung ke `main` menggunakan merge commit:
+  - Merge commit: `a1a5f06ce4dd70ff0e465e0409e62274ed264c4a`.
+  - Head terverifikasi sebelum merge: `6986863f2dfbac2dc79cb08a2cdaf246f03abe4d`.
+  - CI final PR #3 run #51546717541: **success, 5/5 jobs**.
+- PR #6 spectrum terminal logging: merged ke branch kerja, CI #51545709038 success 5/5.
+- PR #7 rebased remote-control API: merged ke branch kerja, CI #51545967388 success 5/5.
+- PR #1 legacy SDK isolation sudah merged lebih dahulu.
+- PR #2 metadata/download sudah tercakup pada consolidated main.
+- PR #4 ditutup sebagai superseded oleh implementasi owner bypass yang lebih baru; branch sumber tetap dipertahankan.
+- PR #5 ditutup sebagai superseded setelah fitur API-nya direkonsiliasi dan masuk melalui PR #7; branch sumber tetap dipertahankan.
+- PR #3, #6, dan #7 berstatus merged. PR #4 dan #5 closed tanpa merge; branch lama tidak dihapus.
+- Branch kerja feature berada satu merge commit di belakang main setelah integrasi. Lanjutkan pengembangan baru dari `main`, bukan dari snapshot feature lama, kecuali sedang memperbaiki branch historis.
+
+### Ringkasan versi dan dependency
+- Package version saat konsolidasi: `1.23.0`.
+- Node.js minimum: `>=20.19.0`.
+- `htmlparser2@12.0.0`; lockfile telah diperbarui ke dependency tree yang menghilangkan temuan high-severity `domutils` pada CI sebelumnya.
+- Remote API command: `npm run remote-control:server`.
+- Remote API hanya bind `127.0.0.1`; akses lintas perangkat wajib melalui trusted HTTPS tunnel. Token disimpan lokal di `.env`, tidak pernah di-commit, dan dihapus dari `process.env` setelah ditangkap untuk server agar tidak diwariskan ke proses CLI/Python turunannya.
+- Permission Gate default tetap ENABLED. Owner bypass bersifat lokal, diaudit, dan tidak membuktikan creator consent.
+
+### CI setelah merge
+- PR CI final #51546717541 pada head `6986863f...`: **success 5/5**.
+- GitHub Actions push run pada merge commit main `a1a5f06...`: run #51546887291 dimulai setelah merge; periksa hasil akhir sebelum menyatakan CI pasca-merge selesai.
+- Seluruh rangkaian uji memakai fixture/offline flow. Tidak ada login ulang, Instagram live discovery, unduhan media, antrean produksi, atau publikasi Instagram nyata dalam konsolidasi.
+
+### Kondisi perangkat lokal pengguna
+- Terakhir dilaporkan lokal masih berada di `feature/watermark-space-grotesk-circle` pada HEAD `0fa7863ea593430b9c2949502cc413d35d08ac22`, tracking branch cocok dengan remote saat itu.
+- Tiga backup untracked berikut harus dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- Jangan gunakan `git clean`, `git reset --hard`, atau hapus backup saat sinkronisasi.
+
+### Langkah perangkat lokal berikutnya
+Setelah pull `main`, verifikasi:
+```bash
+cd ~/nexora-instagram-cli
+
+git status -sb
+git fetch origin
+
+if git show-ref --verify --quiet refs/heads/main; then
+  git switch main
+else
+  git switch --track -c main origin/main
+fi
+
+git pull --ff-only origin main
+
+node -v
+npm ci
+npm run check
+npm test
+python -m unittest discover -s python/tests -v
+node src/cli.js permission status
+```
+- Pastikan Node.js `>=20.19.0`.
+- Kirim hasil command di atas untuk mencatat smoke-test Termux.
+- Jangan menjalankan `autopilot once`, `upload`, `download --upload`, atau remote API action `autopilot.live-once` selama verifikasi.
+- Jangan menghapus backup pengguna.
+
