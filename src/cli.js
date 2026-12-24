@@ -33,7 +33,7 @@ import { classifySearchError, summarizeSearchAttempts } from './search-diagnosti
 import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
 import { findVideoPermission, isPermissionGateEnabled, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
-import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue } from './instagram-scheduler.js';
+import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue, getQueueAttribution, getQueueAttributionLabel } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
@@ -992,8 +992,7 @@ function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption
   const job = {
     id: randomUUID(),
     url: candidate.url,
-    source: candidate.source || 'unknown',
-    hashtag: candidate.hashtag,
+    ...getQueueAttribution(candidate),
     title: candidate.title,
     sourceTimestamp: candidate.timestamp,
     sourceCaption: caption || '',
@@ -1006,7 +1005,7 @@ function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption
   };
   queue.data.jobs.push(job);
   savePublishingQueue(queue, config);
-  print(`[SCHEDULED] ${job.date} ${job.time} ${job.timeZone} · ${job.hashtag} · ${job.id.slice(0, 8)}${job.lateStart ? ' · masuk slot aktif, diproses segera' : ''}`);
+  print(`[SCHEDULED] ${job.date} ${job.time} ${job.timeZone} · ${getQueueAttributionLabel(job)} · ${job.id.slice(0, 8)}${job.lateStart ? ' · masuk slot aktif, diproses segera' : ''}`);
   return job;
 }
 
@@ -1452,7 +1451,6 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
         const existingCandidate = candidates.find(candidate => candidate.url === url);
         if (existingCandidate) {
           existingCandidate.source = 'saved_reels';
-          existingCandidate.hashtag = 'Saved Reels';
           existingCandidate.title = safeConsoleText(item.title || existingCandidate.title || 'Instagram Saved Reel', 120);
           existingCandidate.caption = String(item.caption || existingCandidate.caption || '');
           existingCandidate.timestamp = timestamp;
@@ -1465,7 +1463,6 @@ async function discoverAndQueue(config, queue, history, { dryRun = false } = {})
 
         candidates.push({
           url,
-          hashtag: 'Saved Reels',
           source: 'saved_reels',
           title: safeConsoleText(item.title || 'Instagram Saved Reel', 120),
           caption: String(item.caption || ''),
