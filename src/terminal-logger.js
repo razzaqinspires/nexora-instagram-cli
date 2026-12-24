@@ -61,8 +61,8 @@ export function formatCommandForLog(command, args = []) {
   for (const raw of [command, ...args]) {
     const value = String(raw ?? '');
     if (redactNext) { safe.push('[REDACTED]'); redactNext = false; continue; }
-    if (/^--?(?:password|passwd|token|cookie|secret|session)$/i.test(value)) { safe.push(value); redactNext = true; continue; }
-    safe.push(value.replace(/((?:password|passwd|token|cookie|secret|session)=)[^\s]+/ig, '$1[REDACTED]'));
+    if (/^--?(?:password|passwd|token|cookie|secret|session|api[_-]?key|authorization)$/i.test(value)) { safe.push(value); redactNext = true; continue; }
+    safe.push(value.replace(/((?:password|passwd|token|cookie|secret|session|api[_-]?key|authorization)=)[^\s]+/ig, '$1[REDACTED]'));
   }
   return safe.join(' ').slice(0, 320);
 }
