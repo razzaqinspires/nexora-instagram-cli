@@ -1157,3 +1157,28 @@ npm start
 - Sesudah run #187, dua perubahan dokumentasi kecil dilakukan: deskripsi menu Autopilot dan README diselaraskan dengan implementasi Saved Reels. Commit dokumentasi terbaru `1b0283eb9dfa1ed79b4d0345e1d984bce9c9d9f0` belum memiliki hasil CI yang terlihat pada saat catatan ini ditulis.
 - Verifikasi CI adalah uji otomatis berbasis fixture; tidak membuktikan login atau publikasi live Instagram.
 - Klarifikasi perilaku aktual: sumber Saved Reels memakai jalur khusus yang melewati filter relevansi dan batas usia; metadata, deduplikasi, dan pemeriksaan izin per-Reel tetap terpisah. Worker juga mengulang pemeriksaan izin saat job jatuh tempo.
+
+
+## 25 Desember 2026 — Persistent Control Center merged
+
+### Status
+- PR #11 merged into `main`: https://github.com/razzaqinspires/nexora-instagram-cli/pull/11
+- Merge commit: `7c0fabe667f3a4d2c6889c2d54a4add2a3c46de7`.
+- Feature branch: `feature/persistent-menu-command-guides`.
+- CI run #190 (`51579983957`) on the latest PR head completed successfully.
+- Node.js 20: 170/170 tests passed; Node.js 22: 170/170 tests passed.
+- Python 3.11, 3.12, and 3.13 jobs all passed dependency installation, compile, offline tests, and environment validation.
+- No Instagram upload or publishing was run.
+
+### Merged changes
+- Interactive Control Center returns after one-shot menu actions and retains the same running CLI session.
+- Main menu and each submenu accept `?` to show their contextual guide.
+- Autopilot menu distinguishes dry-run, queue-only LIVE once/continuous, and full Autopilot LIVE once/continuous.
+- README and command guides describe worker behavior, queue states, and the processing pipeline.
+- Saved Reels policy is documented separately from hashtag relevance/age filtering.
+
+### Next local verification
+- User should inspect local branch and working tree before switching or pulling.
+- Fast-forward `main` only if the local working tree is clean and no uncommitted work needs preservation.
+- Run `npm ci`, `npm run check`, and `npm test`, then `npm start` to smoke-test menu return and `?` help.
+- Do not test LIVE publishing merely to verify menu navigation.
