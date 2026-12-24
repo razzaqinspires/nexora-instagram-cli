@@ -785,3 +785,73 @@ This section supersedes the 19 December restriction that blocked Autopilot LIVE 
 - CI run #51526061649: Node 20 and 22 syntax checks, unit tests, and offline authentication diagnostics passed; Python 3.11, 3.12, and 3.13 dependency install, compile, offline tests, and pip check passed.
 - Overall CI remains failed only at `npm audit --audit-level=moderate`: existing dependency tree reports high-severity advisories for `htmlparser2@9.1.0` / `domutils`. This was not force-upgraded as part of a logging-only change because the available automatic remediation requires a major htmlparser2 upgrade and a separate compatibility review.
 - No live Instagram API calls, downloads, or uploads were run.
+
+## 2026-12-24 — Rekonsiliasi seluruh branch dan integrasi stabil ke branch kerja
+
+### Hasil audit branch
+- Branch kerja sebelum integrasi: `feature/watermark-space-grotesk-circle`, HEAD `0fa7863ea593430b9c2949502cc413d35d08ac22`.
+- Lokal pengguna saat audit: HEAD sama dengan origin dan tidak ada tracked modification. Tiga file backup lokal berstatus untracked dan wajib dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- PR #1 (`v1.19.0-legacy-sdk-isolation`) sudah merged lebih awal ke main; tidak di-merge ulang.
+- PR #2 (`feature/instagram-download-metadata`) dan branch `feature/watermark-typography-scheduled-upload` adalah leluhur dari branch kerja; perubahan mereka sudah ada di branch kerja dan tidak di-merge terpisah.
+- PR #4 (`fix/autopilot-live-permission-bypass`) bercabang dari commit permission yang lebih tua. Implementasi branch kerja memiliki perbaikan dan regression tests lebih baru, termasuk live owner bypass, audit, future-slot fixture, dan koreksi timestamp. Branch #4 tidak digabung langsung agar tidak menimpa implementasi yang lebih baru.
+- PR #5 (`feat/remote-control-api`) bercabang dari basis yang lebih tua dan divergen pada `src/cli.js` serta permission integration. Fitur remote API yang diperlukan dipindahkan secara terkontrol ke branch rebased #7; branch lama tidak digabung langsung.
+- PR #6 menambahkan spectrum terminal logger dan process diagnostics. PR #7 membawa remote-control API yang diamankan dan sudah direkonsiliasi dengan codebase terbaru.
+- Jangan menghapus branch lama atau file backup pengguna sebagai bagian dari integrasi ini.
+
+### Dependency security remediation
+- Audit CI pada `htmlparser2@9.1.0` menemukan dua advisory high severity pada pohon dependency `domutils`.
+- Dependency dinaikkan ke `htmlparser2@12.0.0`, lockfile diselaraskan, dan syarat Node.js menjadi `>=20.19.0` mengikuti engine dependency.
+- Patch diuji melalui CI Node.js 20 dan 22 serta Python 3.11, 3.12, dan 3.13. Tidak menggunakan `npm audit fix --force` secara membabi buta; versi dan lockfile diperbarui eksplisit.
+
+### Integrasi spectrum logging — PR #6
+- PR #6: https://github.com/razzaqinspires/nexora-instagram-cli/pull/6 — **merged**.
+- CI run #51545709038: **success, 5/5 jobs**.
+- Fitur: terminal ANSI true-color/spectrum, run ID, command summary yang disanitasi, masking nilai sensitif, lifecycle Python child-process, duration, exit code, dan opsi NO_COLOR/FORCE_COLOR.
+- Merge commit branch kerja: `db537c14ecf1dded5e5e8aa7b88461ed901c5a5b`.
+
+### Integrasi remote-control API — PR #7
+- PR #7: https://github.com/razzaqinspires/nexora-instagram-cli/pull/7 — **merged** ke branch kerja.
+- CI run #51545967388: **success, 5/5 jobs** pada tree gabungan; Node 20/22 dan Python 3.11/3.12/3.13.
+- Merge commit branch kerja: `1373ab7a34a5b018ecd336792dd7af5300908a73`.
+- Penambahan:
+  - `src/remote-control-server.js` dan `tests/remote-control-server.test.js`.
+  - `node src/cli.js remote-control-server` / `npm run remote-control:server`.
+  - Listener hanya bind ke `127.0.0.1`; akses lintas perangkat harus melalui trusted HTTPS tunnel. Jangan expose port langsung ke internet atau bind ke `0.0.0.0`.
+  - Bearer token minimal 32 byte, perbandingan token timing-safe, allowlist perintah statis tanpa shell bebas, batas body/output/job, rate limit, dan sanitasi output.
+  - `.env.example` hanya menambah placeholder kosong `NEXORA_REMOTE_CONTROL_TOKEN` dan `NEXORA_REMOTE_CONTROL_PORT`; secret tidak dimasukkan ke Git.
+  - Aksi `permission.disable` dan `autopilot.live-once` memiliki dampak operasional. Owner bypass bukan bukti persetujuan kreator; gunakan hanya pada media milik sendiri atau sudah berizin.
+- CI menggunakan injected fixture runner; tidak memanggil Instagram, tidak mengunduh media, tidak mengubah antrean produksi, dan tidak mempublikasikan.
+
+### Branch kerja setelah merge
+- Branch: `feature/watermark-space-grotesk-circle`.
+- HEAD: `1373ab7a34a5b018ecd336792dd7af5300908a73`.
+- PR #3 tetap menjadi jalur integrasi branch kerja ke `main`; sebelum merge, CI harus lulus pada HEAD akhir setelah pembaruan dokumen.
+- Catatan: bagian lama di atas yang menyebut audit `htmlparser2@9.1.0` belum diperbaiki adalah status historis per sebelum remediation. Status terkini adalah dependency sudah diperbarui ke 12.0.0 dan CI PR #6/#7 lulus.
+
+### Langkah berikutnya sebelum main
+1. Pastikan PR #3 CI selesai sukses pada HEAD terbaru branch kerja.
+2. Review perubahan PR #3 terhadap main, pastikan tidak ada kredensial atau data lokal.
+3. Merge PR #3 ke main dengan merge commit; jangan squash ulang rangkaian riwayat integrasi.
+4. Verifikasi main HEAD, CI, package/lockfile, dan keberadaan remote-control server.
+5. Pengguna fast-forward pull `main` pada Termux, lalu jalankan `npm ci`, `npm run check`, `npm test`, dan Python offline tests.
+6. Lakukan hanya pemeriksaan status dan dry-run terkontrol. Jangan menjalankan Autopilot live atau publikasi Instagram sebagai tes.
+
+### Perintah sinkronisasi pengguna setelah main benar-benar terverifikasi
+```bash
+cd ~/nexora-instagram-cli
+git status -sb
+git fetch origin
+git switch main
+git pull --ff-only origin main
+npm ci
+npm run check
+npm test
+python -m unittest discover -s python/tests -v
+node src/cli.js permission status
+```
+
+Jangan jalankan `git clean`, jangan hapus backup, dan jangan melakukan live publish selama verifikasi.
+
