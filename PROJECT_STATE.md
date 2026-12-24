@@ -759,3 +759,29 @@ This section supersedes the 19 December restriction that blocked Autopilot LIVE 
 3. Verify that `config.local.js` points to the intended NEXORA checkout.
 4. Start with `.nexoraig permission status`; then use `.nexoraig autopilot dry-run` for a non-publishing check.
 5. Run `.nexoraig autopilot once` only when the Instagram session, account configuration, and media rights are ready. This command is live and can publish eligible due jobs.
+
+
+## 2026-12-24 — Spectrum terminal logging and background visibility
+
+### Implemented on `feature/spectrum-terminal-logging`
+- Added `src/terminal-logger.js`: ANSI true-color 24-bit spectrum accents for tagged log lines, severity colors, NO_COLOR/FORCE_COLOR support, and terminal-control sequence sanitization.
+- CLI run start/end now include run ID, sanitized command summary, PID, elapsed time, and exit code.
+- Python child process logs now include spawn/action and exit/signal information; child output remains visible through inherited stdio.
+- Ocarliz integration streams stdout/stderr lines with the same run ID and records spawn, timeout, completion, duration, exit code, and signal.
+- Sensitive command values and credential-like output assignments are redacted before logging.
+- Discovery, relevance, permission gate, queue, dry-run, and upload behavior are unchanged.
+
+### Verification status
+- Added `tests/terminal-logger.test.js` for plain mode, true-color mode, control-sequence sanitization, rainbow helper, and command redaction.
+- CI has not yet completed for this branch. Do not treat implementation as verified until GitHub Actions passes.
+- No live Instagram API request, download, or upload was executed for this logging work.
+
+
+## 2026-12-24 — CI verification for spectrum logging
+
+- Branch: `feature/spectrum-terminal-logging`.
+- Latest implementation commit: `695e1898d9204712e8351bd6087b90300719f54d`.
+- PR: #6 (draft, open), based on `feature/watermark-space-grotesk-circle`.
+- CI run #51526061649: Node 20 and 22 syntax checks, unit tests, and offline authentication diagnostics passed; Python 3.11, 3.12, and 3.13 dependency install, compile, offline tests, and pip check passed.
+- Overall CI remains failed only at `npm audit --audit-level=moderate`: existing dependency tree reports high-severity advisories for `htmlparser2@9.1.0` / `domutils`. This was not force-upgraded as part of a logging-only change because the available automatic remediation requires a major htmlparser2 upgrade and a separate compatibility review.
+- No live Instagram API calls, downloads, or uploads were run.

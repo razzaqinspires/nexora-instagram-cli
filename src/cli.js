@@ -40,6 +40,7 @@ import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
+import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -65,6 +66,7 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
         return;
       }
       const [command, prefix] = candidates[index];
+      print(`[PYTHON SPAWN] action=${action} executable=${command} provider=local`);
       const child = spawn(command, [...prefix, ...scriptArgs], {
         cwd: ROOT, env: { ...process.env, ...extraEnv }, stdio: 'inherit', windowsHide: true
       });
@@ -78,8 +80,10 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
         }
         if (!settled) { settled = true; reject(error); }
       });
-      child.once('close', (code) => {
-        if (!settled) { settled = true; resolve(Number.isInteger(code) ? code : 1); }
+      child.once('close', (code, signal) => {
+        const exitCode = Number.isInteger(code) ? code : 1;
+        print(`[PYTHON EXIT] action=${action} code=${exitCode} signal=${signal || 'none'}`);
+        if (!settled) { settled = true; resolve(exitCode); }
       });
     };
     attempt(0);
@@ -94,9 +98,20 @@ const CONFIG_TEMPLATE_PATH = path.join(ROOT, 'config', 'config.example.json');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
 
+const RUN_ID = process.env.NEXORA_RUN_ID || randomUUID().slice(0, 8);
+const RUN_STARTED_AT = Date.now();
+let runStarted = false;
+
 function print(message = '') {
-  output.write(`${message}\n`);
+  const lines = String(message).split(/\r?\n/);
+  for (const line of lines) output.write(formatTerminalLine(line) + '\n');
 }
+
+process.once('exit', code => {
+  if (!runStarted) return;
+  const elapsedMs = Date.now() - RUN_STARTED_AT;
+  output.write(formatTerminalLine(`[RUN END] id=${RUN_ID} exit=${code} duration=${elapsedMs}ms`) + '\n');
+});
 
 function safeConsoleText(value, maxLength = 200) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u001b]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
@@ -2685,6 +2700,9 @@ async function runPipeline(args, config) {
 async function main() {
   const config = loadConfig();
   const [command, ...args] = process.argv.slice(2);
+  runStarted = true;
+  const commandSummary = formatCommandForLog(command || 'interactive', args);
+  print(`[RUN START] id=${RUN_ID} command=${commandSummary} pid=${process.pid}`);
 
   if (!command) return interactiveMenu(config);
   if (command === 'help' || command === '--help' || command === '-h') return printHelp();
