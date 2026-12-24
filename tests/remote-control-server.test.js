@@ -42,6 +42,14 @@ test('remote actions use a strict allowlist', () => {
   assert.throws(() => normalizeRemoteControlAction('autopilot --force-upload'), /not allowed/i);
 });
 
+test('remote API token is removed from the inherited environment after capture', async () => {
+  const { takeRemoteControlToken } = await import('../src/remote-control-server.js');
+  const env = { NEXORA_REMOTE_CONTROL_TOKEN: TOKEN, IG_USERNAME: 'fixture-user' };
+  assert.equal(takeRemoteControlToken(env), TOKEN);
+  assert.equal(Object.hasOwn(env, 'NEXORA_REMOTE_CONTROL_TOKEN'), false);
+  assert.equal(env.IG_USERNAME, 'fixture-user');
+});
+
 test('remote control refuses short startup tokens', () => {
   assert.throws(() => createRemoteControlServer({ token: 'short' }), /at least 32 bytes/i);
 });
