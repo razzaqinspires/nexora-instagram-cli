@@ -17,33 +17,37 @@ function hsvToRgb(h, s = 0.88, v = 1) {
   else rgb = [c, 0, x];
   return rgb.map(value => Math.round((value + m) * 255));
 }
-export function rainbow(text, { color = enabled(), phase = 0 } = {}) {
+export function rainbow(text, options = {}) {
+  const color = options.color === undefined ? enabled() : Boolean(options.color);
+  const phase = Number(options.phase || 0);
   const value = String(text ?? '');
   if (!color || !value) return value;
   const chars = [...value], denominator = Math.max(chars.length - 1, 1);
   return chars.map((char, index) => {
-    const [r, g, b] = hsvToRgb((phase + index / denominator * 300) % 360);
-    return \`\${ESC}38;2;\${r};\${g};\${b}m\${char}\${RESET}\`;
+    const rgb = hsvToRgb((phase + index / denominator * 300) % 360);
+    return ESC + '38;2;' + rgb[0] + ';' + rgb[1] + ';' + rgb[2] + 'm' + char + RESET;
   }).join('');
 }
 export function formatTerminalLine(input, options = {}) {
   const line = String(input ?? '')
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '');
-  if (!line || !enabled(options)) return line;
+  const color = options.color === undefined ? enabled() : Boolean(options.color);
+  if (!line || !color) return line;
   const stamp = line.match(/^(\[[^\]]{1,24}\])\s*(.*)$/);
   if (!stamp) return rainbow(line, options);
-  const [, first, rest] = stamp;
+  const first = stamp[1], rest = stamp[2];
   const timeLike = /^\[\d{1,2}:\d{2}/.test(first);
-  const timestamp = timeLike ? \`\${ESC}38;2;120;190;220m\${first}\${RESET}\` : rainbow(first, options);
+  const timestamp = timeLike ? ESC + '38;2;120;190;220m' + first + RESET : rainbow(first, options);
   const stage = rest.match(/^(\[[A-Z0-9 _-]{2,32}\])\s*(.*)$/);
-  if (!stage) return \`\${timestamp} \${rest}\`;
-  const [, tag, message] = stage, upper = tag.toUpperCase();
-  const severity = /ERROR|FAIL|FATAL|STOP/.test(upper) ? \`\${ESC}38;2;255;95;110m\`
-    : /WARN|BLOCK|DENY/.test(upper) ? \`\${ESC}38;2;255;190;75m\`
-      : /OK|READY|SUCCESS|APPROVED/.test(upper) ? \`\${ESC}38;2;100;235;170m\` : '';
-  const coloredTag = severity ? \`\${severity}\${tag}\${RESET}\` : rainbow(tag, { ...options, phase: 35 });
-  return \`\${timestamp} \${coloredTag}\${message ? ' ' + message : ''}\`;
+  if (!stage) return timestamp + ' ' + rest;
+  const tag = stage[1], message = stage[2], upper = tag.toUpperCase();
+  let severity = '';
+  if (/ERROR|FAIL|FATAL|STOP/.test(upper)) severity = ESC + '38;2;255;95;110m';
+  else if (/WARN|BLOCK|DENY/.test(upper)) severity = ESC + '38;2;255;190;75m';
+  else if (/OK|READY|SUCCESS|APPROVED/.test(upper)) severity = ESC + '38;2;100;235;170m';
+  const coloredTag = severity ? severity + tag + RESET : rainbow(tag, { color: true, phase: 35 });
+  return timestamp + ' ' + coloredTag + (message ? ' ' + message : '');
 }
 export function formatCommandForLog(command, args = []) {
   const safe = [];
