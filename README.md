@@ -1,8 +1,36 @@
-# Nexora Instagram CLI v1.19.0
+# Nexora Instagram CLI v1.23.0
 
 > Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
-## v1.19.0 upgrade
+## Authenticated Instagram Reels discovery
+
+- Autopilot prefers Instagram's authenticated Reels search SERP through the pinned `instagrapi==3.2.26` `fbsearch_reels_v2` method when `auth_ig/instagrapi-settings.json` exists and the Python session is enabled.
+- Each configured hashtag is passed as a Reels search query (for example `#robotic`). The current Reels SERP response shape `reels_serp_modules[].clips[].media` is parsed into Reel URLs, creator, caption, timestamp and engagement metadata.
+- This uses Instagram's Reels search tab, not the older `tags/<hashtag>/sections/` hashtag-page endpoint. A valid empty SERP is reported separately from a malformed/unknown response shape.
+- One Python client/session is reused for the whole configured hashtag batch. The default cooldown is 5 seconds between queries and can be changed with `search.authenticatedHashtagDelayMs`.
+- `search.useAuthenticatedHashtagSearch` defaults to `true`. Set it to `false` to use the public web-search fallback instead.
+- If Instagram returns a rate limit, challenge, or other authenticated API error, the discovery cycle stops without automatic retries or silent fallback. Verify the account through the official Instagram app/site before another attempt.
+- The per-Reel Permission Gate is enabled by default (`permission.enabled=true`). Public visibility or search discovery alone is not permission to download, edit, watermark, or repost.
+- Use `node src/cli.js permission status` to inspect it. `permission enable` restores per-Reel permission-record checks. The owner may explicitly run `permission disable` to bypass those checks for the Autopilot workflow.
+- Every Gate toggle and per-Reel bypass is written to the local JSONL audit file configured by `permission.auditFile` (default `data/permission-bypass-audit.jsonl`). Relevance, metadata, media validation, deduplication, URL and storage-path checks remain active.
+- With the Gate disabled, Autopilot LIVE/queue-only continues: candidate permission checks are bypassed, prepared `pending_approval` jobs are moved to `queued` without a separate queue confirmation, and scheduled uploads proceed when their slots are due. Each bypass is audited.
+- Use that owner override only for media you own or have explicit permission to publish. The Gate is an operational override, not a way to obtain creator consent.
+- Standalone `download <reel-url> --upload` remains blocked while bypass is active; use Autopilot for the owner-controlled live workflow. Manual `upload <file>` without source-Reel metadata remains a separate local-file workflow.
+
+## Candidate relevance filter (v1.23.0)
+
+- Hashtag discovery and Saved Reels remain separate discovery sources; both enter the same candidate pipeline.
+- A Reel returned by a configured hashtag query keeps that query as its source relevance signal.
+- Saved Reels are checked against caption/title using configured topic keywords and discovery hashtags. Unrelated captions are marked irrelevant; missing text is marked uncertain. Both are excluded before the permission gate and download.
+- Matching is deterministic keyword/phrase matching, not an AI semantic classifier. Edit `discovery.relevance.keywords` in `config/config.json` to fit the intended content niche.
+- Set `discovery.relevance.enabled=false` only if the relevance filter should be bypassed. Permission checks remain mandatory and are never bypassed by this setting.
+
+## v1.22.0 watermark refinement
+
+- Teks `@xarvionex` memakai Space Grotesk SemiBold secara eksplisit ketika konfigurasi lama masih menunjuk ke Inter Display; baseline teks diturunkan 10% dari diameter simbol agar sedikit lebih rendah.
+- Stroke lingkaran logo kini putih tetap dengan ketebalan 1% dan opacity 50%, tidak lagi berubah mengikuti luminansi video.
+- Perbaikan berjalan langsung di mesin render, termasuk saat render dipanggil tanpa migrasi konfigurasi CLI.
+
 
 - Pull the latest main branch and run npm ci.
 - Install the pinned Python dependencies from python/requirements.txt in Python 3.11+.
@@ -563,6 +591,8 @@ Pengaturan publikasi berada di `config/config.json`:
   "branding": {
     "enabled": true,
     "watermarkPath": "./assets/xarvionex-lockup.png",
+    "fontPath": "./assets/fonts/SpaceGrotesk-SemiBold.ttf",
+    "strokeWidthRelative": 0.01,
     "opacity": 0.5,
     "sizeRelative": 0.42,
     "marginRelative": 0.035,
@@ -624,8 +654,8 @@ nexora-instagram-cli/
 │   ├── xarvionex-watermark.png
 │   ├── xarvionex-lockup.png
 │   └── fonts/
-│       ├── InterDisplay-Bold.otf
-│       └── InterDisplay-Bold-LICENSE.txt
+│       ├── SpaceGrotesk-SemiBold.ttf
+│       └── SpaceGrotesk-OFL.txt
 ├── auth_ig/                 # dibuat saat login; tidak masuk Git
 ├── config/config.example.json  # template bawaan yang dilacak Git
 ├── config/config.json          # dibuat lokal; diabaikan Git
@@ -755,3 +785,64 @@ node src/cli.js autopilot --status
 **Verifikasi v1.13.7 sebelum penambahan fallback:** `npm run check` berhasil dan pengguna melaporkan 80/80 unit test Node lulus. Rilis v1.14.0 menambahkan CI Python 3.11/3.12/3.13 untuk tes offline; login dan upload nyata tetap memerlukan pengujian akun secara manual.
 
 **Penting:** jadwal ini dijalankan oleh proses CLI lokal, bukan penjadwal cloud Instagram. Terminal/perangkat harus tetap hidup, terhubung ke internet, dan sesi Instagram harus masih valid agar posting dapat berlangsung pada waktunya. Jika perangkat dimatikan, antrean tetap ada dan akan disusun ulang pada saat autopilot dijalankan kembali. Rekomendasi jam 09.00, 12.00, dan 18.00 mengikuti jendela waktu yang disampaikan pengguna; itu bukan jaminan engagement untuk setiap akun.
+
+
+## Sumber discovery tambahan: Instagram Saved Reels
+
+Autopilot dapat membaca Reel yang sudah disimpan oleh akun Instagram yang terautentikasi. Sumber ini berjalan berdampingan dengan pencarian hashtag; ia bukan pengganti atau mesin pencari publik.
+
+Pembacaan menggunakan sesi Python instagrapi yang sudah tersimpan dan koleksi ALL_MEDIA_AUTO_COLLECTION bila tersedia. Metadata saja yang dibaca: URL, shortcode, caption, kreator, tanggal, dan metrik yang disediakan Instagram. Jika koleksi semua-simpanan tidak tersedia, adapter memeriksa paling banyak 10 koleksi bertipe MEDIA, dengan batas total item yang dikonfigurasi.
+
+Konfigurasi:
+
+~~~json
+"discovery": {
+  "savedReels": {
+    "enabled": true,
+    "limit": 20
+  }
+}
+~~~
+
+limit dibatasi 1–50 item per siklus. Set enabled ke false untuk mematikan sumber tersebut. Kandidat dari Saved Reels melewati deduplikasi URL, pemeriksaan tanggal, batas usia, dan permission gate per Reel yang sama dengan hasil hashtag. Menyimpan Reel ke koleksi pribadi tidak dianggap sebagai izin download, pengeditan, watermark, atau repost. Tanpa izin eksplisit yang valid, media tidak diunduh.
+
+Operasi Python metadata-only dapat diuji terpisah:
+
+~~~bash
+.venv/bin/python python/auth_fallback.py list-saved-reels --limit 20
+~~~
+
+Perintah ini hanya membaca koleksi dan metadata; tidak mengunduh atau memublikasikan media. Autopilot dry-run tetap tidak menjalankan worker upload.
+
+
+## Terminal logging and background diagnostics
+
+NEXORA CLI formats tagged terminal output with ANSI true-color 24-bit accents and a restrained spectrum gradient on stage labels. Color is enabled automatically on interactive terminals; set `NO_COLOR=1` to disable it or `FORCE_COLOR=1` to force it. The CLI prints a run identifier, command summary, Python child-process start/exit events, and final process duration/exit status. Sensitive option values are masked in command summaries.
+
+When NEXORA is launched by Ocarliz Bot, the bot assigns a run ID and streams every complete stdout/stderr line from the NEXORA child process into the Ocarliz terminal logger in real time. The same output remains available for the WhatsApp command response. Logs include run correlation, stream, timeout, exit code, signal, and duration. ANSI/terminal control sequences and credential-like assignments are sanitized before being forwarded.
+
+This logging layer does not change discovery, permission checks, queue approval, dry-run behavior, or Instagram publishing policy.
+
+## Remote control API untuk integrasi Ocarliz
+
+NEXORA menyediakan API lokal untuk menerima perintah terpilih dari perangkat Ocarliz. Listener **hanya bind ke `127.0.0.1`**. Untuk akses lintas perangkat, gunakan tunnel HTTPS tepercaya yang memiliki kontrol akses; jangan bind server ke `0.0.0.0` atau membuka port ini langsung ke internet.
+
+Buat token privat minimal 32 byte, simpan hanya di `.env`, lalu jalankan server:
+
+```bash
+openssl rand -hex 32
+# Masukkan hasilnya ke NEXORA_REMOTE_CONTROL_TOKEN di .env
+npm run remote-control:server
+```
+
+Port default adalah `8787`; dapat diubah melalui `NEXORA_REMOTE_CONTROL_PORT`. Contoh pemeriksaan health (token tidak boleh dimasukkan ke URL atau log):
+
+```bash
+curl -H "Authorization: Bearer $NEXORA_REMOTE_CONTROL_TOKEN" \
+  http://127.0.0.1:8787/v1/health
+```
+
+API menggunakan bearer token, batas ukuran request, rate limiting, antrean job terbatas, output yang dibatasi dan disanitasi, serta allowlist tindakan tetap. API tidak menerima perintah shell atau argumen CLI bebas. Tindakan yang tersedia meliputi status, doctor, auth/permission/queue status, Permission Gate enable/disable, Autopilot status, dry-run sekali, dan live sekali.
+
+**Peringatan operasi:** tindakan `permission.disable` melewati pemeriksaan izin per-Reel lokal sesuai owner override yang sudah ada, sedangkan `autopilot.live-once` dapat memublikasikan job yang memenuhi syarat. Gunakan hanya untuk konten milik sendiri atau yang sudah memiliki izin publikasi. Menonaktifkan gate bukan bukti persetujuan kreator. Setiap penggunaan bypass tetap dicatat oleh audit lokal NEXORA.
+

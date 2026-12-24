@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getZonedParts, zonedDateTimeToEpoch, scheduleNextSlot, getDueJobs, rescheduleMissedJobs, inspectDailySlots, validatePublishingQueue } from '../src/instagram-scheduler.js';
+import { getZonedParts, zonedDateTimeToEpoch, scheduleNextSlot, getDueJobs, getUpcomingJobs, rescheduleMissedJobs, inspectDailySlots, validatePublishingQueue } from '../src/instagram-scheduler.js';
 
 const options = { timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120 };
 
@@ -259,4 +259,66 @@ test('accepts a fresh empty queue with a null updatedAt marker', () => {
 
 test('rejects a malformed queue updatedAt marker', () => {
   assert.throws(() => validatePublishingQueue({ schemaVersion: 2, jobs: [], updatedAt: 'not-a-date' }), /updatedAt/);
+});
+
+test('accepts a one-off manual upload at a custom minute outside the three daily slots', () => {
+  const slotAt = zonedDateTimeToEpoch('2026-12-05', '09:05', 'Asia/Jakarta');
+  const job = validQueueJob({
+    date: '2026-12-05', time: '09:05', slotKey: '2026-12-05@09:05',
+    slotAt, scheduledAt: slotAt + 30_000,
+    manualSchedule: true, preserveFiles: true
+  });
+  const result = validatePublishingQueue({ jobs: [job] }, options);
+  assert.equal(result.jobs[0].manualSchedule, true);
+  assert.equal(result.jobs[0].preserveFiles, true);
+});
+
+test('marks an overdue one-off manual upload for review instead of moving it to a routine slot', () => {
+  const slotAt = zonedDateTimeToEpoch('2026-12-05', '09:05', 'Asia/Jakarta');
+  const job = validQueueJob({
+    date: '2026-12-05', time: '09:05', slotKey: '2026-12-05@09:05',
+    slotAt, scheduledAt: slotAt + 30_000, manualSchedule: true
+  });
+  const result = rescheduleMissedJobs([job], slotAt + 121 * 60_000, options);
+  assert.equal(result[0].status, 'needs_review');
+  assert.equal(result[0].time, '09:05');
+  assert.match(result[0].lastError, /Jadwal manual terlewat/);
+});
+
+
+test('pending approval jobs are visible but never due for publication', () => {
+  const jobs = [
+    { id: 'approval', status: 'pending_approval', scheduledAt: 1 },
+    { id: 'ready', status: 'queued', scheduledAt: 2 }
+  ];
+  assert.deepEqual(getUpcomingJobs(jobs).map(job => job.id), ['approval', 'ready']);
+  assert.deepEqual(getDueJobs(jobs, 10).map(job => job.id), ['ready']);
+});
+
+test('pending approval jobs reserve their assigned slot', () => {
+  const now = zonedDateTimeToEpoch('2026-12-04', '09:00', 'Asia/Jakarta');
+  const pending = {
+    status: 'pending_approval',
+    slotKey: '2026-12-04@09:00'
+  };
+  const next = scheduleNextSlot(now, [pending], options);
+  assert.equal(next.time, '12:00');
+});
+
+test('pending approval jobs are not silently rescheduled after their slot expires', () => {
+  const slotAt = zonedDateTimeToEpoch('2026-12-04', '09:00', 'Asia/Jakarta');
+  const now = zonedDateTimeToEpoch('2026-12-04', '13:00', 'Asia/Jakarta');
+  const pending = {
+    id: 'pending-job', status: 'pending_approval',
+    date: '2026-12-04', time: '09:00', timeZone: 'Asia/Jakarta',
+    slotKey: '2026-12-04@09:00', slotAt, scheduledAt: slotAt
+  };
+  const [result] = rescheduleMissedJobs([pending], now, options);
+  assert.equal(result.status, 'pending_approval');
+  assert.equal(result.slotKey, pending.slotKey);
+});
+
+test('persistent queue accepts pending approval status', () => {
+  const result = validatePublishingQueue({ jobs: [validQueueJob({ status: 'pending_approval' })] }, options);
+  assert.equal(result.jobs[0].status, 'pending_approval');
 });
