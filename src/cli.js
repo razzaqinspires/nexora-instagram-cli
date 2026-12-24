@@ -98,6 +98,8 @@ const CONFIG_PATH = assertProjectStoragePath(
 const CONFIG_TEMPLATE_PATH = path.join(ROOT, 'config', 'config.example.json');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
+const REMOTE_CONTROL_TOKEN = process.env.NEXORA_REMOTE_CONTROL_TOKEN || '';
+delete process.env.NEXORA_REMOTE_CONTROL_TOKEN;
 
 const RUN_ID = process.env.NEXORA_RUN_ID || randomUUID().slice(0, 8);
 const RUN_STARTED_AT = Date.now();
@@ -2707,7 +2709,7 @@ async function main() {
 
   if (!command) return interactiveMenu(config);
   if (command === 'help' || command === '--help' || command === '-h') return printHelp();
-  if (command === 'remote-control-server') return startRemoteControlServer({ root: ROOT });
+  if (command === 'remote-control-server') return startRemoteControlServer({ root: ROOT, token: REMOTE_CONTROL_TOKEN });
   if (command === 'config:set') {
     if (args.length < 2) throw new Error('Gunakan: config:set <path> <json-value>');
     setNestedValue(config, args[0], args.slice(1).join(' '));
