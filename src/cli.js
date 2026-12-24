@@ -2208,6 +2208,42 @@ Perintah:
   node src/cli.js doctor
       Periksa Node.js, package, yt-dlp, gallery-dl, FFmpeg, dan session.
 
+Panduan mode Autopilot dan worker:
+  npm run autopilot:once
+      Jalankan satu siklus LIVE, lalu proses CLI berakhir. Dalam menu npm start, aksi
+      satu-siklus selesai akan mengembalikan tampilan ke CONTROL CENTER.
+
+  npm run autopilot
+      Jalankan discovery berkala dan worker upload terjadwal sampai Ctrl+C.
+
+  node src/cli.js autopilot --queue-only
+      Jalankan worker LIVE untuk antrean yang sudah ada saja; tidak melakukan discovery.
+      Worker memeriksa jadwal berkala sampai dihentikan dengan Ctrl+C.
+
+  node src/cli.js autopilot --queue-only --once
+      Periksa dan proses job antrean yang sudah jatuh tempo satu kali, tanpa discovery.
+
+Alur satu iterasi LIVE:
+  1. Periksa job antrean yang sudah jatuh tempo.
+  2. Jalankan discovery hashtag dan Saved Reels (kecuali mode queue-only).
+  3. Deduplikasi dan validasi metadata, usia, relevansi, serta kebijakan izin.
+  4. Download kandidat yang lolos, ambil caption/hashtag, lalu render watermark.
+  5. Simpan job dan slot publikasi ke antrean lokal.
+  6. Periksa kembali job yang sudah jatuh tempo. Upload hanya bila job, file, session,
+     jadwal, dan pemeriksaan izin memenuhi syarat.
+
+Status utama antrean:
+  QUEUED          Job siap menunggu slot; belum berarti sudah diunggah.
+  PENDING_APPROVAL Job menunggu pemeriksaan/approval yang diperlukan.
+  UPLOADING       Worker sedang mengirim media ke Instagram.
+  PUBLISHED       Upload telah dikonfirmasi berhasil.
+  NEEDS_REVIEW    Perlu pemeriksaan manual; jangan mengulang upload sebelum status
+                  publikasi di Instagram dipastikan.
+
+Worker berjalan di perangkat lokal. Perangkat, terminal, koneksi internet, dan session
+harus tersedia saat jadwal tiba. Mode LIVE dapat membuat postingan sungguhan. Gunakan
+hanya konten milik sendiri atau yang memiliki izin publikasi eksplisit.
+
 Contoh:
   node src/cli.js auth login arifi
   node src/cli.js auth status
@@ -2558,20 +2594,109 @@ function handleQueueCommand(args, config) {
   return printQueue(loadPublishingQueue(config), config);
 }
 
-async function interactiveMenu(config) {
-  const rl = createInterface({ input, output });
-  const pick = async (title, entries) => {
-    print('\n' + title);
-    for (const entry of entries) print(entry);
-    return (await rl.question('Pilih menu (0 untuk kembali): ')).trim();
+function printMenuGuide(title) {
+  const guides = {
+    'DISCOVERY & SEARCH': [
+      'Search Instagram menerima keyword, #hashtag, atau @username; tipe hasil dapat dibatasi ke Reel, post, profile, atau semua.',
+      'Pencarian memakai sumber yang tersedia pada sesi dan konfigurasi. Hasil kosong tidak berarti seluruh Instagram tidak memiliki konten.',
+      'Jalankan target memakai nilai target.kind, target.value, dan target.contentType dari config/config.json.',
+      'Alur: masukkan query -> normalisasi jenis pencarian -> ambil hasil -> tampilkan pilihan hasil. Pencarian dapat mengirim request baca ke Instagram atau mesin pencari.'
+    ],
+    'MEDIA OPERATIONS': [
+      'Download URL (simpan lokal) mengambil media dan metadata tanpa memublikasikan hasilnya.',
+      'Download lalu publikasikan adalah operasi LIVE: video diproses sesuai konfigurasi, lalu dapat dikirim ke akun Instagram aktif.',
+      'Upload video lokal memublikasikan file yang dipilih; periksa akun, file, caption, dan cover sebelum konfirmasi.',
+      'Pipeline Reel menyiapkan media, metadata, caption, watermark, dan job persiapan sesuai aturan pipeline; periksa status job sebelum approval.',
+      'Alur umum: validasi URL/path -> autentikasi/provider -> download atau baca file -> validasi video -> metadata/caption -> watermark bila berlaku -> simpan atau publikasikan.',
+      'Gunakan hanya video milik sendiri atau yang memiliki izin publikasi. Download lokal dan upload LIVE adalah tindakan berbeda.'
+    ],
+    'ACCOUNT & SESSION': [
+      'Login memakai Python CAA sebagai provider utama. Kredensial dimasukkan melalui prompt lokal dan jangan ditempel ke log atau chat.',
+      'Status lokal dan metadata Python bersifat offline; verifikasi session aktif menghubungi Instagram.',
+      'Diagnosis Python memeriksa runtime/dependency secara offline. Probe launcher melakukan request jaringan baca tanpa mengirim password.',
+      'Import session menyalin file settings ke lokasi lokal; opsi replace menimpa session lokal yang sudah ada setelah konfirmasi.',
+      'Logout lokal menghapus session tersimpan. Gunakan hanya setelah memastikan file session yang benar.'
+    ],
+    'PUBLISHING QUEUE': [
+      'Lihat antrean untuk memeriksa status, jadwal, job ID, dan kapasitas slot.',
+      'Tambahkan video lokal membutuhkan file hasil edit, file sumber, URL sumber, jeda jadwal, dan caption opsional.',
+      'Approve hanya untuk job pending dengan UUID lengkap dan izin per-Reel yang valid. Reject membatalkan job tetapi file persiapan tetap dipertahankan.',
+      'Status QUEUED berarti job tersimpan dan menunggu slot; bukan bukti bahwa Instagram sudah menerima upload.',
+      'Worker LIVE mengambil job yang sudah jatuh tempo. Pastikan worker aktif pada waktu slot.'
+    ],
+    'AUTOPILOT & SCHEDULER': [
+      'Status antrean hanya membaca status job dan slot. Tidak menjalankan discovery atau upload.',
+      'Dry-run satu siklus menjalankan discovery dan persiapan satu kali tanpa worker upload. Reel yang lolos kebijakan dapat benar-benar diunduh dan diberi watermark.',
+      'Dry-run berkelanjutan mengulang discovery/persiapan dan tidak memublikasikan job.',
+      'Queue-only LIVE satu siklus memproses antrean yang sudah ada satu kali, tanpa discovery baru. Konfirmasi PUBLISH tetap diperlukan dari menu.',
+      'Queue-only LIVE berkelanjutan adalah worker untuk antrean yang sudah ada; tidak mencari Reel baru dan terus memeriksa jadwal sampai Ctrl+C.',
+      'Autopilot LIVE satu siklus menjalankan satu iterasi: memproses job due, discovery, persiapan kandidat, lalu memeriksa job due lagi. Sesudah selesai, menu kembali.',
+      'Autopilot LIVE berkelanjutan menjalankan discovery berkala dan memeriksa jadwal upload setiap poll interval hingga Ctrl+C.',
+      'Perintah terminal: npm run autopilot:once (satu siklus), npm run autopilot (LIVE berkelanjutan), node src/cli.js autopilot --queue-only (worker queue-only), dan node src/cli.js autopilot --queue-only --once (queue-only satu kali).',
+      'Slot default WIB: 09:00, 12:00, dan 18:00. Waktu upload tetap bergantung pada worker lokal, sesi aktif, koneksi, validasi job, dan kebijakan izin.',
+      'LIVE dapat membuat postingan sungguhan. Dry-run tidak upload, tetapi bukan simulasi tanpa efek samping karena download/watermark dapat terjadi.'
+    ],
+    'PERMISSION GATE': [
+      'Status menampilkan apakah pemeriksaan izin aktif, daftar izin per-Reel, serta lokasi audit bypass.',
+      'Enable mengembalikan pemeriksaan izin per-Reel. Disable mengaktifkan owner debug bypass dan mencatat setiap bypass ke audit lokal.',
+      'Approve mencatat attestasi dan referensi bukti izin; sistem tidak memverifikasi kebenaran bukti secara independen.',
+      'Revoke mencabut catatan izin dan mencegah pemrosesan berikutnya ketika Gate aktif.',
+      'Bypass adalah override operasional lokal, bukan persetujuan creator. Gunakan hanya untuk media milik sendiri atau yang sudah diizinkan.'
+    ],
+    'CONFIGURATION': [
+      'Lihat konfigurasi untuk memeriksa nilai aktif yang dipakai CLI.',
+      'Ubah satu pengaturan memakai dotted path dan nilai JSON. Contoh: publish.branding.opacity lalu 0.5.',
+      'Perubahan divalidasi sebelum disimpan. Jika validasi gagal, konfigurasi lama tetap dipakai.',
+      'config/config.json adalah file lokal; jangan memasukkan kredensial atau token ke konfigurasi yang akan dibagikan.'
+    ],
+    'DIAGNOSTICS & HEALTH': [
+      'Doctor memeriksa dependency, runtime, asset watermark, dan lokasi session.',
+      'Diagnosis Python dan autentikasi offline tidak melakukan publikasi.',
+      'Probe launcher mengirim request jaringan baca; gunakan hanya saat memang perlu memeriksa konektivitas.',
+      'Diagnosis dapat menunjukkan ketersediaan komponen, tetapi tidak menjamin endpoint Instagram akan menerima upload.'
+    ],
+    'REMOTE CONTROL API': [
+      'Server API berjalan hanya pada 127.0.0.1 dan tetap aktif sampai dihentikan.',
+      'Token harus disimpan dalam .env lokal. Jangan pernah commit, mengirim, atau mencetak token.',
+      'API memakai allowlist tindakan dan autentikasi bearer; jangan mengekspos port langsung ke internet.',
+      'Tindakan LIVE melalui API tetap dapat memublikasikan konten sungguhan.'
+    ],
+    'COMMAND REFERENCE': [
+      'Command Reference berisi sintaks CLI, mode Autopilot, worker, dan contoh penggunaan.',
+      'Pilih 10 dari Control Center atau ketik ? pada prompt utama untuk membaca panduan lengkap.'
+    ]
   };
+  const lines = guides[title];
+  if (!lines) {
+    printHelp();
+    return;
+  }
+  print('\n[PANDUAN LENGKAP] ' + title);
+  for (const line of lines) print('  - ' + line);
+  print('\nKetik ? untuk membaca ulang panduan atau 0 untuk kembali.');
+}
 
-  let action = null;
+async function interactiveMenu(config) {
   let shouldExit = false;
-  let menuError = '';
 
-  try {
-    while (!action && !shouldExit && !menuError) {
+  while (!shouldExit) {
+    const rl = createInterface({ input, output });
+    const pick = async (title, entries) => {
+      while (true) {
+        print('\n' + title);
+        for (const entry of entries) print(entry);
+        print('?. Panduan lengkap menu ini');
+        const choice = (await rl.question('Pilih menu (? untuk panduan, 0 untuk kembali): ')).trim();
+        if (choice !== '?') return choice;
+        printMenuGuide(title);
+      }
+    };
+
+    let action = null;
+    let menuError = '';
+
+    try {
+      while (!action && !shouldExit && !menuError) {
       print('\n=== NEXORA INSTAGRAM CLI v' + APP_VERSION + ' ===');
       print('CONTROL CENTER');
       print('1. Discovery & Search');
@@ -2584,10 +2709,15 @@ async function interactiveMenu(config) {
       print('8. Diagnostics & Health');
       print('9. Remote Control API');
       print('10. Command Reference');
+      print('?. Panduan lengkap seluruh kategori dan alur kerja');
       print('0. Keluar');
 
-      const choice = (await rl.question('\nPilih menu: ')).trim();
+      const choice = (await rl.question('\nPilih menu (? untuk panduan, 0 untuk keluar): ')).trim();
 
+      if (choice === '?') {
+        printHelp();
+        continue;
+      }
       if (choice === '0') {
         shouldExit = true;
       } else if (choice === '1') {
@@ -2733,12 +2863,13 @@ async function interactiveMenu(config) {
         }
       } else if (choice === '5') {
         const sub = await pick('AUTOPILOT & SCHEDULER', [
-          '1. Status antrean dan slot',
-          '2. Dry-run satu siklus (boleh download jika izin valid; tanpa upload)',
+          '1. Status antrean dan slot (baca saja)',
+          '2. Dry-run satu siklus (persiapan tanpa upload)',
           '3. Dry-run berkelanjutan (Ctrl+C untuk berhenti; tanpa upload)',
-          '4. Queue-only LIVE (dapat memublikasikan job yang jatuh tempo)',
-          '5. Autopilot LIVE satu siklus',
-          '6. Autopilot LIVE berkelanjutan (Ctrl+C untuk berhenti)',
+          '4. Queue-only LIVE satu siklus (proses antrean; tanpa discovery)',
+          '5. Queue-only LIVE berkelanjutan (worker antrean; tanpa discovery)',
+          '6. Autopilot LIVE satu siklus (discovery + worker)',
+          '7. Autopilot LIVE berkelanjutan (discovery + worker; Ctrl+C untuk berhenti)',
           '0. Kembali'
         ]);
         if (sub === '1') {
@@ -2747,10 +2878,16 @@ async function interactiveMenu(config) {
           action = async () => runAutopilot(config, ['--dry-run', '--once']);
         } else if (sub === '3') {
           action = async () => runAutopilot(config, ['--dry-run']);
-        } else if (sub === '4' || sub === '5' || sub === '6') {
+        } else if (['4', '5', '6', '7'].includes(sub)) {
           const confirmation = (await rl.question('Mode LIVE dapat memublikasikan video ke Instagram. Ketik PUBLISH: ')).trim();
           if (confirmation === 'PUBLISH') {
-            const args = sub === '4' ? ['--queue-only'] : sub === '5' ? ['--once'] : [];
+            const args = sub === '4'
+              ? ['--queue-only', '--once']
+              : sub === '5'
+                ? ['--queue-only']
+                : sub === '6'
+                  ? ['--once']
+                  : [];
             action = async () => runAutopilot(config, args);
           } else {
             menuError = 'Autopilot LIVE dibatalkan; worker publikasi tidak dijalankan.';
@@ -2849,23 +2986,30 @@ async function interactiveMenu(config) {
       } else {
         menuError = 'Pilihan menu tidak dikenal.';
       }
-    }
-  } catch (error) {
-    menuError = error.message || String(error);
-  } finally {
-    rl.close();
-  }
-
-  if (shouldExit) return;
-  if (menuError) {
-    print('[MENU] ' + safeConsoleText(menuError, 320));
-    return;
-  }
-  if (action) {
-    try {
-      await action();
+      }
     } catch (error) {
-      print('[MENU ERROR] ' + safeConsoleText(error.message || error, 500));
+      if (error?.name === 'AbortError' || error?.code === 'ERR_USE_AFTER_CLOSE') {
+        shouldExit = true;
+      } else {
+        menuError = error.message || String(error);
+      }
+    } finally {
+      rl.close();
+    }
+
+    if (shouldExit) break;
+    if (menuError) {
+      print('[MENU] ' + safeConsoleText(menuError, 320));
+      continue;
+    }
+    if (action) {
+      print('\n[MENU ACTION] Menjalankan aksi yang dipilih. Menu akan kembali setelah aksi selesai.');
+      try {
+        await action();
+      } catch (error) {
+        print('[MENU ERROR] ' + safeConsoleText(error.message || error, 500));
+      }
+      print('\n[MENU RETURN] Aksi selesai. Kembali ke CONTROL CENTER.');
     }
   }
 }
