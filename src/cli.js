@@ -2562,19 +2562,19 @@ function handleQueueCommand(args, config) {
 }
 
 async function interactiveMenu(config) {
-  const pick = async (rl, title, entries) => {
+  const rl = createInterface({ input, output });
+  const pick = async (title, entries) => {
     print('\n' + title);
     for (const entry of entries) print(entry);
     return (await rl.question('Pilih menu (0 untuk kembali): ')).trim();
   };
 
-  while (true) {
-    const rl = createInterface({ input, output });
-    let action = null;
-    let shouldExit = false;
-    let menuError = '';
+  let action = null;
+  let shouldExit = false;
+  let menuError = '';
 
-    try {
+  try {
+    while (!action && !shouldExit && !menuError) {
       print('\n=== NEXORA INSTAGRAM CLI v' + APP_VERSION + ' ===');
       print('CONTROL CENTER');
       print('1. Discovery & Search');
@@ -2594,7 +2594,7 @@ async function interactiveMenu(config) {
       if (choice === '0') {
         shouldExit = true;
       } else if (choice === '1') {
-        const sub = await pick(rl, 'DISCOVERY & SEARCH', [
+        const sub = await pick('DISCOVERY & SEARCH', [
           '1. Search Instagram (keyword / hashtag / username)',
           '2. Jalankan target dari config/config.json',
           '0. Kembali'
@@ -2612,7 +2612,7 @@ async function interactiveMenu(config) {
           action = async () => runConfiguredTarget(config);
         }
       } else if (choice === '2') {
-        const sub = await pick(rl, 'MEDIA OPERATIONS', [
+        const sub = await pick('MEDIA OPERATIONS', [
           '1. Download URL (simpan lokal, tanpa upload)',
           '2. Download URL lalu publikasikan (LIVE)',
           '3. Upload video lokal (LIVE)',
@@ -2657,7 +2657,7 @@ async function interactiveMenu(config) {
           };
         }
       } else if (choice === '3') {
-        const sub = await pick(rl, 'ACCOUNT & SESSION', [
+        const sub = await pick('ACCOUNT & SESSION', [
           '1. Login Instagram (Python CAA)',
           '2. Status session lokal (offline)',
           '3. Verifikasi session aktif (request ke Instagram)',
@@ -2687,9 +2687,7 @@ async function interactiveMenu(config) {
         } else if (sub === '6') {
           const sessionPath = (await rl.question('Path file instagrapi-settings.json: ')).trim();
           const replace = (await rl.question('Ganti session Python yang sudah ada? (y/N): ')).trim().toLowerCase() === 'y';
-          const confirmation = replace
-            ? (await rl.question('Ketik REPLACE SESSION untuk melanjutkan: ')).trim()
-            : 'IMPORT';
+          const confirmation = replace ? (await rl.question('Ketik REPLACE SESSION untuk melanjutkan: ')).trim() : 'IMPORT';
           if (sessionPath && (!replace || confirmation === 'REPLACE SESSION')) {
             action = async () => handleAuthCommand(['python-import', sessionPath, ...(replace ? ['--replace'] : [])], config);
           } else {
@@ -2701,7 +2699,7 @@ async function interactiveMenu(config) {
           else menuError = 'Logout dibatalkan; session tidak diubah.';
         }
       } else if (choice === '4') {
-        const sub = await pick(rl, 'PUBLISHING QUEUE', [
+        const sub = await pick('PUBLISHING QUEUE', [
           '1. Lihat antrean dan jadwal',
           '2. Tambahkan video lokal ke antrean',
           '3. Approve job pending (wajib UUID lengkap + izin valid)',
@@ -2737,7 +2735,7 @@ async function interactiveMenu(config) {
           }
         }
       } else if (choice === '5') {
-        const sub = await pick(rl, 'AUTOPILOT & SCHEDULER', [
+        const sub = await pick('AUTOPILOT & SCHEDULER', [
           '1. Status antrean dan slot',
           '2. Dry-run satu siklus (boleh download jika izin valid; tanpa upload)',
           '3. Dry-run berkelanjutan (Ctrl+C untuk berhenti; tanpa upload)',
@@ -2762,7 +2760,7 @@ async function interactiveMenu(config) {
           }
         }
       } else if (choice === '6') {
-        const sub = await pick(rl, 'PERMISSION GATE', [
+        const sub = await pick('PERMISSION GATE', [
           '1. Status dan daftar izin video',
           '2. Aktifkan Permission Gate',
           '3. Nonaktifkan Permission Gate (DEBUG BYPASS)',
@@ -2796,7 +2794,7 @@ async function interactiveMenu(config) {
           else menuError = 'Pencabutan izin dibatalkan.';
         }
       } else if (choice === '7') {
-        const sub = await pick(rl, 'CONFIGURATION', [
+        const sub = await pick('CONFIGURATION', [
           '1. Lihat seluruh konfigurasi',
           '2. Ubah satu pengaturan (path + JSON value)',
           '0. Kembali'
@@ -2816,7 +2814,7 @@ async function interactiveMenu(config) {
           };
         }
       } else if (choice === '8') {
-        const sub = await pick(rl, 'DIAGNOSTICS & HEALTH', [
+        const sub = await pick('DIAGNOSTICS & HEALTH', [
           '1. Doctor (dependensi, assets, session, runtime)',
           '2. Diagnosis provider Python offline',
           '3. Diagnosis autentikasi offline',
@@ -2835,7 +2833,7 @@ async function interactiveMenu(config) {
           else menuError = 'Probe dibatalkan.';
         }
       } else if (choice === '9') {
-        const sub = await pick(rl, 'REMOTE CONTROL API', [
+        const sub = await pick('REMOTE CONTROL API', [
           '1. Jalankan server API lokal (127.0.0.1)',
           '0. Kembali'
         ]);
@@ -2854,20 +2852,23 @@ async function interactiveMenu(config) {
       } else {
         menuError = 'Pilihan menu tidak dikenal.';
       }
-    } catch (error) {
-      menuError = error.message || String(error);
-    } finally {
-      rl.close();
     }
+  } catch (error) {
+    menuError = error.message || String(error);
+  } finally {
+    rl.close();
+  }
 
-    if (shouldExit) return;
-    if (menuError) print('[MENU] ' + safeConsoleText(menuError, 320));
-    if (action) {
-      try {
-        await action();
-      } catch (error) {
-        print('[MENU ERROR] ' + safeConsoleText(error.message || error, 500));
-      }
+  if (shouldExit) return;
+  if (menuError) {
+    print('[MENU] ' + safeConsoleText(menuError, 320));
+    return;
+  }
+  if (action) {
+    try {
+      await action();
+    } catch (error) {
+      print('[MENU ERROR] ' + safeConsoleText(error.message || error, 500));
     }
   }
 }
