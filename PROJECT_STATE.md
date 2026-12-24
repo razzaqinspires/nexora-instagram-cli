@@ -952,3 +952,53 @@ node src/cli.js permission status
 - **Backup lokal:** tiga file backup pada bagian sebelumnya tetap harus dipertahankan.
 - Semua langkah pra-main pada bagian handoff sebelumnya telah selesai; untuk pekerjaan berikutnya mulai dari branch `main` dan gunakan prosedur sinkronisasi Termux di atas.
 
+## 2026-12-24 — Verifikasi Termux main dan perbaikan test ANSI
+
+### Hasil perangkat pengguna
+- Pengguna berhasil berpindah dari `feature/watermark-space-grotesk-circle` ke `main` dan menjalankan `git pull --ff-only origin main`.
+- HEAD hasil pull: `872832526c5d1de21c1423dd41dd7f2aeb746ca4`.
+- Node.js Termux: `v22.23.4`.
+- `npm ci`: sukses, 0 vulnerabilities.
+- `npm run check`: sukses.
+- `npm test`: 163 test, 160 pass, 3 fail.
+- Python suite: 49/49 pass.
+- `node src/cli.js permission status`: Permission Gate ENABLED, 0 permission records.
+- Pengguna menjalankan `npm start`; menu interaktif muncul. Tidak ada live discovery, download, atau upload yang dilaporkan.
+- Tiga file backup lokal tetap untracked dan harus dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+
+### Diagnosis tiga kegagalan Node test
+- `tests/instagram-autopilot-dry-run.integration.test.js`: assertion mencari `PUBLISH HOLD`, tetapi tag diberi escape ANSI per karakter.
+- `tests/instagram-permission-toggle.integration.test.js`: assertion mencari `PERMISSION BYPASS`, tetapi tag diberi escape ANSI per karakter. Job manual `queue add` yang berstatus `pending_approval` adalah perilaku yang diharapkan; Autopilot LIVE memiliki jalur bypass/audit terpisah untuk melepaskannya.
+- `tests/instagram-queue-cli.integration.test.js`: assertion mencari `[REJECTED]`, tetapi tag diberi escape ANSI per karakter.
+- Tidak ada bukti kegagalan pada worker upload atau kerusakan transisi queue dari tiga assertion tersebut; proses CLI mengembalikan exit code 0 pada output yang dilaporkan.
+- Penyebab: lingkungan terminal menyediakan color override, lalu child CLI process mewarisi environment tersebut; `formatTerminalLine()` membuat karakter label berwarna individual sehingga regex plain-text pada integration test tidak cocok.
+
+### Perbaikan test-only
+- Branch: `fix/ansi-safe-cli-integration-tests`.
+- Perubahan: menambahkan `NO_COLOR=1` hanya pada environment child CLI yang dipakai tiga integration test di atas. Production terminal logger tetap mempertahankan 24-bit spectrum; `terminal-logger.test.js` tetap menguji true-color rendering.
+- Tidak ada perubahan runtime CLI, permission behavior, queue transition, scheduler, atau upload worker.
+- PR #8: https://github.com/razzaqinspires/nexora-instagram-cli/pull/8 — **merged**.
+- Merge commit main: `4b42534a192db67ac5af88e0b55e9907a9ac6dc7`.
+- CI PR #8 run #51550587296: **success, 5/5 jobs**:
+  - Node.js 20 dan 22: syntax check, unit tests, offline auth diagnostics, dependency audit lulus.
+  - Python 3.11, 3.12, dan 3.13: dependency install, compile, offline unit tests, environment validation lulus.
+- Tidak ada Instagram request, download, mutasi production queue, atau publikasi nyata dalam pengujian.
+
+### Kondisi akhir dan langkah perangkat
+- Main setelah merge PR #8: `4b42534a192db67ac5af88e0b55e9907a9ac6dc7`.
+- Pengguna perlu menarik pembaruan test-only ini:
+```bash
+cd ~/nexora-instagram-cli
+git status -sb
+git fetch origin
+git switch main
+git pull --ff-only origin main
+npm test
+git status -sb
+```
+- Hasil lokal 163/163 belum dilaporkan ulang setelah patch; CI PR #8 sudah sukses 5/5.
+- Jangan hapus tiga file backup. Jangan menjalankan live upload sebagai bagian dari verifikasi.
+
