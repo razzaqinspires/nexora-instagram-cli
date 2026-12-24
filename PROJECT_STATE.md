@@ -1048,3 +1048,44 @@ git status -sb
   - `src/cli.js.backup-pipeline-20261216-043559`
 - Jangan gunakan `git clean`, `git reset --hard`, atau menghapus backup.
 - Publikasi Instagram nyata belum diuji dan tidak termasuk smoke test berikutnya.
+
+## 2026-12-24 — Perbaikan Saved Reels queue attribution
+
+### Diagnosis dari log perangkat
+- Autopilot menemukan tiga Reel dari Saved Reels; satu kandidat memiliki izin tercatat dan dua kandidat lain tetap diblokir Permission Gate.
+- Kandidat berizin berhasil diunduh melalui sesi Python instagrapi CAA dan selesai diberi watermark.
+- Pembuatan antrean gagal dengan `Antrean pekerjaan #1 memiliki hashtag yang tidak valid.`
+- Penyebab: jalur Saved Reels menyimpan label tampilan `Saved Reels` ke properti `candidate.hashtag`, sedangkan validator antrean hanya menerima hashtag valid seperti `#robotic`. Label sumber harus berada di properti `source`.
+- Jumlah hashtag caption sumber yang diekstrak adalah 0; ini bukan penyebab langsung error. Error disebabkan nilai sentinel `Saved Reels` pada field hashtag.
+- Tidak ada upload yang terjadi; file sumber dan hasil watermark dipertahankan setelah kegagalan antrean.
+
+### Perubahan yang sudah digabung
+- PR #10: https://github.com/razzaqinspires/nexora-instagram-cli/pull/10 — merged ke `main`.
+- Branch perbaikan: `fix/saved-reels-queue-attribution`.
+- Base commit: `8ece5942a99b06e4b0be5d14d0d7a`.
+- Merge commit: `3956b04dacdaec9d44dee532c03d497bdb06bd07`.
+- `source: saved_reels` digunakan untuk label sumber; string `Saved Reels` tidak lagi ditulis ke field hashtag.
+- Hashtag valid tetap dipertahankan bila kandidat yang sama juga ditemukan melalui pencarian hashtag.
+- Fungsi atribusi antrean menormalkan nilai sentinel lama dan logger menampilkan `Saved Reels` dari source apabila hashtag tidak tersedia.
+- Validator antrean tetap fail-closed; validasi tidak dilonggarkan.
+
+### File perubahan
+- `src/cli.js`
+- `src/instagram-scheduler.js`
+- `tests/instagram-scheduler.test.js`
+
+### Verifikasi
+- CI PR #10 run #51569014621: success, 5/5 jobs.
+- Node.js 20 dan 22: syntax check, unit tests, offline auth diagnostics, dan dependency audit lulus.
+- Python 3.11, 3.12, dan 3.13: dependency install, compile, offline unit tests, dan pip check lulus.
+- Tiga regression tests mencakup label Saved Reels tanpa hashtag, kandidat Saved Reels yang tetap memiliki hashtag asli, dan label sumber tanpa hashtag.
+- Kode pada `main` setelah merge diperiksa ulang dan berisi fix serta regression tests.
+- Tidak ada login, download, atau publikasi Instagram live yang dijalankan oleh CI.
+
+### Langkah pengguna berikutnya
+1. Di Termux, periksa `git status -sb` dan pastikan tidak ada perubahan lokal yang perlu disimpan.
+2. Fast-forward pull `origin main`, lalu jalankan `npm ci`, `npm test`, dan `npm run check`.
+3. Jalur autentikasi utama proyek adalah Python CAA; verifikasi dengan `node src/cli.js auth verify --provider python`. Error provider Node hanya menyatakan file session legacy Node tidak tersedia.
+4. Untuk smoke test aman, gunakan `npm run autopilot:dry-run:once` terlebih dahulu. Mode ini tetap dapat mengunduh dan memproses media yang sudah diizinkan, tetapi tidak mengunggah.
+5. Jangan menjalankan LIVE sampai referensi izin benar-benar mencakup download, edit, watermark, dan repost; perintah approve hanya mencatat attestasi, tidak memverifikasi bukti secara independen.
+6. Jangan menghapus file backup, file unduhan, atau hasil watermark yang masih diperlukan untuk pemeriksaan.
