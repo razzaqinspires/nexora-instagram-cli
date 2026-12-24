@@ -118,17 +118,19 @@ test('interactive menu can open queue submenu and return to main menu without ch
   assert.ok(result.stdout.includes('CONTROL CENTER'));
 });
 
-test('interactive Autopilot submenu separates dry-run from explicit LIVE modes', async t => {
+test('interactive Autopilot requires typed confirmation and cancels LIVE before starting it', async t => {
   const configPath = createConfigFixture(t);
   const result = await runInteractiveCli(configPath, [
     { prompt: 'Pilih menu: ', occurrence: 1, answer: '5' },
-    { prompt: 'Pilih menu (0 untuk kembali): ', occurrence: 1, answer: '0' },
-    { prompt: 'Pilih menu: ', occurrence: 2, answer: '0' }
+    { prompt: 'Pilih menu (0 untuk kembali): ', occurrence: 1, answer: '4' },
+    { prompt: 'Ketik PUBLISH: ', occurrence: 1, answer: 'CANCEL' }
   ]);
 
   assert.equal(result.code, 0, result.stderr);
   assert.ok(result.stdout.includes('AUTOPILOT & SCHEDULER'));
   assert.ok(result.stdout.includes('Dry-run satu siklus'));
   assert.ok(result.stdout.includes('Queue-only LIVE'));
-  assert.ok(result.stdout.includes('Ketik PUBLISH'));
+  assert.ok(result.stdout.includes('Mode LIVE dapat memublikasikan video ke Instagram.'));
+  assert.ok(result.stdout.includes('Autopilot LIVE dibatalkan'));
+  assert.ok(!result.stdout.includes('[MODE] LIVE aktif'));
 });
