@@ -1146,3 +1146,14 @@ npm start
 2. Tinjau dan gabungkan pull request setelah CI lulus.
 3. Pengguna melakukan fast-forward pull di Termux, lalu menguji navigasi `?`, menu kembali sesudah one-shot, dan queue-only LIVE tanpa job due terlebih dahulu.
 4. Jangan menjalankan publikasi LIVE dengan media pihak ketiga tanpa izin publikasi eksplisit.
+
+
+### Verifikasi lanjutan dan klarifikasi kebijakan Saved Reels
+- GitHub Actions run #187 (51579631412) pada commit implementasi `ac13d8ed2d56827c80a9a94b8dbdff5372bd2a73` selesai sukses.
+- Node.js 20: 170/170 test lulus, 0 gagal; syntax check, offline auth diagnostics, dan dependency audit sukses.
+- Node.js 22: 170/170 test lulus, 0 gagal; syntax check, offline auth diagnostics, dan dependency audit sukses.
+- Python 3.11, 3.12, dan 3.13: dependency install, compile, offline unit test, serta `pip check` sukses.
+- Integration test baru `Autopilot queue-only once shows its guide and returns to the same Control Center session` lulus pada Node 20 dan 22; fixture antrean kosong, dan assertion memastikan tidak ada `[POSTING]` maupun `[PUBLISHED]`.
+- Sesudah run #187, dua perubahan dokumentasi kecil dilakukan: deskripsi menu Autopilot dan README diselaraskan dengan implementasi Saved Reels. Commit dokumentasi terbaru `1b0283eb9dfa1ed79b4d0345e1d984bce9c9d9f0` belum memiliki hasil CI yang terlihat pada saat catatan ini ditulis.
+- Verifikasi CI adalah uji otomatis berbasis fixture; tidak membuktikan login atau publikasi live Instagram.
+- Klarifikasi perilaku aktual: sumber Saved Reels memakai jalur khusus yang melewati filter relevansi dan batas usia; metadata, deduplikasi, dan pemeriksaan izin per-Reel tetap terpisah. Worker juga mengulang pemeriksaan izin saat job jatuh tempo.
