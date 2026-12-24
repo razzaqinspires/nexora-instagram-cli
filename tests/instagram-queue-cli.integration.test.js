@@ -88,7 +88,7 @@ test('CLI persists approval and rejection transitions without publishing or dele
       cwd: ROOT,
       encoding: 'utf8',
       timeout: 15000,
-      env: { ...process.env, NEXORA_CONFIG_PATH: configPath }
+      env: { ...process.env, NO_COLOR: '1', NEXORA_CONFIG_PATH: configPath }
     });
     assert.equal(result.error, undefined, result.error?.message);
     assert.equal(result.status, 0, `queue ${action} failed:\n${result.stdout}\n${result.stderr}`);
