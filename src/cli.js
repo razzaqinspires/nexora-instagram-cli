@@ -2153,7 +2153,8 @@ Perintah:
       Tampilkan status gate, jumlah catatan izin, dan lokasi audit bypass.
 
   node src/cli.js permission disable
-      Nonaktifkan pemeriksaan izin sementara untuk debugging. Bypass dicatat; live autopilot/upload tetap diblokir.
+      Aktifkan owner debug bypass untuk Autopilot LIVE/queue-only; setiap bypass dicatat.
+      Ini tidak memberi izin creator. Standalone download --upload tetap memiliki batas terpisah.
 
   node src/cli.js permission enable
       Aktifkan kembali pemeriksaan izin per Reel (default). Wajib sebelum approval job bypass.
