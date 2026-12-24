@@ -1002,3 +1002,49 @@ git status -sb
 - Hasil lokal 163/163 belum dilaporkan ulang setelah patch; CI PR #8 sudah sukses 5/5.
 - Jangan hapus tiga file backup. Jangan menjalankan live upload sebagai bagian dari verifikasi.
 
+
+
+## 2026-12-24 — Interactive CLI Control Center
+
+### Implementasi
+- PR #9: https://github.com/razzaqinspires/nexora-instagram-cli/pull/9 — **merged** ke `main`.
+- Branch pengembangan: `feature/complete-interactive-menu`.
+- Base sebelum perubahan: `bb0f9e84fac9dd57bafaea274258504fa906ecd5`.
+- Merge commit ke main: `a0056bf8a5583b1d7de432522fdc451f98937a82`.
+- Menu datar 10 fungsi diganti menjadi Control Center dengan kategori dan submenu:
+  1. Discovery & Search.
+  2. Media Operations.
+  3. Account & Session.
+  4. Publishing Queue.
+  5. Autopilot & Scheduler.
+  6. Permission Gate.
+  7. Configuration.
+  8. Diagnostics & Health.
+  9. Remote Control API.
+  10. Command Reference.
+- Navigasi submenu menggunakan satu sesi input; opsi 0 kembali ke menu utama.
+- Queue command dipusatkan di `handleQueueCommand()` agar menu interaktif dan CLI memakai jalur approve/reject/add yang sama.
+- Download dari menu secara default hanya menyimpan media lokal. Pipeline Reel menyiapkan video dan job `pending_approval`.
+- Aksi yang dapat memublikasikan media, menjalankan Autopilot LIVE, menjadwalkan publikasi, mematikan Permission Gate, mengubah session, mencatat attestasi izin, atau memulai Remote Control API memerlukan frasa konfirmasi eksplisit.
+- Remote Control tetap hanya bind ke `127.0.0.1`; token tetap berasal dari konfigurasi rahasia lokal dan tidak ditampilkan.
+
+### File perubahan
+- `src/cli.js`
+- `tests/interactive-menu.integration.test.js`
+
+### Verifikasi
+- CI PR #9 run #51552255212: **success, 5/5 jobs**.
+- Node.js 20 dan 22: syntax check, **166/166 Node tests**, offline auth diagnostics, dan dependency audit lulus.
+- Python 3.11, 3.12, dan 3.13: dependency install, compile, offline unit tests, dan pip check lulus.
+- Test integrasi baru memeriksa seluruh kategori menu, navigasi submenu, serta pembatalan Autopilot LIVE ketika frasa `PUBLISH` tidak diberikan.
+- Tidak ada login Instagram, live discovery, media download, mutasi antrean produksi, atau publikasi Instagram nyata saat pekerjaan ini diuji.
+
+### Status perangkat pengguna
+- Main lokal pengguna terakhir yang dilaporkan: `bb0f9e84fac9dd57bafaea274258504fa906ecd5`, sebelum merge PR #9.
+- Pengguna perlu fast-forward pull main terbaru dan menjalankan `npm test` serta `npm start` untuk smoke test menu interaktif.
+- Tiga file backup untracked berikut wajib dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- Jangan gunakan `git clean`, `git reset --hard`, atau menghapus backup.
+- Publikasi Instagram nyata belum diuji dan tidak termasuk smoke test berikutnya.
