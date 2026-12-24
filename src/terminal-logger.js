@@ -42,7 +42,12 @@ export function formatTerminalLine(input, options = {}) {
   const timeLike = /^\[\d{1,2}:\d{2}/.test(first);
   const timestamp = timeLike ? ESC + '38;2;120;190;220m' + first + RESET : rainbow(first, options);
   const stage = rest.match(/^(\[[A-Z0-9 _-]{2,32}\])\s*(.*)$/);
-  if (!stage) return timestamp + ' ' + rest;
+  if (!stage) {
+    if (!timeLike && /ERROR|FAIL|FATAL|STOP/.test(first)) return ESC + '38;2;255;95;110m' + first + RESET + (rest ? ' ' + rest : '');
+    if (!timeLike && /WARN|BLOCK|DENY/.test(first)) return ESC + '38;2;255;190;75m' + first + RESET + (rest ? ' ' + rest : '');
+    if (!timeLike && /OK|READY|SUCCESS|APPROVED/.test(first)) return ESC + '38;2;100;235;170m' + first + RESET + (rest ? ' ' + rest : '');
+    return timestamp + ' ' + rest;
+  }
   const tag = stage[1], message = stage[2], upper = tag.toUpperCase();
   let severity = '';
   if (/ERROR|FAIL|FATAL|STOP/.test(upper)) severity = ESC + '38;2;255;95;110m';
