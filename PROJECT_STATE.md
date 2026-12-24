@@ -1089,3 +1089,60 @@ git status -sb
 4. Untuk smoke test aman, gunakan `npm run autopilot:dry-run:once` terlebih dahulu. Mode ini tetap dapat mengunduh dan memproses media yang sudah diizinkan, tetapi tidak mengunggah.
 5. Jangan menjalankan LIVE sampai referensi izin benar-benar mencakup download, edit, watermark, dan repost; perintah approve hanya mencatat attestasi, tidak memverifikasi bukti secara independen.
 6. Jangan menghapus file backup, file unduhan, atau hasil watermark yang masih diperlukan untuk pemeriksaan.
+
+
+## 24 Desember 2026 — Persistent Interactive Menu dan Panduan Kontekstual
+
+### Status perubahan
+- Status: implementasi dikirim ke branch feature dan menunggu verifikasi CI.
+- Repository: `razzaqinspires/nexora-instagram-cli`.
+- Base branch: `main`.
+- Base commit: `d38409bb19a5f29f104ef2ea3f49a6ee01ef64d3`.
+- Branch implementasi: `feature/persistent-menu-command-guides`.
+- Repository lokal Termux tidak tersedia dalam sesi pengerjaan ini; status working tree lokal pengguna belum dapat diperiksa. Perubahan dilakukan pada branch terpisah di GitHub dan tidak mengubah file lokal perangkat pengguna.
+
+### Perubahan
+- Mempertahankan 10 kategori utama Control Center beserta gaya/tampilan menu yang ada.
+- Setelah aksi satu-kali selesai atau gagal, proses interaktif menampilkan kembali Control Center, bukan keluar dari menu.
+- Setiap prompt submenu mendukung `?` untuk membuka panduan kategori tanpa meninggalkan submenu.
+- Prompt utama juga mendukung `?` untuk membuka Command Reference/panduan alur lengkap.
+- Menambahkan panduan untuk Discovery, Media Operations, Account & Session, Publishing Queue, Autopilot & Scheduler, Permission Gate, Configuration, Diagnostics, dan Remote Control API.
+- Autopilot submenu sekarang membedakan:
+  - queue-only LIVE satu siklus (`--queue-only --once`);
+  - queue-only LIVE berkelanjutan (`--queue-only`);
+  - Autopilot LIVE satu siklus (`--once`);
+  - Autopilot LIVE berkelanjutan.
+- Semua opsi LIVE di submenu tetap meminta konfirmasi eksplisit `PUBLISH`.
+- README menjelaskan worker lokal, perbedaan one-shot dan continuous, queue-only, tahapan satu iterasi, dan arti status antrean.
+
+### File berubah
+- `src/cli.js`
+- `tests/interactive-menu.integration.test.js`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Pengujian dan batas
+- Ditambahkan integration test yang menjalankan queue-only LIVE satu siklus menggunakan fixture antrean kosong; test memeriksa panduan `?`, selesai satu siklus, kembali ke Control Center, serta tidak ada event posting.
+- Tes belum dijalankan di perangkat Termux pengguna.
+- CI GitHub belum diverifikasi pada saat catatan ini dibuat.
+- Tidak ada test yang menjalankan upload Instagram nyata. Tidak ada kredensial, `.env`, file session, atau data antrean pengguna yang diubah.
+- Worker tetap lokal: proses harus aktif pada perangkat ketika jadwal tiba.
+- Untuk antrean yang dibuat ketika Permission Gate DISABLED, worker tetap menjalankan pemeriksaan `scheduled_upload`. Jika Gate sudah ENABLED dan tidak ada izin valid untuk URL sumber, job akan ditahan ke `PENDING_APPROVAL`; Gate tidak boleh dianggap memberi izin publikasi.
+
+### Perintah setelah perubahan digabung/pull
+```bash
+cd ~/nexora-instagram-cli
+git status --short
+git fetch origin
+git pull --ff-only origin main
+npm ci
+npm test
+npm run check
+npm start
+```
+
+### Berikutnya
+1. Menunggu pemeriksaan CI pada branch `feature/persistent-menu-command-guides`.
+2. Tinjau dan gabungkan pull request setelah CI lulus.
+3. Pengguna melakukan fast-forward pull di Termux, lalu menguji navigasi `?`, menu kembali sesudah one-shot, dan queue-only LIVE tanpa job due terlebih dahulu.
+4. Jangan menjalankan publikasi LIVE dengan media pihak ketiga tanpa izin publikasi eksplisit.
