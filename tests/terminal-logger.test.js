@@ -12,7 +12,7 @@ test('terminal logger applies true-color spectrum to stage labels', () => {
 });
 test('terminal logger strips hostile control sequences before formatting', () => {
   const line = formatTerminalLine('[ERROR] bad\x1b]0;title\x07 message', { color: false });
-  assert.equal(line, '[ERROR] badtitle message');
+  assert.equal(line, '[ERROR] bad message');
 });
 test('rainbow helper supports a deterministic no-color mode', () => {
   assert.equal(rainbow('NEXORA', { color: false }), 'NEXORA');
