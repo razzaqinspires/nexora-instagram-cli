@@ -11,6 +11,14 @@ const MAX_JOBS = 100;
 const JOB_TTL_MS = 60 * 60 * 1000;
 const REQUESTS_PER_MINUTE = 1200;
 
+export function takeRemoteControlToken(env = process.env) {
+  const token = typeof env.NEXORA_REMOTE_CONTROL_TOKEN === 'string'
+    ? env.NEXORA_REMOTE_CONTROL_TOKEN
+    : '';
+  delete env.NEXORA_REMOTE_CONTROL_TOKEN;
+  return token;
+}
+
 const ACTIONS = Object.freeze({
   status: null,
   doctor: ['doctor'],
