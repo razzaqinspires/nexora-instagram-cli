@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getZonedParts, zonedDateTimeToEpoch, scheduleNextSlot, getDueJobs, getUpcomingJobs, rescheduleMissedJobs, inspectDailySlots, validatePublishingQueue } from '../src/instagram-scheduler.js';
+import { getZonedParts, zonedDateTimeToEpoch, scheduleNextSlot, getDueJobs, getUpcomingJobs, rescheduleMissedJobs, inspectDailySlots, validatePublishingQueue, getQueueAttribution, getQueueAttributionLabel } from '../src/instagram-scheduler.js';
 
 const options = { timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120 };
 
@@ -321,4 +321,23 @@ test('pending approval jobs are not silently rescheduled after their slot expire
 test('persistent queue accepts pending approval status', () => {
   const result = validatePublishingQueue({ jobs: [validQueueJob({ status: 'pending_approval' })] }, options);
   assert.equal(result.jobs[0].status, 'pending_approval');
+});
+
+
+test('keeps the Saved Reels source label out of the validated hashtag field', () => {
+  const candidate = { source: 'saved_reels', hashtag: 'Saved Reels' };
+  assert.deepEqual(getQueueAttribution(candidate), { source: 'saved_reels' });
+  assert.equal(getQueueAttributionLabel(candidate), 'Saved Reels');
+});
+
+test('preserves a real hashtag when a candidate is also found in Saved Reels', () => {
+  const candidate = { source: 'saved_reels', hashtag: '#robotic' };
+  assert.deepEqual(getQueueAttribution(candidate), candidate);
+  assert.equal(getQueueAttributionLabel(candidate), '#robotic');
+});
+
+test('formats non-hashtag source labels without inventing hashtag metadata', () => {
+  const candidate = { source: 'saved_reels' };
+  assert.deepEqual(getQueueAttribution(candidate), { source: 'saved_reels' });
+  assert.equal(getQueueAttributionLabel(candidate), 'Saved Reels');
 });
