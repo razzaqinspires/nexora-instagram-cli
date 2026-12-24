@@ -40,7 +40,7 @@ import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
-import { formatTerminalLine } from './terminal-logger.js';
+import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -2701,8 +2701,8 @@ async function main() {
   const config = loadConfig();
   const [command, ...args] = process.argv.slice(2);
   runStarted = true;
-  const safeArgs = args.map((value, index) => /^(--password|--token|--cookie|--session|--secret)$/i.test(args[index - 1] || '') ? '[REDACTED]' : String(value).replace(/(password|token|cookie|secret)=([^&]+)/ig, '$1=[REDACTED]'));
-  print(`[RUN START] id=${RUN_ID} command=${command || 'interactive'} args=${safeArgs.join(' ').slice(0, 240)} pid=${process.pid}`);
+  const commandSummary = formatCommandForLog(command || 'interactive', args);
+  print(`[RUN START] id=${RUN_ID} command=${commandSummary} pid=${process.pid}`);
 
   if (!command) return interactiveMenu(config);
   if (command === 'help' || command === '--help' || command === '-h') return printHelp();
