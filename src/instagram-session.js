@@ -322,17 +322,17 @@ export async function getInstagramSessionStatus(config, root) {
   }
 }
 
-export async function logoutInstagram(config, root, { localOnly = false } = {}) {
+export async function logoutInstagram(config, root, { localOnly = false, logger = console.warn } = {}) {
   const status = await getInstagramSessionStatus(config, root);
   if (!status.exists) return { removed: false, message: 'Tidak ada file sesi lokal.' };
 
   if (!localOnly) {
-    const restored = await restoreInstagramSession(config, root, { quiet: true });
+    const restored = await restoreInstagramSession(config, root, { quiet: true, logger });
     if (!restored) return { removed: false, message: 'Sesi tidak tersedia.' };
     await withSessionLock(root, 'Node Instagram logout', async () => {
       await restored.ig.account.logout();
       await fs.rm(status.file, { force: true });
-    });
+    }, logger);
   } else {
     await fs.rm(status.file, { force: true });
   }
