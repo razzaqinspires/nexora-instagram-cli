@@ -2655,11 +2655,8 @@ async function handleAuthCommand(args, config, { interactive = true } = {}) {
     }
 
     if (provider === 'node') {
-      if (!interactive && !process.env.IG_PASSWORD) {
-        throw new Error('Embedded legacy Node login memerlukan IG_PASSWORD pada secret environment aplikasi host.');
-      }
-      if (!interactive && twoFactor) {
-        throw new Error('Embedded legacy Node login tidak mendukung input 2FA interaktif. Selesaikan login melalui CLI terminal.');
+      if (!interactive) {
+        throw new Error('Embedded mode tidak memulai login baru melalui Node legacy karena challenge Instagram dapat meminta prompt TTY. Gunakan Python CAA; session Node yang sudah ada tetap dapat diverifikasi.');
       }
       print('[AUTH] Provider dipilih secara eksplisit: Node.js / instagram-private-api.');
       const result = await loginInstagram(config, ROOT, username, { logger: print });
@@ -2747,10 +2744,8 @@ async function handleAuthCommand(args, config, { interactive = true } = {}) {
     return;
   }
   if (action === 'node-login') {
+    if (!interactive) throw new Error('Embedded mode tidak mendukung login baru melalui Node legacy; gunakan Python CAA untuk autentikasi non-interaktif.');
     const username = args[1] || process.env.IG_USERNAME || '';
-    if (!interactive && !username) throw new Error('Embedded node-login memerlukan username atau IG_USERNAME pada environment host.');
-    if (!interactive && !process.env.IG_PASSWORD) throw new Error('Embedded node-login memerlukan IG_PASSWORD pada secret environment host.');
-    if (!interactive && args.includes('--two-factor')) throw new Error('Embedded legacy Node login tidak mendukung prompt 2FA. Gunakan alur login terminal.');
     const result = await loginInstagram(config, ROOT, username, { logger: print });
     print(`[OK] Legacy Node login berhasil untuk @${result.username}; identitas akun tidak ditulis ke config yang dapat masuk Git.`);
     return;
