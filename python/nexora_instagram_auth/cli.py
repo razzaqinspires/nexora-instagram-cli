@@ -83,10 +83,18 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
         print("[ERROR] Python 3.11 or newer is required for the pinned instagrapi release.")
         return 1
 
-    username = args.username or os.environ.get("IG_USERNAME") or input("Instagram username: ").strip()
-    password = os.environ.get("IG_PASSWORD") or getpass.getpass("Instagram password (input hidden): ")
+    username = args.username or os.environ.get("IG_USERNAME") or (
+        input("Instagram username: ").strip() if sys.stdin.isatty() else ""
+    )
+    if not username:
+        print("[ERROR] Non-interactive login requires IG_USERNAME or an explicit username argument.")
+        return 1
+
+    password = os.environ.get("IG_PASSWORD") or (
+        getpass.getpass("Instagram password (input hidden): ") if sys.stdin.isatty() else ""
+    )
     if not password:
-        print("[ERROR] Password is empty.")
+        print("[ERROR] Non-interactive login requires IG_PASSWORD in the host secret environment.")
         return 1
 
     verification_code = ""
