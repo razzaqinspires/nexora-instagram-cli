@@ -1187,9 +1187,9 @@ npm start
 ## 25 Desember 2026 — Saved Reels Event Watcher
 
 ### Status
-- Status implementasi: selesai pada branch fitur; CI GitHub lulus 5/5 job dan diff telah ditinjau.
+- Status implementasi: **merged ke `main`** melalui PR #12 pada squash merge commit `6c925764a2f5df36e32d5d2dd553bd1d45ae7e09`.
 - Repository: `razzaqinspires/nexora-instagram-cli`.
-- Base: `main`, commit terbaru yang diverifikasi sebelum branch: `fde2dae0051428bcf3ae89bd50b8748c14b445a4`.
+- Base sebelum implementasi: `main` pada `fde2dae0051428bcf3ae89bd50b8748c14b445a4`; merge commit terbaru: `6c925764a2f5df36e32d5d2dd553bd1d45ae7e09`.
 - Branch: `feature/saved-reels-event-watcher`.
 - Branch lokal Termux pada output terakhir pengguna masih `main` di `d38409b`; proses sinkronisasi sebelumnya berhenti sebelum fetch/pull karena ada tiga backup untracked. Jangan menghapus atau menimpa ketiga backup tersebut.
 
@@ -1208,7 +1208,7 @@ npm start
 
 ### Batas integrasi
 - Fitur ini memakai polling koleksi melalui sesi Python `instagrapi`, bukan push webhook. Dokumentasi Instagram webhooks Meta yang diperiksa tidak menyediakan event untuk perubahan Saved Reels.
-- Perkiraan latensi deteksi default sekitar 0–60 detik ditambah waktu respons Instagram dan proses yang sedang berjalan; bukan real-time push.
+- Perkiraan latensi deteksi normal default sekitar 0–60 detik ditambah waktu respons Instagram dan proses yang sedang berjalan; bukan real-time push.
 - Initial baseline menghindari notifikasi untuk item lama; discovery rutin pada startup tetap dapat memproses item lama sesuai pipeline sebelumnya.
 - Belum dilakukan request live Instagram, download media, atau publikasi nyata.
 
@@ -1223,11 +1223,13 @@ npm start
 
 ### Pengujian
 - Ditambahkan unit tests untuk baseline, deteksi item baru, deduplikasi, deferred items, pergantian akun, validasi state, kegagalan pemrosesan, dan cooldown rate-limit/challenge.
-- CI run #194 (`51691014624`) pada head awal perbaikan sintaks sukses 5/5 job: Node.js 20 dan 22 masing-masing 178/178 test lulus, `npm run check`, offline auth diagnostics, dan dependency audit sukses; Python 3.11, 3.12, dan 3.13 masing-masing 49/49 test lulus, compile serta `pip check` sukses. Perubahan dokumentasi akhir setelah run CI hanya memperjelas kalimat interval watcher.
+- CI PR run #195 (`51691194542`) sukses 5/5 job pada head akhir PR: Node.js 20/22 masing-masing 178/178 test lulus, `npm run check`, offline auth diagnostics, dan dependency audit sukses; Python 3.11/3.12/3.13 masing-masing 49/49 test lulus, compile serta `pip check` sukses.
+- PR #12 merged sebagai squash commit `6c925764a2f5df36e32d5d2dd553bd1d45ae7e09`. CI pasca-merge run #196 (`51691302231`) juga sukses 5/5 job pada commit tersebut: Node.js 20/22 masing-masing 178/178 test lulus; Python 3.11/3.12/3.13 masing-masing 49/49 test lulus.
+- Tidak ada request Instagram live, unduhan media, atau publikasi Instagram nyata pada pengujian CI.
 - Tidak ada kredensial, session, `.env`, antrean produksi, atau file media pengguna yang diubah.
 
 ### Berikutnya
-1. CI run #194 sukses; Node.js 20/22 178/178 test, Python 3.11/3.12/3.13 masing-masing 49/49, seluruh 5 job lulus.
-2. Diff telah ditinjau. Watcher hanya dipanggil pada mode Autopilot LIVE berkelanjutan.
-3. PR #12 siap digabung setelah CI lulus.
-4. Setelah merge, pada Termux lakukan fast-forward pull dengan menjaga tiga file backup lokal; jangan gunakan `git clean` atau `git reset --hard`.
+1. Implementasi dan CI GitHub selesai; PR #12 telah merged ke `main`.
+2. Watcher hanya dipanggil pada mode Autopilot LIVE berkelanjutan; tidak aktif pada `once`, `dry-run`, atau `queue-only`.
+3. **Tertunda:** fast-forward pull dan verifikasi runtime di Termux. Tiga file backup lokal yang dilaporkan pengguna harus dipertahankan; jangan gunakan `git clean` atau `git reset --hard`.
+4. **Belum dilakukan:** live Saved Reels polling pada akun pengguna. Tidak ada posting Instagram nyata yang digunakan untuk pengujian.
