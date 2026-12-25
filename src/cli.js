@@ -41,6 +41,7 @@ import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
+import { withInstagramSessionLock } from './instagram-session-lock.js';
 import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
 
@@ -61,7 +62,7 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
     ];
   const scriptArgs = ['-u', script, action, ...args];
 
-  return new Promise((resolve, reject) => {
+  return withInstagramSessionLock(ROOT, 'Python auth: ' + action, () => new Promise((resolve, reject) => {
     const attempt = (index) => {
       if (index >= candidates.length) {
         reject(new Error('Python tidak ditemukan. Instal Python 3.11+ atau set NEXORA_PYTHON ke executable Python.'));
@@ -89,6 +90,11 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
       });
     };
     attempt(0);
+  }), {
+    onWait: ({ owner, waitedMs }) => print(
+      '[IG SESSION LOCK] Menunggu ' + (owner?.operation || 'operasi lain')
+      + ' · PID ' + (owner?.pid || '?') + ' · ' + Math.ceil(waitedMs / 1000) + ' detik.'
+    )
   });
 }
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
