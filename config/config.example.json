@@ -101,7 +101,10 @@
     "historyFile": "./data/discovery-seen.json",
     "savedReels": {
       "enabled": true,
-      "limit": 20
+      "limit": 20,
+      "watchEnabled": true,
+      "watchIntervalSeconds": 60,
+      "watchStateFile": "./data/saved-reels-watch.json"
     },
     "relevance": {
       "enabled": true,
