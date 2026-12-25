@@ -3532,7 +3532,7 @@ export function executeNexoraCommand(command, args = [], options = {}) {
         logs.push(line);
         try { options.logger?.(line, { command, runId }); } catch { /* Host logger errors must not break NEXORA operations. */ }
       };
-      delete process.exitCode;
+      process.exitCode = undefined;
 
       const config = loadConfig();
       if (!allowPublishing && isPublishingCommand(command, args, config)) {
@@ -3565,8 +3565,7 @@ export function executeNexoraCommand(command, args = [], options = {}) {
     } finally {
       CONFIG_PATH = previousConfigPath;
       outputSink = previousOutputSink;
-      if (previousExitCode === undefined) delete process.exitCode;
-      else process.exitCode = previousExitCode;
+      process.exitCode = previousExitCode;
     }
   };
 
