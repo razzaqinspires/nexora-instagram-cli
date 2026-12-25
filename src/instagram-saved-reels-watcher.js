@@ -1,10 +1,20 @@
 const MAX_TRACKED_URLS = 5000;
+const RATE_LIMIT_BACKOFF_MS = 15 * 60 * 1000;
 const REEL_URL_PATTERN = /^https:\/\/(?:www\.)?instagram\.com\/reel\/([A-Za-z0-9_-]{1,64})\/?$/i;
 
 function canonicalReelUrl(value) {
   if (typeof value !== 'string') return null;
   const match = value.trim().match(REEL_URL_PATTERN);
   return match ? `https://www.instagram.com/reel/${match[1]}/` : null;
+}
+
+export function getSavedReelsWatchDelayMs(error, intervalSeconds = 60) {
+  if (!Number.isInteger(intervalSeconds) || intervalSeconds < 30 || intervalSeconds > 900) {
+    throw new RangeError('intervalSeconds must be an integer between 30 and 900.');
+  }
+  const message = String(error?.message || error || '');
+  const backoff = /rate.?limit|too many requests|challenge|checkpoint|feedback_required|login_required|\\b429\\b/i.test(message);
+  return backoff ? Math.max(intervalSeconds * 1000, RATE_LIMIT_BACKOFF_MS) : intervalSeconds * 1000;
 }
 
 export function createSavedReelsWatchState() {
@@ -94,7 +104,7 @@ export async function runSavedReelsWatchCycle({
   }
 
   if (!currentState.initializedAt || accountChanged) {
-    const baseline = accountChanged ? [...snapshotUrls] : [...snapshotUrls];
+    const baseline = [...snapshotUrls];
     const nextState = {
       schemaVersion: 1,
       accountUsername,
