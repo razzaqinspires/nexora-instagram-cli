@@ -62,7 +62,7 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
     ];
   const scriptArgs = ['-u', script, action, ...args];
 
-  return withInstagramSessionLock(ROOT, 'Python auth: ' + action, () => new Promise((resolve, reject) => {
+  return withInstagramSessionLock(ROOT, 'Python auth: ' + action, ({ registerWorkerPid }) => new Promise((resolve, reject) => {
     const attempt = (index) => {
       if (index >= candidates.length) {
         reject(new Error('Python tidak ditemukan. Instal Python 3.11+ atau set NEXORA_PYTHON ke executable Python.'));
@@ -75,7 +75,18 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
       });
       let didSpawn = false;
       let settled = false;
-      child.once('spawn', () => { didSpawn = true; });
+      let workerPidRegistrationError = null;
+      child.once('spawn', () => {
+        didSpawn = true;
+        if (!Number.isSafeInteger(child.pid)) return;
+        try {
+          if (!registerWorkerPid(child.pid)) {
+            throw new Error('Instagram session lock ownership changed before auth worker PID registration.');
+          }
+        } catch (error) {
+          workerPidRegistrationError = error;
+        }
+      });
       child.once('error', (error) => {
         if (!didSpawn && error.code === 'ENOENT' && index + 1 < candidates.length) {
           attempt(index + 1);
@@ -86,7 +97,27 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
       child.once('close', (code, signal) => {
         const exitCode = Number.isInteger(code) ? code : 1;
         print(`[PYTHON EXIT] action=${action} code=${exitCode} signal=${signal || 'none'}`);
-        if (!settled) { settled = true; resolve(exitCode); }
+        let cleanupError = null;
+        if (Number.isSafeInteger(child.pid)) {
+          try {
+            if (!registerWorkerPid(null)) {
+              throw new Error('Instagram session lock ownership changed before auth worker PID cleanup.');
+            }
+          } catch (error) {
+            cleanupError = error;
+          }
+        }
+        if (!settled) {
+          settled = true;
+          if (workerPidRegistrationError || cleanupError) {
+            reject(new Error(
+              'Python auth child exited, but session lock owner metadata could not be updated safely: '
+              + (workerPidRegistrationError || cleanupError).message
+            ));
+          } else {
+            resolve(exitCode);
+          }
+        }
       });
     };
     attempt(0);
