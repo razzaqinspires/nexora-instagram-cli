@@ -1336,10 +1336,14 @@ npm start
 
 ## 25 Desember 2026 — Manual upload terpilih dari Publishing Queue
 
-### Status
-- Branch implementasi: `feature/manual-scheduled-upload`, dibuat dari `main` setelah merge Session Manager + Mutex.
-- **Sedang dikerjakan:** daftar job `QUEUED` yang dapat dipilih dan permintaan upload-now untuk satu UUID.
-- **Tertunda:** CI PR, review runtime, dan pengujian Termux. Belum ada upload Instagram sungguhan yang dijalankan.
+### Status akhir
+- PR #14: https://github.com/razzaqinspires/nexora-instagram-cli/pull/14 — **merged** ke branch default `main`.
+- Branch implementasi: `feature/manual-scheduled-upload`.
+- Squash merge commit: `171c307d2dfeedfeab7d2213b7cd158e79744b0e`.
+- Head PR yang digabung: `257f682ffe97e4aa555912c893bf7a642f24b321`.
+- CI PR #14, run `51727409072`: **5/5 job sukses**. Node.js 20 dan 22 masing-masing **193/193 tests**; Python 3.11, 3.12, dan 3.13 masing-masing **49/49 tests**. Syntax check, offline auth diagnostics, `npm audit` (0 vulnerability), compile, dan `pip check` sukses.
+- Tes integration manual upload memastikan session dinonaktifkan dan upload berhenti sebelum request Instagram. Tidak ada posting nyata.
+- **Tertunda:** verifikasi runtime di Termux, setelah siklus Autopilot pengguna selesai. Belum ada live upload yang dilakukan selama pengembangan fitur ini.
 
 ### Perilaku yang ditambahkan
 - `node src/cli.js queue ready` menampilkan job berstatus `QUEUED`, jadwal, judul, dan UUID lengkap. Status lain seperti `pending_approval` dan `needs_review` ditampilkan sebagai jumlah yang tidak eligible.
@@ -1360,10 +1364,11 @@ npm start
 - Unit test mailbox meliputi atomic request creation, apply + archive, idempotency, invalid target state, dan persist failure.
 - Scheduler tests mencakup pemilihan queued job yang diminta, prioritas request, validasi metadata, dan perlindungan slot tetap dari missed-slot reconciliation.
 - CLI integration test menggunakan konfigurasi, queue, permission store, history, scheduler lock, request directory, dan file video fixture terisolasi. Session dinonaktifkan untuk memastikan upload function berhenti sebelum request ke Instagram; tidak ada publikasi nyata.
-- **Belum terverifikasi:** eksekusi lokal test/syntax dan GitHub Actions pada branch fitur. CI akan dijalankan melalui pull request.
+- GitHub Actions PR #14 (run `51727409072`) memverifikasi 193/193 tests pada Node.js 20 dan 22 serta 49/49 pada Python 3.11, 3.12, dan 3.13. Tes khusus `queue upload-now`, pemilihan job, validasi metadata request, dan perlindungan slot manual lulus.
 - Semua file fixture menggunakan nama acak dan teardown hanya menghapus path fixture tersebut; tidak menyentuh queue, lock, session, backup, atau media produksi pengguna.
+- Sesudah merge, post-merge CI run `51727653975` sedang berjalan ketika state ini diperbarui.
 
 ### Langkah berikutnya
-1. Jalankan CI PR dan perbaiki setiap kegagalan.
-2. Setelah CI bersih, review perilaku dan merge terpisah ke `main`.
-3. Setelah siklus Autopilot lokal pengguna selesai, sinkronkan branch `main` di Termux dan lakukan smoke test tanpa publikasi nyata terlebih dahulu.
+1. Verifikasi post-merge CI run `51727653975`.
+2. Setelah siklus Autopilot lokal pengguna selesai, periksa `git status`, lalu fast-forward Termux ke `main` tanpa menghapus backup lokal.
+3. Uji `queue ready` dan jalur upload-now dengan fixture/dry-run atau tanpa session terlebih dahulu. Jangan kirim posting sungguhan saat smoke test; live upload hanya dengan konfirmasi eksplisit pengguna.
