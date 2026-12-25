@@ -177,6 +177,10 @@ export function rescheduleMissedJobs(jobs = [], now = Date.now(), options = {}) 
   const window = (options.windowMinutes ?? 120) * 60_000;
   for (const job of updated) {
     if (job.status !== 'queued') continue;
+    const manualRequestAt = Date.parse(job.manualPublishRequestedAt || '');
+    if (typeof job.manualPublishRequestId === 'string' && Number.isFinite(manualRequestAt) && manualRequestAt <= now) {
+      continue; // An explicit manual request takes precedence over routine missed-slot reconciliation.
+    }
     const slotAt = Number.isFinite(Number(job.slotAt))
       ? Number(job.slotAt)
       : (job.date && job.time ? zonedDateTimeToEpoch(job.date, job.time, job.timeZone || options.timeZone || 'Asia/Jakarta') : Number(job.scheduledAt));
