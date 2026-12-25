@@ -1403,7 +1403,7 @@ npm start
 ### Status
 - Branch: `feature/embedded-nexora-bridge`, dibuat dari branch default `main`.
 - Base main saat branch dibuat: `cc95af1e1f7a6940a613232ce36098f0fdb1274a`.
-- Perbandingan GitHub terakhir: **42 commit ahead, 0 behind**, 11 file berubah.
+- Perbandingan GitHub terakhir: **45 commit ahead, 0 behind**, 11 file berubah.
 - **Sedang dikerjakan:** expose command engine sebagai library yang dapat diimpor oleh aplikasi Node.js host.
 - **Belum digabung:** menunggu review, GitHub Actions, dan validasi integrasi pada Termux/host project.
 - Tidak ada checkout atau data lokal Termux pengguna yang diubah.
@@ -1458,7 +1458,10 @@ npm start
 
 ### Verifikasi
 - Static review GitHub: branch 42 commit ahead, 0 behind dari main; diff berisi 11 file.
-- GitHub Actions belum dijalankan sampai PR dibuat. **Belum mengklaim** `npm run check`, `npm test`, atau Python test suite sudah lulus.
+- GitHub Actions PR #16, run `51776258727`: **5/5 job sukses** setelah dua perbaikan hasil diagnosis CI awal.
+- Node.js 20 dan 22 masing-masing **201/201 tests**; `npm run check`, offline auth diagnostics, dan dependency audit sukses dengan **0 vulnerability**.
+- Python 3.11, 3.12, dan 3.13 masing-masing **52 tests OK**; `compileall` dan `pip check` sukses.
+- CI awal run `51776118517` menemukan dua masalah: Node `process.exitCode` tidak boleh dihapus dan guard konfirmasi yang melempar sinkron. Keduanya diperbaiki; run `51776258727` memverifikasi perbaikannya.
 - Lingkungan kerja ini tidak dapat mengakses GitHub melalui clone lokal karena kegagalan resolusi DNS; local test belum dilakukan.
-- CI PR wajib memvalidasi syntax, seluruh Node tests, Python 3.11/3.12/3.13 matrix, dan dependency audit sebelum merge.
+- **Tertunda:** review PR, runtime host app/Termux, dan keputusan merge.
 - Tidak ada Instagram login, download, atau publikasi nyata selama implementasi bridge.
