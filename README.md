@@ -26,7 +26,7 @@ npm install
 
 ### 2. Import satu gerbang
 
-Entry point package adalah `src/bridge.js`. Import dari package name setelah langkah install di atas:
+Entry point package adalah `src/bridge.js`. Import dari package name setelah langkah install di atas: Deklarasi tipe TypeScript tersedia otomatis melalui `src/bridge.d.ts` dan field `types` pada `package.json`.
 
 ```js
 import { createNexoraBridge } from 'nexora-instagram-cli';
