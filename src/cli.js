@@ -136,22 +136,26 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
   });
 }
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CONFIG_PATH = assertProjectStoragePath(
+let CONFIG_PATH = assertProjectStoragePath(
   path.resolve(process.env.NEXORA_CONFIG_PATH || path.join(ROOT, 'config', 'config.json')),
   'config/config.json'
 );
 const CONFIG_TEMPLATE_PATH = path.join(ROOT, 'config', 'config.example.json');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
-const REMOTE_CONTROL_TOKEN = takeRemoteControlToken();
+let REMOTE_CONTROL_TOKEN = null;
 
 const RUN_ID = process.env.NEXORA_RUN_ID || randomUUID().slice(0, 8);
 const RUN_STARTED_AT = Date.now();
 let runStarted = false;
+let outputSink = null;
+let commandQueue = Promise.resolve();
 
 function print(message = '') {
   const lines = String(message).split(/\r?\n/);
-  for (const line of lines) output.write(formatTerminalLine(line) + '\n');
+  for (const line of lines) {
+    if (outputSink) outputSink(line);
+    else output.write(formatTerminalLine(line) + '\n');
+  }
 }
 
 process.once('exit', code => {
@@ -2274,10 +2278,10 @@ async function chooseSearchResults(results, config) {
   }
 }
 
-async function runConfiguredTarget(config) {
+async function runConfiguredTarget(config, { interactive = true } = {}) {
   let { kind, value, contentType } = config.target;
   if (!value?.trim()) {
-    if (!input.isTTY) {
+    if (!interactive || !input.isTTY) {
       throw new Error('Target kosong. Isi target.value di config/config.json atau jalankan menu interaktif.');
     }
     value = await askLine('Target Instagram (keyword, #hashtag, @username, atau URL): ');
@@ -2299,7 +2303,8 @@ async function runConfiguredTarget(config) {
     return;
   }
   const results = await searchTarget(kind, value, contentType, config);
-  await chooseSearchResults(results, config);
+  if (interactive) await chooseSearchResults(results, config);
+  return results;
 }
 
 function setNestedValue(object, dottedKey, rawValue) {
@@ -2430,6 +2435,8 @@ Perintah:
       Ubah konfigurasi, contoh: config set target.value '"street photography"'.
 
   node src/cli.js doctor
+      Jalankan pemeriksaan kesehatan NEXORA.
+
       Periksa Node.js, package, yt-dlp, gallery-dl, FFmpeg, dan session.
 
 Panduan mode Autopilot dan worker:
@@ -3308,14 +3315,11 @@ async function interactiveMenu(config) {
     }
   }
 }
-async function main() {
-  const config = loadConfig();
-  const [command, ...args] = process.argv.slice(2);
-  runStarted = true;
-  const commandSummary = formatCommandForLog(command || 'interactive', args);
-  print(`[RUN START] id=${RUN_ID} command=${commandSummary} pid=${process.pid}`);
-
-  if (!command) return interactiveMenu(config);
+async function dispatchCommand(command, args, config, { interactive = true } = {}) {
+  if (!command) {
+    if (interactive) return interactiveMenu(config);
+    throw new Error('Nama command wajib diisi untuk penggunaan embedded NEXORA.');
+  }
   if (command === 'help' || command === '--help' || command === '-h') return printHelp();
   if (command === 'remote-control-server') return startRemoteControlServer({ root: ROOT, token: REMOTE_CONTROL_TOKEN });
   if (command === 'config:set') {
@@ -3339,7 +3343,7 @@ async function main() {
   if (command === 'doctor') return doctor(config);
   if (command === 'auth') return handleAuthCommand(args, config);
   if (command === 'permission') return handlePermissionCommand(args, config);
-  if (command === 'target') return runConfiguredTarget(config);
+  if (command === 'target') return runConfiguredTarget(config, { interactive });
   if (command === 'pipeline') return runPipeline(args, config);
   if (command === 'autopilot') return runAutopilot(config, args);
   if (command === 'queue') return handleQueueCommand(args, config);
@@ -3400,12 +3404,149 @@ async function main() {
     const query = args.join(' ');
     const kind = query.startsWith('#') ? 'hashtag' : query.startsWith('@') ? 'username' : 'keyword';
     const results = await searchTarget(kind, query, contentType, config);
-    await chooseSearchResults(results, config);
-    return;
+    if (interactive) await chooseSearchResults(results, config);
+    return results;
   }
 
   printHelp();
   process.exitCode = 2;
 }
 
-main().catch(error => fail(error.message));
+function isPublishingCommand(command, args = [], config = {}) {
+  if (['upload', 'pipeline', 'target'].includes(command)) return true;
+  if (command === 'autopilot') {
+    return !args.includes('--dry-run') && !args.includes('--prepare-only') && !args.includes('--status');
+  }
+  if (command === 'queue') return ['add', 'approve', 'upload-now'].includes(String(args[0] || '').toLowerCase());
+  if (command === 'permission') return ['disable', 'off'].includes(String(args[0] || '').toLowerCase());
+  if (command === 'download') {
+    if (args.includes('--no-upload')) return false;
+    return args.includes('--upload') || config.download?.uploadAfterDownload === true;
+  }
+  if (command === 'config' || command === 'config:set') {
+    const key = command === 'config:set' ? args[0] : args[1];
+    return ['permission.enabled', 'publish.enabled', 'download.uploadAfterDownload', 'scheduler.enabled'].includes(String(key || ''));
+  }
+  return false;
+}
+
+const EMBEDDED_COMMANDS = Object.freeze([
+  'help', 'doctor', 'auth', 'permission', 'target', 'pipeline', 'autopilot',
+  'queue', 'download', 'upload', 'search', 'config', 'config:set'
+]);
+
+/**
+ * Execute an existing NEXORA command inside the current Node.js process.
+ * Calls are serialized because the legacy command handlers share config,
+ * logger, and process state. Interactive Control Center and the remote HTTP
+ * listener are deliberately excluded from embedded mode.
+ */
+export function executeNexoraCommand(command, args = [], options = {}) {
+  if (typeof command !== 'string' || !command.trim()) {
+    return Promise.reject(new TypeError('command harus berupa string non-kosong.'));
+  }
+  if (!Array.isArray(args) || args.some(value => typeof value !== 'string')) {
+    return Promise.reject(new TypeError('args harus berupa array string.'));
+  }
+  if (!EMBEDDED_COMMANDS.includes(command)) {
+    return Promise.reject(new Error('Command tidak tersedia dalam embedded mode: ' + command));
+  }
+  if (command === 'remote-control-server') {
+    return Promise.reject(new Error('Embedded NEXORA tidak boleh membuat server HTTP kedua. Gunakan server milik aplikasi host.'));
+  }
+  if (options.logger !== undefined && typeof options.logger !== 'function') {
+    return Promise.reject(new TypeError('options.logger harus berupa function.'));
+  }
+
+  const execute = async () => {
+    const previousConfigPath = CONFIG_PATH;
+    const previousOutputSink = outputSink;
+    const previousExitCode = process.exitCode;
+    const logs = [];
+    const runId = randomUUID().slice(0, 8);
+    const startedAt = Date.now();
+    const allowPublishing = options.allowPublishing === true;
+
+    try {
+      if (options.configPath !== undefined) {
+        if (typeof options.configPath !== 'string' || !options.configPath.trim()) {
+          throw new TypeError('options.configPath harus berupa path relatif di dalam checkout NEXORA.');
+        }
+        CONFIG_PATH = assertProjectStoragePath(
+          path.resolve(ROOT, options.configPath),
+          'embedded.configPath'
+        );
+      }
+
+      if (options.loadEnvFile === true) {
+        dotenv.config({ path: path.join(ROOT, '.env'), quiet: true, override: false });
+      }
+
+      outputSink = line => {
+        logs.push(line);
+        try { options.logger?.(line, { command, runId }); } catch { /* Host logger errors must not break NEXORA operations. */ }
+      };
+      delete process.exitCode;
+
+      if (!allowPublishing) {
+        const configForPolicy = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+        if (isPublishingCommand(command, args, configForPolicy)) {
+          throw new Error(
+            'Operasi ini berpotensi membuat atau mengirim publikasi. Panggil bridge.execute(..., { allowPublishing: true }) hanya setelah aplikasi host memperoleh konfirmasi eksplisit.'
+          );
+        }
+      }
+
+      const config = loadConfig();
+      print(`[BRIDGE RUN START] id=${runId} command=${formatCommandForLog(command, args)} pid=${process.pid}`);
+      const data = await dispatchCommand(command, [...args], config, { interactive: false });
+      const exitCode = Number.isInteger(process.exitCode) ? process.exitCode : 0;
+      print(`[BRIDGE RUN END] id=${runId} exit=${exitCode} duration=${Date.now() - startedAt}ms`);
+      return {
+        ok: exitCode === 0,
+        command,
+        args: [...args],
+        exitCode,
+        runId,
+        durationMs: Date.now() - startedAt,
+        data: data ?? null,
+        logs
+      };
+    } catch (error) {
+      error.nexora = {
+        command,
+        runId,
+        durationMs: Date.now() - startedAt,
+        logs
+      };
+      throw error;
+    } finally {
+      CONFIG_PATH = previousConfigPath;
+      outputSink = previousOutputSink;
+      if (previousExitCode === undefined) delete process.exitCode;
+      else process.exitCode = previousExitCode;
+    }
+  };
+
+  const queued = commandQueue.then(execute, execute);
+  commandQueue = queued.then(() => undefined, () => undefined);
+  return queued;
+}
+
+async function main() {
+  dotenv.config({ path: path.join(ROOT, '.env'), quiet: true, override: false });
+  REMOTE_CONTROL_TOKEN = takeRemoteControlToken();
+  const config = loadConfig();
+  const [command, ...args] = process.argv.slice(2);
+  runStarted = true;
+  const commandSummary = formatCommandForLog(command || 'interactive', args);
+  print(`[RUN START] id=${RUN_ID} command=${commandSummary} pid=${process.pid}`);
+  return dispatchCommand(command, args, config, { interactive: true });
+}
+
+const isMainModule = process.argv[1]
+  && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  main().catch(error => fail(error.message));
+}
+
