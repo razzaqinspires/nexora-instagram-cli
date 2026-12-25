@@ -2607,7 +2607,7 @@ async function handleAuthCommand(args, config, { interactive = true } = {}) {
     if (provider !== 'python' && nodeStatus.exists) {
       print('[AUTH] Memvalidasi session Node.js yang sudah ada...');
       try {
-        const restored = await restoreInstagramSession(config, ROOT, { quiet: true });
+        const restored = await restoreInstagramSession(config, ROOT, { quiet: true, logger: print });
         if (restored?.user?.username?.toLowerCase() !== username.toLowerCase()) {
           throw new Error('Username session tidak cocok.');
         }
@@ -2722,7 +2722,7 @@ async function handleAuthCommand(args, config, { interactive = true } = {}) {
       return;
     }
     try {
-      const restored = await restoreInstagramSession(config, ROOT, { quiet: true });
+      const restored = await restoreInstagramSession(config, ROOT, { quiet: true, logger: print });
       if (!restored?.user?.username) throw new Error('Session Node.js tidak mengembalikan identitas akun.');
       await recordAuthSuccess(ROOT, { provider: 'node', username: restored.user.username, sessionFile: nodeStatus.file });
       print('[OK] Session Node.js valid untuk @' + restored.user.username + '.');
@@ -2747,15 +2747,18 @@ async function handleAuthCommand(args, config, { interactive = true } = {}) {
     return;
   }
   if (action === 'node-login') {
-    const username = args[1] || '';
-    const result = await loginInstagram(config, ROOT, username);
+    const username = args[1] || process.env.IG_USERNAME || '';
+    if (!interactive && !username) throw new Error('Embedded node-login memerlukan username atau IG_USERNAME pada environment host.');
+    if (!interactive && !process.env.IG_PASSWORD) throw new Error('Embedded node-login memerlukan IG_PASSWORD pada secret environment host.');
+    if (!interactive && args.includes('--two-factor')) throw new Error('Embedded legacy Node login tidak mendukung prompt 2FA. Gunakan alur login terminal.');
+    const result = await loginInstagram(config, ROOT, username, { logger: print });
     print(`[OK] Legacy Node login berhasil untuk @${result.username}; identitas akun tidak ditulis ke config yang dapat masuk Git.`);
     return;
   }
   if (action === 'import') {
     if (!args[1]) throw new Error('Gunakan: auth import <path-session.json>');
     const source = path.isAbsolute(args[1]) ? args[1] : path.resolve(process.cwd(), args[1]);
-    const result = await importInstagramSession(source, config, ROOT);
+    const result = await importInstagramSession(source, config, ROOT, { logger: print });
     print(`[OK] Session aktif untuk @${result.user.username}; identitas akun tidak ditulis ke config yang dapat masuk Git.`);
     return;
   }
@@ -2802,7 +2805,7 @@ async function handleAuthCommand(args, config, { interactive = true } = {}) {
       return;
     }
     try {
-      const restored = await restoreInstagramSession(config, ROOT, { quiet: true });
+      const restored = await restoreInstagramSession(config, ROOT, { quiet: true, logger: print });
       if (!restored?.user?.username) throw new Error('Session Node.js tidak mengembalikan identitas akun.');
       await recordAuthSuccess(ROOT, { provider: 'node', username: restored.user.username, sessionFile: nodeStatus.file });
       print('[OK] Session Node.js valid untuk @' + restored.user.username);
