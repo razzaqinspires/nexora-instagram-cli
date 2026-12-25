@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const DEFAULT_TIMEOUT_MS = 45 * 60 * 1000;
 const DEFAULT_POLL_INTERVAL_MS = 200;
-const DEFAULT_STALE_AFTER_MS = 15 * 1000;
+const DEFAULT_STALE_AFTER_MS = 60 * 1000;
 const processQueues = new Map();
 
 function sleep(ms) {
@@ -64,9 +65,12 @@ function isProcessAlive(pid) {
 
 function isStaleLock(info, staleAfterMs) {
   if (!info) return false;
-  const pidState = isProcessAlive(info.owner?.pid);
-  if (pidState === false) return true;
-  if (pidState === true) return false;
+  const ownerPidState = isProcessAlive(info.owner?.pid);
+  const workerPidState = isProcessAlive(info.owner?.workerPid);
+  // The Python worker can outlive its Node.js parent if the parent is killed.
+  // Never reclaim the lock while either registered process is still alive.
+  if (ownerPidState === true || workerPidState === true) return false;
+  if (ownerPidState === false || workerPidState === false) return true;
   return Date.now() - info.modifiedAt >= staleAfterMs;
 }
 
@@ -116,6 +120,7 @@ async function acquireFileLock(root, operation, {
   const owner = {
     schemaVersion: 1,
     pid: process.pid,
+    workerPid: null,
     token,
     operation,
     startedAt: new Date().toISOString()
@@ -142,11 +147,35 @@ async function acquireFileLock(root, operation, {
         throw error;
       }
 
-      return async () => {
+      const registerWorkerPid = (pid = null) => {
+        if (pid !== null && (!Number.isSafeInteger(pid) || pid < 1)) {
+          throw new TypeError('Registered Instagram worker PID must be a positive integer or null.');
+        }
+        const currentOwner = JSON.parse(fsSync.readFileSync(ownerPath, 'utf8'));
+        if (currentOwner.token !== token) return false;
+        const temporary = ownerPath + '.' + process.pid + '.' + randomUUID() + '.tmp';
+        try {
+          fsSync.writeFileSync(temporary, JSON.stringify({ ...currentOwner, workerPid: pid }) + '\\n', {
+            encoding: 'utf8',
+            mode: 0o600,
+            flag: 'wx'
+          });
+          fsSync.renameSync(temporary, ownerPath);
+          if (process.platform !== 'win32') fsSync.chmodSync(ownerPath, 0o600);
+          return true;
+        } catch (error) {
+          try { fsSync.rmSync(temporary, { force: true }); } catch { /* best-effort temp cleanup */ }
+          throw error;
+        }
+      };
+
+      const release = async () => {
         const currentInfo = await readLockInfo(lockPath);
         if (currentInfo?.owner?.token !== token) return;
         await fs.rm(lockPath, { recursive: true, force: true });
       };
+      release.registerWorkerPid = registerWorkerPid;
+      return release;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
     }
@@ -205,7 +234,7 @@ export async function withInstagramSessionLock(root, operation, callback, option
     releaseFile = await acquireFileLock(resolvedRoot, safeOperation, {
       timeoutMs, pollIntervalMs, staleAfterMs, onWait: options.onWait
     });
-    result = await callback();
+    result = await callback({ registerWorkerPid: releaseFile.registerWorkerPid });
   } catch (error) {
     taskError = error;
   } finally {
