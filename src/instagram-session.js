@@ -20,9 +20,9 @@ function deviceSeed(config, username = '') {
 
 const LEGACY_SDK_UNAVAILABLE = 'Provider Node.js legacy tidak disertakan dalam instalasi utama. Gunakan provider Python CAA dengan --provider python.';
 
-function withSessionLock(root, operation, callback) {
+function withSessionLock(root, operation, callback, logger = console.warn) {
   return withInstagramSessionLock(root, operation, callback, {
-    onWait: ({ owner, waitedMs }) => console.warn(
+    onWait: ({ owner, waitedMs }) => logger(
       '[IG SESSION LOCK] Menunggu ' + (owner?.operation || 'operasi lain')
       + ' · PID ' + (owner?.pid || '?') + ' · ' + Math.ceil(waitedMs / 1000) + ' detik.'
     )
@@ -160,7 +160,7 @@ export async function persistInstagramSession(ig, config, root) {
   }
 }
 
-export async function restoreInstagramSession(config, root, { quiet = false } = {}) {
+export async function restoreInstagramSession(config, root, { quiet = false, logger = console.log } = {}) {
   if (config.session.enabled !== true) return null;
   const { file } = sessionPaths(config, root);
 
@@ -187,8 +187,8 @@ export async function restoreInstagramSession(config, root, { quiet = false } = 
         await persistInstagramSession(ig, config, root);
       }
       return currentUser;
-    });
-    if (!quiet) console.log(`[SESSION] Sesi dipulihkan: @${user.username}`);
+    }, logger);
+    if (!quiet) logger(`[SESSION] Sesi dipulihkan: @${user.username}`);
     return { ig, user };
   } catch (error) {
     if (error?.code === 'IG_SESSION_LOCK_TIMEOUT') throw error;
@@ -204,7 +204,7 @@ function getTwoFactorInfo(error) {
     || null;
 }
 
-export async function loginInstagram(config, root, usernameArg = '', { password: suppliedPassword = '' } = {}) {
+export async function loginInstagram(config, root, usernameArg = '', { password: suppliedPassword = '', logger = console.log } = {}) {
   if (config.session.enabled !== true) {
     throw new Error('Session dinonaktifkan. Ubah session.enabled menjadi true di config/config.json.');
   }
@@ -221,10 +221,10 @@ export async function loginInstagram(config, root, usernameArg = '', { password:
   if (!password) throw new Error('Password kosong.');
 
   const ig = await createClient(username);
-  console.log('[LOGIN] Menyiapkan perangkat dan memulai login Instagram...');
-  console.log('[LOGIN] Alur legacy: generateDevice() -> launcher/sync key bootstrap -> account.login().');
-  console.log('[LOGIN] Password hanya dikirim jika password-encryption key berhasil diperoleh.');
-  console.log('[LOGIN] Login ini masih memakai endpoint legacy SDK; gunakan satu percobaan saja jika sebelumnya ditolak versi aplikasi.');
+  logger('[LOGIN] Menyiapkan perangkat dan memulai login Instagram...');
+  logger('[LOGIN] Alur legacy: generateDevice() -> launcher/sync key bootstrap -> account.login().');
+  logger('[LOGIN] Password hanya dikirim jika password-encryption key berhasil diperoleh.');
+  logger('[LOGIN] Login ini masih memakai endpoint legacy SDK; gunakan satu percobaan saja jika sebelumnya ditolak versi aplikasi.');
 
   const sessionResult = await withSessionLock(root, 'Node.js Instagram login', async () => {
     let user;
@@ -245,7 +245,7 @@ export async function loginInstagram(config, root, usernameArg = '', { password:
         }));
       }
 
-      console.log('[LOGIN] Instagram meminta kode verifikasi dua langkah.');
+      logger('[LOGIN] Instagram meminta kode verifikasi dua langkah.');
       const method = (await askLine('Metode kode (1 = SMS/email, 0 = authenticator) [1]: ')) || '1';
       if (!['0', '1'].includes(method)) throw new Error('Metode 2FA harus 0 atau 1.');
       const verificationCode = await askLine('Kode verifikasi Instagram: ');
@@ -267,13 +267,13 @@ export async function loginInstagram(config, root, usernameArg = '', { password:
   });
   const { user: verifiedUser, file } = sessionResult;
 
-  console.log(`[OK] Login berhasil sebagai @${verifiedUser.username}`);
-  console.log(`[OK] Session tersimpan secara lokal: ${file}`);
-  console.log('[SECURITY] File sesi berisi cookie/token login. Jangan bagikan atau commit ke Git.');
+  logger(`[OK] Login berhasil sebagai @${verifiedUser.username}`);
+  logger(`[OK] Session tersimpan secara lokal: ${file}`);
+  logger('[SECURITY] File sesi berisi cookie/token login. Jangan bagikan atau commit ke Git.');
   return { ig, user: verifiedUser, username: verifiedUser.username };
 }
 
-export async function importInstagramSession(sourcePath, config, root) {
+export async function importInstagramSession(sourcePath, config, root, { logger = console.log } = {}) {
   if (config.session.enabled !== true) {
     throw new Error('Session dinonaktifkan. Ubah session.enabled menjadi true di config/config.json.');
   }
@@ -300,9 +300,9 @@ export async function importInstagramSession(sourcePath, config, root) {
       await ig.state.deserialize(serialized);
       const user = await ig.account.currentUser();
       const file = await persistInstagramSession(ig, config, root);
-      console.log(`[OK] Session diimpor dan divalidasi untuk @${user.username}.`);
-      console.log(`[OK] Session aktif disimpan di: ${file}`);
-      console.log('[SECURITY] File sumber tidak diubah. Simpan file sesi dengan aman dan jangan bagikan.');
+      logger(`[OK] Session diimpor dan divalidasi untuk @${user.username}.`);
+      logger(`[OK] Session aktif disimpan di: ${file}`);
+      logger('[SECURITY] File sumber tidak diubah. Simpan file sesi dengan aman dan jangan bagikan.');
       return { user, file };
     });
   } catch (error) {
