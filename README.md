@@ -2,6 +2,112 @@
 
 > Release update: Python CAA (instagrapi 3.2.26) is the supported authentication and session provider. The obsolete Node SDK and the vulnerable Cheerio CSS-selector dependency chain have been removed from the main dependency tree. Search result parsing now uses htmlparser2 DOM traversal. Legacy Node session commands remain optional compatibility paths only.
 
+## Embedded NEXORA Bridge — integrasi ke aplikasi Node.js lain
+
+NEXORA dapat dipakai sebagai engine yang ditanam di dalam aplikasi Node.js host. Aplikasi host tetap menjadi satu-satunya server HTTP/WhatsApp/worker utama. Import bridge tidak membuka Control Center, tidak menjalankan `npm start`, dan tidak membuat listener HTTP NEXORA kedua.
+
+### 1. Tambahkan NEXORA ke repository aplikasi host
+
+Disarankan memakai Git submodule agar versi NEXORA tercatat di repository host dan dapat dipulihkan ketika developer lain melakukan clone:
+
+```bash
+git submodule add https://github.com/razzaqinspires/nexora-instagram-cli.git vendor/nexora-instagram-cli
+git submodule update --init --recursive
+npm install ./vendor/nexora-instagram-cli
+```
+
+Untuk clone repository host pada komputer lain:
+
+```bash
+git clone --recurse-submodules <URL_REPOSITORY_HOST>
+cd <FOLDER_REPOSITORY_HOST>
+npm install
+```
+
+### 2. Import satu gerbang
+
+Entry point package adalah `src/bridge.js`. Import dari package name setelah langkah install di atas: Deklarasi tipe TypeScript tersedia otomatis melalui `src/bridge.d.ts` dan field `types` pada `package.json`.
+
+```js
+import { createNexoraBridge } from 'nexora-instagram-cli';
+
+export const nexora = createNexoraBridge({
+  configPath: 'config/config.json',
+  logger: (line, context) => {
+    // Ganti dengan logger milik aplikasi host.
+    console.info('[NEXORA]', context.runId, line);
+  }
+});
+```
+
+Atau tanpa package alias, import file langsung dari folder vendor:
+
+```js
+import { createNexoraBridge } from './vendor/nexora-instagram-cli/src/bridge.js';
+```
+
+### 3. Panggil kemampuan NEXORA dari handler aplikasi host
+
+```js
+// Contoh potongan route. Gunakan app/server yang sudah dimiliki host.
+app.post('/api/instagram/search', async (req, res, next) => {
+  try {
+    const result = await nexora.search(req.body.query, { type: 'reel' });
+    res.json({ ok: result.ok, results: result.data, logs: result.logs });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/instagram/queue/ready', async (req, res, next) => {
+  try {
+    const result = await nexora.queue.ready();
+    res.json({ ok: result.ok, jobs: result.data, logs: result.logs });
+  } catch (error) {
+    next(error);
+  }
+});
+```
+
+Metode programmatic yang tersedia:
+
+- `nexora.execute(command, args, options)` atau `nexora.run(...)`: dispatcher untuk command NEXORA non-interaktif.
+- `nexora.search(query, { type })`: pencarian mengembalikan data ke host; tidak memunculkan prompt pilih-hasil.
+- `nexora.auth.status()`, `verify()`, `diagnose()`, `pythonStatus()`, `pythonDiagnose()`. `pythonLogin({ username, twoFactor, loadEnvFile })` tersedia untuk setup non-interaktif dengan secret environment; gunakan `IG_USERNAME`, `IG_PASSWORD`, dan `IG_VERIFICATION_CODE` bila 2FA aktif. Jangan masukkan password atau kode 2FA ke argumen command.
+- `nexora.permission.status()`, `enable()`, `approve()`, `revoke()`; `approve(url, { evidence, approvedBy, allowPermissionGrant: true })` memerlukan attestasi dan persetujuan eksplisit host; `disable()` memerlukan `allowPermissionBypass: true`.
+- `nexora.queue.ready()`, `status()`, `add()`, `approve()`, `reject()`, `uploadNow()`.
+- `nexora.media.download()` dan `upload()`.
+- `nexora.autopilot.status()`, `dryRunOnce()`, `liveOnce()`, `queueOnce()`.
+- `nexora.config.show()` dan `config.set()`; perubahan setting yang memengaruhi publikasi memerlukan konfirmasi khusus.
+- `nexora.doctor()` dan `nexora.help()`.
+
+Setiap hasil command berbentuk object dengan `ok`, `command`, `exitCode`, `runId`, `durationMs`, `data`, dan `logs`. Error dari engine dilempar sebagai `NexoraBridgeError` yang menyertakan `command` dan log yang sudah terkumpul.
+
+### 4. Publikasi tetap memerlukan persetujuan eksplisit
+
+Embedded mode menolak command yang dapat membuat jadwal atau memublikasikan konten secara default. Contoh:
+
+```js
+// Hanya setelah aplikasi host memperoleh konfirmasi eksplisit dari pengguna:
+await nexora.queue.uploadNow(fullJobUuid, { confirmPublish: true });
+await nexora.autopilot.liveOnce({ confirmPublish: true });
+
+// Download default hanya menyimpan media; tidak meng-upload.
+await nexora.media.download(reelUrl);
+```
+
+Jangan meneruskan `confirmPublish: true` hanya karena request API diterima. Hubungkan flag tersebut dengan otorisasi aplikasi host dan aksi konfirmasi pengguna. Permission Gate, pemeriksaan media, deduplikasi, scheduler lock, dan Instagram Session Mutex tetap berjalan. Bypass Permission Gate juga memerlukan opsi eksplisit dan tetap dicatat ke audit lokal. Endpoint aplikasi host wajib menerapkan autentikasi dan otorisasi sendiri; bridge bukan middleware keamanan HTTP. Lindungi terutama `permission.approve`, `permission.disable`, `queue.approve`, `queue.uploadNow`, dan seluruh operasi upload.
+
+### 5. Batas runtime dan penyimpanan
+
+- Bridge memanggil command handler secara langsung di proses Node.js yang sama. Pemanggilan diserialisasi agar konfigurasi, logger, dan state command bersama tidak saling menimpa.
+- Bridge tidak membuat server HTTP, tidak menjalankan interactive Control Center, dan tidak mendukung worker Autopilot kontinu. Untuk jadwal berkala, gunakan scheduler aplikasi host untuk memanggil operasi one-shot.
+- Operasi autentikasi/media Python tetap dapat menjalankan child process Python singkat karena adapter `instagrapi` saat ini berbasis Python. Child process itu bukan server kedua dan tidak memerlukan `npm start`.
+- Config, data queue, audit Permission Gate, session, dan hasil download secara default berada di dalam checkout NEXORA (`config/`, `data/`, `auth_ig/`, `downloads/`). Folder runtime tersebut diabaikan Git; jangan memasukkan session atau `.env` ke repository host.
+- Dependencies Node NEXORA dipasang sebagai dependency lokal melalui `npm install ./vendor/nexora-instagram-cli`. Instal dependencies Python dari `vendor/nexora-instagram-cli/python/requirements.txt` dan sediakan `yt-dlp`, `ffmpeg`, serta `ffprobe` pada PATH jika workflow membutuhkannya. Atur `NEXORA_PYTHON` bila host memakai virtual environment sendiri.
+- Proses login awal pada embedded mode tidak membuka prompt TTY. Sediakan secret `IG_USERNAME`, `IG_PASSWORD`, dan opsional `IG_VERIFICATION_CODE` melalui secret manager/environment host; bila `loadEnvFile: true`, bridge juga memuat `.env` lokal di checkout NEXORA dan nilainya menetap pada environment proses host. Login legacy Node yang dapat meminta challenge TTY hanya tersedia dari CLI interaktif. Bridge tidak menyimpan password atau kode 2FA pada argumen command.
+- `nexora.close()` / `dispose()` hanya menonaktifkan instance bridge. Ia tidak menghentikan server host, tidak menghapus data, dan tidak melakukan logout.
+
 ## Interactive Control Center, panduan kontekstual, dan worker
 
 Jalankan `npm start` atau `node src/cli.js` untuk membuka Control Center. Sepuluh kategori utama tetap dipertahankan. Ketik `?` pada prompt utama untuk panduan lengkap, atau ketik `?` pada prompt submenu untuk melihat petunjuk kategori tersebut tanpa meninggalkan submenu. Setiap aksi satu-kali akan mengembalikan proses ke Control Center; pilih `0` untuk keluar dari aplikasi.
@@ -938,3 +1044,6 @@ API menggunakan bearer token, batas ukuran request, rate limiting, antrean job t
 
 **Peringatan operasi:** tindakan `permission.disable` melewati pemeriksaan izin per-Reel lokal sesuai owner override yang sudah ada, sedangkan `autopilot.live-once` dapat memublikasikan job yang memenuhi syarat. Gunakan hanya untuk konten milik sendiri atau yang sudah memiliki izin publikasi. Menonaktifkan gate bukan bukti persetujuan kreator. Setiap penggunaan bypass tetap dicatat oleh audit lokal NEXORA.
 
+## License
+
+NEXORA source code is licensed under the MIT License. See [LICENSE](./LICENSE). The `private: true` package flag prevents accidental npm publishing; local Git/submodule integration remains supported.
