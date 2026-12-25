@@ -264,7 +264,7 @@ export async function loginInstagram(config, root, usernameArg = '', { password:
     const verifiedUser = assertLoggedInIdentity(user, username);
     const file = await persistInstagramSession(ig, config, root);
     return { user: verifiedUser, file };
-  });
+  }, logger);
   const { user: verifiedUser, file } = sessionResult;
 
   logger(`[OK] Login berhasil sebagai @${verifiedUser.username}`);
@@ -304,7 +304,7 @@ export async function importInstagramSession(sourcePath, config, root, { logger 
       logger(`[OK] Session aktif disimpan di: ${file}`);
       logger('[SECURITY] File sumber tidak diubah. Simpan file sesi dengan aman dan jangan bagikan.');
       return { user, file };
-    });
+    }, logger);
   } catch (error) {
     if (error?.code === 'IG_SESSION_LOCK_TIMEOUT') throw error;
     throw new Error(`Impor session gagal divalidasi oleh Instagram: ${error.message}`);
