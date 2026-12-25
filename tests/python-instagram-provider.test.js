@@ -77,10 +77,10 @@ test('Python provider serializes operations that share the same authenticated se
     const fs = require('node:fs');
     const events = ${JSON.stringify(eventsFile)};
     const operation = process.argv[process.argv.length - 1];
-    fs.appendFileSync(events, 'start:' + operation + '\\\\n');
+    fs.appendFileSync(events, 'start:' + operation + '\\n');
     setTimeout(() => {
-      fs.appendFileSync(events, 'end:' + operation + '\\\\n');
-      process.stdout.write('NEXORA_RESULT:{"operation":' + JSON.stringify(operation) + '}\\\\n');
+      fs.appendFileSync(events, 'end:' + operation + '\\n');
+      process.stdout.write('NEXORA_RESULT:{"operation":' + JSON.stringify(operation) + '}\\n');
     }, 100);
   `);
 
@@ -93,7 +93,7 @@ test('Python provider serializes operations that share the same authenticated se
   const results = await Promise.all([run('first'), run('second')]);
 
   assert.deepEqual(results.map(result => result.operation).sort(), ['first', 'second']);
-  const events = fs.readFileSync(eventsFile, 'utf8').trim().split(/\\r?\\n/);
+  const events = fs.readFileSync(eventsFile, 'utf8').trim().split(/\r?\n/);
   assert.equal(events.length, 4);
   assert.ok(events[0].startsWith('start:'));
   assert.equal(events[1], 'end:' + events[0].slice('start:'.length));
