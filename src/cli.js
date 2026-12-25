@@ -3454,6 +3454,9 @@ export function executeNexoraCommand(command, args = [], options = {}) {
   if (command === 'remote-control-server') {
     return Promise.reject(new Error('Embedded NEXORA tidak boleh membuat server HTTP kedua. Gunakan server milik aplikasi host.'));
   }
+  if (command === 'autopilot' && !args.includes('--once') && !args.includes('--status')) {
+    return Promise.reject(new Error('Embedded NEXORA hanya menerima siklus Autopilot satu-kali. Jadwalkan pemanggilan dari aplikasi host; jangan menahan proses server dengan worker kontinu.'));
+  }
   if (options.logger !== undefined && typeof options.logger !== 'function') {
     return Promise.reject(new TypeError('options.logger harus berupa function.'));
   }
