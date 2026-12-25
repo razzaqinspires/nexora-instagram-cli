@@ -1366,7 +1366,7 @@ npm start
 - CLI integration test menggunakan konfigurasi, queue, permission store, history, scheduler lock, request directory, dan file video fixture terisolasi. Session dinonaktifkan untuk memastikan upload function berhenti sebelum request ke Instagram; tidak ada publikasi nyata.
 - GitHub Actions PR #14 (run `51727409072`) memverifikasi 193/193 tests pada Node.js 20 dan 22 serta 49/49 pada Python 3.11, 3.12, dan 3.13. Tes khusus `queue upload-now`, pemilihan job, validasi metadata request, dan perlindungan slot manual lulus.
 - Semua file fixture menggunakan nama acak dan teardown hanya menghapus path fixture tersebut; tidak menyentuh queue, lock, session, backup, atau media produksi pengguna.
-- Sesudah merge, post-merge CI run `51727653975` sedang berjalan ketika state ini diperbarui.
+- Post-merge CI run `51727653975` pada squash merge commit `171c307d2dfeedfeab7d2213b7cd158e79744b0e` juga selesai **5/5 job sukses**.
 
 ### Langkah berikutnya
 1. Verifikasi post-merge CI run `51727653975`.
