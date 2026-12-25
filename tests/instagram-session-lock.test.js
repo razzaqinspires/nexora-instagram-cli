@@ -142,3 +142,28 @@ test('releases the lock after an operation throws', async t => {
   const result = await withInstagramSessionLock(root, 'following operation', async () => 'next operation acquired');
   assert.equal(result, 'next operation acquired');
 });
+
+
+test('does not reclaim a lock while a registered worker remains alive after its owner exits', async t => {
+  const root = await makeRoot(t);
+  const moduleUrl = pathToFileURL(modulePath).href;
+  const script = [
+    "import { spawn } from 'node:child_process';",
+    'import { withInstagramSessionLock } from ' + JSON.stringify(moduleUrl) + ';',
+    'await withInstagramSessionLock(' + JSON.stringify(root) + ", 'orphaned parent', async ({ registerWorkerPid }) => {",
+    "  const worker = spawn(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 700)'], { stdio: 'ignore' });",
+    '  worker.unref();',
+    '  registerWorkerPid(worker.pid);',
+    '  process.exit(0);',
+    '});'
+  ].join('\n');
+
+  await runChild(script);
+  const startedAt = Date.now();
+  const result = await withInstagramSessionLock(root, 'wait for orphan worker', async () => 'recovered', {
+    timeoutMs: 3000,
+    pollIntervalMs: 10
+  });
+  assert.equal(result, 'recovered');
+  assert.ok(Date.now() - startedAt >= 250, 'lock should remain held while the worker process is alive');
+});
