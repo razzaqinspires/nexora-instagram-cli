@@ -1396,3 +1396,54 @@ npm start
 - `tests/interactive-menu.integration.test.js`
 - `README.md`
 - `PROJECT_STATE.md`
+
+
+## 25 Desember 2026 — Embedded NEXORA Bridge / in-process SDK
+
+### Status
+- Branch: `feature/embedded-nexora-bridge`, dibuat dari branch default `main`.
+- Base main saat branch dibuat: `cc95af1e1f7a6940a613232ce36098f0fdb1274a`.
+- **Sedang dikerjakan:** expose command engine sebagai library yang dapat diimpor oleh aplikasi Node.js host.
+- **Belum digabung:** menunggu review, GitHub Actions, dan validasi integrasi pada Termux/host project.
+- **Tidak ada** perubahan pada checkout lokal pengguna. Clone sementara untuk pengujian di lingkungan ini tidak dapat dilakukan karena DNS/network ke `github.com` tidak tersedia; validasi test menunggu CI PR.
+
+### Arsitektur
+- Tambah `src/bridge.js` sebagai satu gerbang publik (`createNexoraBridge`) dengan named package entry point `.` dan `./bridge`.
+- `src/cli.js` kini import-safe: import tidak otomatis menjalankan Control Center, membaca konfigurasi, memuat `.env`, menghapus remote-control token, atau memulai HTTP listener.
+- CLI dan embedded bridge menggunakan dispatcher command yang sama; tidak membuat implementasi fitur kedua.
+- Export `executeNexoraCommand(command, args, options)` menjalankan command dalam Node.js process host, mengembalikan `ok/exitCode/data/logs/runId/durationMs`, dan mengirim tiap log ke callback host.
+- Command bridge diserialisasi lewat antrean in-process karena dispatcher lama menggunakan konfigurasi, output sink, dan process state bersama.
+- Embedded mode tidak mengizinkan menu interaktif dan `remote-control-server`; host tetap bertanggung jawab atas HTTP/WhatsApp/server lifecycle sendiri.
+- Autopilot embedded dibatasi pada status atau satu siklus. Untuk jadwal berulang, scheduler aplikasi host memanggil one-shot; bridge tidak menjalankan worker kontinu yang menahan event loop/command queue.
+- Adapter Python CAA tetap dapat menjalankan child process Python singkat; hal itu diperlukan oleh engine `instagrapi` saat ini dan bukan server kedua.
+- Default publish fail-closed: upload, pipeline, target, live Autopilot, queue add/approve/upload-now, auto-upload download, konfigurasi publikasi, dan Permission Gate bypass memerlukan opt-in eksplisit. Convenience methods untuk publikasi memerlukan `confirmPublish: true`; bypass permission memerlukan `allowPermissionBypass: true`.
+- Default media download lewat helper bridge memakai `--no-upload`.
+- Path config dibatasi pada checkout NEXORA; config, queue, session, audit, dan download tetap milik folder vendor NEXORA. Host menyediakan proses server dan logger.
+- Tambah MIT License; `package.json private:true` tetap mencegah accidental npm publish, tetapi package dapat di-install sebagai local Git submodule/file dependency.
+
+### File perubahan
+- Baru: `src/bridge.js`
+- Baru: `tests/embedded-bridge.test.js`
+- Baru: `LICENSE`
+- Ubah: `src/cli.js`, `package.json`, `README.md`, `PROJECT_STATE.md`.
+
+### Tes yang ditambahkan
+- Import `src/cli.js` pada proses Node baru tidak memulai Control Center dan tidak mengambil alih `NEXORA_CONFIG_PATH` milik host.
+- Bridge menjalankan `queue ready`, mengembalikan array hasil, dan mengirim log ke callback.
+- Pemanggilan concurrent diserialisasi dan log tiap command tetap terisolasi.
+- Publikasi dan Permission Gate bypass gagal secara default.
+- Worker kontinu dan command server kedua ditolak.
+- `close()` menonaktifkan bridge tanpa menghapus config/runtime data.
+- Semua fixture diarahkan ke path bernama acak di bawah repository dan dibersihkan hanya oleh teardown test.
+
+### Batas yang diketahui
+- Embedded API tidak menerima interaksi prompt TTY. Login Python sebaiknya memakai secret environment milik host atau diselesaikan pada setup autentikasi terminal; password tidak pernah diteruskan sebagai argumen command.
+- API host wajib menerapkan autentikasi/otorisasi miliknya sendiri untuk endpoint yang memanggil permission approval, bypass, queue approval, dan publikasi.
+- Fitur watermark, Python CAA, downloader, dan scheduler masih memakai core/module NEXORA yang sama. Belum ada paket server atau service kedua.
+- Storage config/runtime belum dialihkan ke root aplikasi host; secara default tetap berada di checkout NEXORA vendor agar upgrade code tidak menimpa file runtime.
+
+### Verifikasi
+- Static review GitHub: branch `feature/embedded-nexora-bridge` ahead 10 commit, behind 0 dari main pada pemeriksaan terakhir; file perubahan tercatat.
+- Local clone/test dari lingkungan ini terhalang resolusi DNS `github.com`; tidak mengklaim `npm run check` atau `npm test` sudah lulus.
+- GitHub Actions PR harus membuktikan syntax, seluruh Node tests, Python test matrix, dan audit dependency sebelum merge.
+- Tidak ada Instagram login, download, atau publikasi nyata saat implementasi bridge.
