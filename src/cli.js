@@ -137,7 +137,7 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
 }
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let CONFIG_PATH = assertProjectStoragePath(
-  path.resolve(process.env.NEXORA_CONFIG_PATH || path.join(ROOT, 'config', 'config.json')),
+  path.join(ROOT, 'config', 'config.json'),
   'config/config.json'
 );
 const CONFIG_TEMPLATE_PATH = path.join(ROOT, 'config', 'config.example.json');
@@ -3530,6 +3530,9 @@ export function executeNexoraCommand(command, args = [], options = {}) {
 }
 
 async function main() {
+  if (process.env.NEXORA_CONFIG_PATH) {
+    CONFIG_PATH = assertProjectStoragePath(path.resolve(process.env.NEXORA_CONFIG_PATH), 'config/config.json');
+  }
   dotenv.config({ path: path.join(ROOT, '.env'), quiet: true, override: false });
   REMOTE_CONTROL_TOKEN = takeRemoteControlToken();
   const config = loadConfig();
