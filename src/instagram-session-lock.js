@@ -155,7 +155,7 @@ async function acquireFileLock(root, operation, {
         if (currentOwner.token !== token) return false;
         const temporary = ownerPath + '.' + process.pid + '.' + randomUUID() + '.tmp';
         try {
-          fsSync.writeFileSync(temporary, JSON.stringify({ ...currentOwner, workerPid: pid }) + '\\n', {
+          fsSync.writeFileSync(temporary, JSON.stringify({ ...currentOwner, workerPid: pid }) + '\n', {
             encoding: 'utf8',
             mode: 0o600,
             flag: 'wx'
