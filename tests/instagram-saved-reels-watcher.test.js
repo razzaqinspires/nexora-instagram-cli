@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createSavedReelsWatchState,
+  getSavedReelsWatchDelayMs,
   runSavedReelsWatchCycle,
   validateSavedReelsWatchState
 } from '../src/instagram-saved-reels-watcher.js';
@@ -175,4 +176,12 @@ test('failed processing does not acknowledge the new Reel', async () => {
   }), /simulated processing failure/);
 
   assert.deepEqual(state.observedUrls, []);
+});
+
+test('watcher backs off for rate limits and authentication challenges', () => {
+  assert.equal(getSavedReelsWatchDelayMs(new Error('HTTP 429 rate limit'), 60), 15 * 60 * 1000);
+  assert.equal(getSavedReelsWatchDelayMs(new Error('challenge_required'), 60), 15 * 60 * 1000);
+  assert.equal(getSavedReelsWatchDelayMs(new Error('temporary network timeout'), 60), 60 * 1000);
+  assert.equal(getSavedReelsWatchDelayMs(new Error('rate limit'), 900), 900 * 1000);
+  assert.throws(() => getSavedReelsWatchDelayMs(null, 10), /between 30 and 900/i);
 });
