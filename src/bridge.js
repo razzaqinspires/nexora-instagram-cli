@@ -132,7 +132,7 @@ export function createNexoraBridge(options = {}) {
       const args = ['approve', String(url || '')];
       appendOption(args, '--evidence', evidence);
       appendOption(args, '--by', approvedBy);
-      return execute('permission', args);
+      return execute('permission', args, { allowPublishing: true });
     },
     revoke: url => execute('permission', ['revoke', String(url || '')])
   });
