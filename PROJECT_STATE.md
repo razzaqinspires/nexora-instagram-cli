@@ -1308,3 +1308,27 @@ npm start
 - Perubahan test telah dikirim ke branch `feature/instagram-session-manager-mutex` dan masuk ke PR #13.
 - **Tertunda:** CI setelah perubahan fixture dan pengujian lokal ulang pada perangkat pengguna.
 - Tidak ada Instagram login, download, atau publikasi nyata yang dijalankan.
+
+
+## 25 Desember 2026 — Session Manager + Mutex merged ke main
+
+### Status
+- PR #13: https://github.com/razzaqinspires/nexora-instagram-cli/pull/13 — **merged** ke branch default `main`.
+- Metode merge: squash.
+- Squash merge commit: `681dbf2a2796e39b396cdf3ba92d7a5a2a5223b6`.
+- Head PR yang digabung: `214b8eceebf03b9ec1fdc17893da527a0be21b0f`.
+- Base branch: `main`; sebelum merge, compare menunjukkan branch fitur ahead 22 commit dan behind 0.
+- File perubahan: `PROJECT_STATE.md`, `README.md`, `package.json`, `src/cli.js`, `src/instagram-session-lock.js`, `src/instagram-session.js`, `src/python-instagram-provider.js`, `tests/instagram-session-lock.test.js`, `tests/interactive-menu.integration.test.js`, dan `tests/python-instagram-provider.test.js`.
+
+### Verifikasi
+- CI pada head PR terbaru berhasil 5/5 job: Node.js 20, Node.js 22, Python 3.11, Python 3.12, dan Python 3.13.
+- Node.js 20 dan 22 masing-masing lulus 185/185 test; Python 3.11, 3.12, dan 3.13 masing-masing lulus 49/49 test. Syntax check, offline auth diagnostics, dependency audit (0 vulnerability), compile, dan `pip check` juga sukses sesuai job.
+- Pengguna menjalankan verifikasi lokal di Termux: `npm ci` sukses dengan 0 vulnerabilities, integration test terfokus 4/4 lulus, `npm run check` sukses, dan full suite 185/185 lulus.
+- Tidak ada Instagram login live, download, atau publikasi nyata selama CI/test.
+
+### Batas dan pekerjaan berikutnya
+- **Selesai:** PR #13 merged ke `main`; Session Manager + Mutex tersedia pada branch default.
+- **Tertunda:** verifikasi runtime pada perangkat Termux tetap dilakukan saat siklus Autopilot berjalan. Jangan menghentikan PID 25494 atau menghapus `data/autopilot.lock` tanpa izin pemilik.
+- **Tertunda:** verifikasi runtime Saved Reels watcher dan integrasi sesi dengan aktivitas Autopilot yang sudah berjalan.
+- **Permintaan fitur berikutnya:** tampilkan daftar job/slot jadwal yang sudah siap di-upload, lalu sediakan aksi manual untuk memilih satu job dan memajukan waktu eksekusinya menjadi sekarang. Aksi ini hanya melewati waktu tunggu jadwal; tidak boleh melewati Permission Gate, validasi media, deduplikasi, pemeriksaan akun/sesi, atau serialisasi mutex. Cegah job yang sama diambil scheduler dan aksi manual secara bersamaan.
+- Tidak ada file backup lokal, data queue, session, kredensial, atau `.env` yang dihapus/diubah.
