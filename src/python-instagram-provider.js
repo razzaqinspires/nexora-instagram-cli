@@ -134,7 +134,7 @@ async function runPythonInstagramUnlocked(action, args, {
             );
             error.code = 'IG_SESSION_LOCK_METADATA_ERROR';
             error.publishRequestStarted = action === 'upload'
-              && \`\${stdout || ''}\\n\${stderr || ''}\`.includes(UPLOAD_STARTED_MARKER);
+              && (stdout + '\n' + stderr).includes(UPLOAD_STARTED_MARKER);
             reject(error);
           } else {
             resolve({ code: Number.isInteger(code) ? code : 1, stdout, stderr });
