@@ -16,7 +16,7 @@ Jalankan `npm start` atau `node src/cli.js` untuk membuka Control Center. Sepulu
 | Queue-only LIVE satu siklus | Memeriksa antrean yang sudah ada satu kali; tidak melakukan discovery. |
 | Queue-only LIVE berkelanjutan | Worker untuk antrean yang sudah ada; tidak melakukan discovery. Hentikan dengan Ctrl+C. |
 | Autopilot LIVE satu siklus | Menjalankan satu iterasi discovery dan worker untuk job yang sudah jatuh tempo. Setelah selesai, Control Center tampil kembali. |
-| Autopilot LIVE berkelanjutan | Discovery berkala dan pemeriksaan jadwal upload terus berjalan sampai Ctrl+C. |
+| Autopilot LIVE berkelanjutan | Discovery hashtag berkala, Saved Reels watcher, dan pemeriksaan jadwal upload terus berjalan sampai Ctrl+C. |
 
 ### Cara menjalankan worker
 
@@ -35,6 +35,30 @@ node src/cli.js autopilot --queue-only --once
 ```
 
 Dari Control Center: pilih `5. Autopilot & Scheduler`, lalu `5` untuk Queue-only LIVE berkelanjutan atau `7` untuk Autopilot LIVE berkelanjutan. Menu akan meminta konfirmasi `PUBLISH` sebelum menjalankan mode LIVE. Pilih `4` untuk menjalankan worker antrean satu kali tanpa discovery.
+
+### Saved Reels event watcher
+
+Saat Autopilot LIVE berkelanjutan aktif, NEXORA juga menjalankan watcher khusus pada daftar Saved Reels akun yang sedang login. Watcher memeriksa koleksi secara terpisah dari discovery hashtag setiap 15 menit. Default interval watcher adalah 60 detik; rentang konfigurasi 30–900 detik. Ketika ada Reel baru yang disimpan setelah baseline awal, NEXORA menampilkan log `[SAVED REELS NOTIFICATION]` dan langsung memasukkan item baru tersebut ke pipeline Saved Reels: validasi metadata, deduplikasi, Permission Gate, download, ekstraksi caption, watermark, lalu antrean jadwal.
+
+Ini merupakan polling berbasis sesi Instagram, bukan push webhook. Dokumentasi webhook Instagram yang tersedia tidak menyediakan event untuk perubahan koleksi Saved Reels. Karena itu, waktu deteksi bergantung pada interval watcher, respons Instagram, dan proses yang sedang berjalan. Jika lebih banyak item baru terdeteksi daripada batas `discovery.maxPerRun`, sisanya diproses pada polling berikutnya.
+
+Watcher hanya aktif pada `npm run autopilot` / Autopilot LIVE berkelanjutan. Watcher tidak aktif pada `--once`, `--dry-run`, atau `--queue-only`. Snapshot awal mencatat Reel yang sudah tersimpan sebelum watcher mulai; item lama tidak menghasilkan notifikasi event. Discovery reguler tetap berjalan sesuai `scheduler.scanIntervalMinutes`.
+
+State deduplikasi watcher disimpan lokal di `data/saved-reels-watch.json` (diabaikan Git) dan tidak memuat password atau cookie. Jangan menghapus file tersebut saat Autopilot berjalan. Atur melalui konfigurasi:
+
+```json
+"savedReels": {
+  "enabled": true,
+  "limit": 20,
+  "watchEnabled": true,
+  "watchIntervalSeconds": 60,
+  "watchStateFile": "./data/saved-reels-watch.json"
+}
+```
+
+Menyimpan Reel tetap bukan izin untuk mengunduh atau memublikasikan ulang. Permission Gate per-Reel tetap berlaku dan worker memeriksa izin lagi ketika jadwal upload tiba.
+
+---
 
 ### Alur satu iterasi LIVE
 
