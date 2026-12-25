@@ -33,7 +33,7 @@ import { classifySearchError, summarizeSearchAttempts } from './search-diagnosti
 import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
 import { findVideoPermission, isPermissionGateEnabled, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
-import { createSavedReelsWatchState, runSavedReelsWatchCycle, validateSavedReelsWatchState } from './instagram-saved-reels-watcher.js';
+import { createSavedReelsWatchState, getSavedReelsWatchDelayMs, runSavedReelsWatchCycle, validateSavedReelsWatchState } from './instagram-saved-reels-watcher.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue, getQueueAttribution, getQueueAttributionLabel } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
@@ -1837,7 +1837,7 @@ async function runAutopilot(config, args = []) {
     }
     const savedWatchEnabled = Boolean(savedReelsWatcher);
     const savedWatchIntervalMs = config.discovery.savedReels.watchIntervalSeconds * 1000;
-    let lastSavedReelsWatch = 0;
+    let savedReelsWatchNextAt = 0;
     print(`\n[AUTOPILOT] Berjalan terus-menerus. ${dryRun ? 'Mode DRY RUN: upload dimatikan.' : queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan hashtag setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
     if (savedWatchEnabled) {
       print(`[SAVED REELS WATCH] AKTIF · pemeriksaan setiap ${config.discovery.savedReels.watchIntervalSeconds} detik · baseline disimpan di ${path.relative(ROOT, savedReelsWatcher.file)}.`);
@@ -1859,17 +1859,18 @@ async function runAutopilot(config, args = []) {
       if (stopping) break;
       const now = Date.now();
       const shouldScan = !queueOnly && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000;
-      const shouldWatchSavedReels = savedWatchEnabled
-        && now - lastSavedReelsWatch >= savedWatchIntervalMs;
+      const shouldWatchSavedReels = savedWatchEnabled && now >= savedReelsWatchNextAt;
       const iterationDiscovery = shouldScan || shouldWatchSavedReels
         ? async options => {
             if (shouldWatchSavedReels) {
               try {
                 await pollSavedReelsWatch(config, queue, history, savedReelsWatcher);
+                savedReelsWatchNextAt = Date.now() + savedWatchIntervalMs;
               } catch (error) {
-                printAutopilotProgress('SAVED REELS WATCH ERROR', `${error.message}; state tidak diakui agar dapat dicoba ulang pada polling berikutnya.`, config.scheduler.timeZone);
+                const retryDelayMs = getSavedReelsWatchDelayMs(error, config.discovery.savedReels.watchIntervalSeconds);
+                savedReelsWatchNextAt = Date.now() + retryDelayMs;
+                printAutopilotProgress('SAVED REELS WATCH ERROR', `${error.message}; state tidak diakui; pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
               }
-              lastSavedReelsWatch = Date.now();
             }
             if (shouldScan) {
               try { await discoverAndQueue(config, queue, history, options); }
@@ -1886,7 +1887,7 @@ async function runAutopilot(config, args = []) {
       if (!stopping) {
         const scanRemainingMs = Math.max(0, config.scheduler.scanIntervalMinutes * 60_000 - (Date.now() - lastScan));
         const scanWait = queueOnly ? 'nonaktif' : `sekitar ${Math.ceil(scanRemainingMs / 60_000)} menit lagi`;
-        const watchRemainingMs = Math.max(0, savedWatchIntervalMs - (Date.now() - lastSavedReelsWatch));
+        const watchRemainingMs = Math.max(0, savedReelsWatchNextAt - Date.now());
         const watchWait = savedWatchEnabled ? `Saved Reels ${Math.ceil(watchRemainingMs / 1000)} detik lagi` : 'Saved Reels watcher nonaktif';
         printAutopilotProgress('HEARTBEAT', `Proses aktif; polling antrean berikutnya ${pollSeconds} detik; discovery hashtag ${scanWait}; ${watchWait}.`, config.scheduler.timeZone);
         await sleep(pollSeconds * 1000);
