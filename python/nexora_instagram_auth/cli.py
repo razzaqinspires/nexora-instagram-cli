@@ -91,7 +91,12 @@ def _login(args: argparse.Namespace, session_path: Path) -> int:
 
     verification_code = ""
     if args.two_factor:
-        verification_code = getpass.getpass("Instagram 2FA / backup code (input hidden): ").strip()
+        verification_code = os.environ.get("IG_VERIFICATION_CODE", "").strip()
+        if not verification_code:
+            if not sys.stdin.isatty():
+                print("[ERROR] Non-interactive login requires IG_VERIFICATION_CODE in the host secret environment.")
+                return 1
+            verification_code = getpass.getpass("Instagram 2FA / backup code (input hidden): ").strip()
         if not verification_code:
             print("[ERROR] Two-factor code is empty.")
             return 1
