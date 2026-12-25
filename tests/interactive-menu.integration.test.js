@@ -14,18 +14,20 @@ function createConfigFixture(t) {
   const dataDir = path.join(ROOT, 'data');
   const configPath = path.join(dataDir, '.interactive-menu-config-' + suffix + '.json');
   const queuePath = path.join(dataDir, '.interactive-menu-queue-' + suffix + '.json');
+  const lockPath = path.join(dataDir, '.interactive-menu-lock-' + suffix + '.json');
   const permissionPath = path.join(dataDir, '.interactive-menu-permissions-' + suffix + '.json');
   const auditPath = path.join(dataDir, '.interactive-menu-audit-' + suffix + '.jsonl');
   const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'config.example.json'), 'utf8'));
   const relative = file => path.relative(ROOT, file).split(path.sep).join('/');
   config.scheduler.queueFile = relative(queuePath);
+  config.scheduler.lockFile = relative(lockPath);
   config.permission.storeFile = relative(permissionPath);
   config.permission.auditFile = relative(auditPath);
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
 
   t.after(() => {
-    for (const file of [configPath, queuePath, permissionPath, auditPath]) {
+    for (const file of [configPath, queuePath, lockPath, permissionPath, auditPath]) {
       fs.rmSync(file, { force: true });
     }
   });

@@ -1233,3 +1233,78 @@ npm start
 2. Watcher hanya dipanggil pada mode Autopilot LIVE berkelanjutan; tidak aktif pada `once`, `dry-run`, atau `queue-only`.
 3. **Tertunda:** fast-forward pull dan verifikasi runtime di Termux. Tiga file backup lokal yang dilaporkan pengguna harus dipertahankan; jangan gunakan `git clean` atau `git reset --hard`.
 4. **Belum dilakukan:** live Saved Reels polling pada akun pengguna. Tidak ada posting Instagram nyata yang digunakan untuk pengujian.
+
+
+## 25 Desember 2026 — Instagram Session Manager + Mutex
+
+### Status
+- Status: **implementasi dan CI selesai; PR #13 terbuka untuk review, belum di-merge ke `main`**.
+- Repository: `razzaqinspires/nexora-instagram-cli`.
+- Base branch: `main`.
+- Base commit: `4e59b071dcdcdd7b0556a210e14d418b15e9d541`.
+- Branch kerja: `feature/instagram-session-manager-mutex`.
+- Commit branch terakhir sebelum pembaruan state ini: `46598bbb7a97f699de606239c777aafbcda98161` (`docs(session): explain Python worker lock ownership`).
+- Tidak ada perubahan langsung pada `main`; status working tree lokal Termux tidak dapat diperiksa dari sesi ini.
+
+### Temuan audit
+- Operasi Python CAA utama sudah melalui `runPythonInstagram()`, tetapi pemanggilan dari `runPythonAuth()` di `src/cli.js` men-spawn Python secara terpisah dan sebelumnya tidak memakai pengunci yang sama.
+- Adapter legacy Node.js di `src/instagram-session.js` juga melakukan request sesi tanpa koordinasi lintas proses.
+- Hanya mengunci discovery watcher tidak cukup karena operasi Python dari command lain atau proses CLI kedua dapat memakai sesi ketika request lain masih berjalan.
+
+### Implementasi pada branch
+- Menambahkan `src/instagram-session-lock.js` dengan:
+  - antrean FIFO in-process;
+  - lock lintas proses memakai atomic directory creation di `data/.instagram-session-lock/`;
+  - metadata pemilik minimum (PID Node induk, PID worker Python bila aktif, token acak, label operasi yang disanitasi, dan waktu mulai);
+  - timeout tunggu dan log identitas proses yang sedang memegang lock;
+  - pemeriksaan PID induk dan worker: lock tidak direbut selama salah satunya masih hidup; fallback usia 60 detik untuk metadata belum terbentuk/tidak terbaca;
+  - pelepasan lock berdasarkan token agar proses lain tidak menghapus lock yang bukan miliknya.
+- `runPythonInstagram()` kini membungkus seluruh siklus spawn, request, parsing hasil, dan terminasi child process dengan lock bersama serta mendaftarkan PID child sampai proses selesai.
+- Perintah auth Python di CLI kini memakai lock bersama yang sama, mencatat PID child, dan menunggu child benar-benar berhenti sebelum melepas lock.
+- Jalur Node legacy membungkus probe, restore/currentUser, login/2FA, import/currentUser, dan logout dengan lock bersama.
+- Timeout provider Python diperbaiki agar parent menahan lock sampai child benar-benar berhenti: SIGTERM lebih dahulu, kemudian SIGKILL setelah grace period 5 detik jika child tidak berhenti. Jika metadata PID child gagal diperbarui, child dihentikan dan kegagalan dilaporkan.
+- `npm run check` kini memasukkan `src/instagram-session-lock.js`.
+- README menjelaskan cakupan lock dan batas koordinasinya.
+- Permission Gate, scheduler, format session Python/Node, dan alur persetujuan konten tidak diubah. Watermark dan pemrosesan file lokal tidak ditahan oleh lock Instagram.
+
+### File berubah
+- `src/instagram-session-lock.js` (baru)
+- `tests/instagram-session-lock.test.js` (baru)
+- `src/python-instagram-provider.js`
+- `src/instagram-session.js`
+- `src/cli.js`
+- `tests/python-instagram-provider.test.js`
+- `package.json`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Verifikasi dan batas
+- Tes lock mencakup antrean FIFO, dua proses terpisah, pemulihan lock dari PID mati, timeout tanpa menghapus lock milik proses hidup, pelepasan lock setelah callback gagal, dan parent mati sementara worker terdaftar masih hidup. Seluruh tes CI Node.js lulus.
+- Regression test adapter Python memastikan dua operasi yang berbagi session berjalan serial.
+- GitHub Actions run #207 (`51695348369`) pada code head `80493c8613281b0c7e29da75303e43a596e61357` lulus 5/5 job. Node.js 20 dan 22 masing-masing **185/185 test** lulus; syntax check, offline auth diagnostics, dan `npm audit` sukses dengan 0 vulnerability. Python 3.11, 3.12, dan 3.13 masing-masing **49/49 test**, compile, serta `pip check` sukses. Run #208 (`51695426737`) setelah pembaruan README juga lulus.
+- Belum ada uji sesi Instagram live, download, atau publikasi. Tidak ada publikasi Instagram sungguhan dilakukan.
+- Lock ini mengoordinasikan proses NEXORA yang menggunakan direktori proyek yang sama. Ia tidak mengunci proses eksternal yang mengakses file session secara langsung atau checkout terpisah dengan `data/` berbeda.
+- Tes crash-recovery membuktikan lock tetap tertahan saat parent Node mati tetapi worker child masih hidup, lalu pulih setelah worker berhenti. Pengujian ini tetap menggunakan proses lokal offline.
+
+### Pekerjaan berikutnya
+1. PR #13 (`https://github.com/razzaqinspires/nexora-instagram-cli/pull/13`) terbuka dan belum di-merge; review/merge tetap memerlukan keputusan pemilik repository.
+2. Setelah PR di-merge, pengguna dapat fast-forward pull di Termux setelah memeriksa `git status`; pertahankan tiga file backup lokal yang disebut pada catatan Saved Reels.
+4. **Tertunda:** pengguna melakukan fast-forward pull di Termux setelah memeriksa branch, commit, dan `git status`; tiga file backup lokal yang disebut pada catatan Saved Reels harus tetap dipertahankan.
+5. **Belum dilakukan:** verifikasi runtime pada perangkat. Tidak ada login, download, atau publikasi live yang diperlukan untuk uji integrasi lock.
+
+## 25 Desember 2026 — Isolasi lock pada test Control Center
+
+### Diagnosis
+- Test lokal `Autopilot queue-only once shows its guide and returns to the same Control Center session` memakai fixture konfigurasi terisolasi untuk queue dan Permission Gate, tetapi belum mengganti `scheduler.lockFile`.
+- Akibatnya test membaca `data/autopilot.lock` milik runtime proyek. Pada perangkat pengguna, lock tersebut menunjuk PID 25494 sehingga test berhenti sebelum siklus queue-only berjalan.
+- Pemeriksaan interaktif bertahap membuktikan menu, panduan, pilihan queue-only, dan konfirmasi PUBLISH berjalan. Tidak ada upload yang dijalankan karena Autopilot ditolak oleh lock yang sudah ada.
+
+### Perbaikan
+- Fixture pada `tests/interactive-menu.integration.test.js` kini menggunakan lock file unik berbasis UUID dan membersihkannya pada teardown.
+- Lock runtime pengguna `data/autopilot.lock` tidak dihapus, tidak diubah, dan tidak disentuh oleh test fixture.
+- Commit: `b785c3ad9e9ea86e1b1ebcf19e222ea31b4eb711`.
+
+### Verifikasi
+- Perubahan test telah dikirim ke branch `feature/instagram-session-manager-mutex` dan masuk ke PR #13.
+- **Tertunda:** CI setelah perubahan fixture dan pengujian lokal ulang pada perangkat pengguna.
+- Tidak ada Instagram login, download, atau publikasi nyata yang dijalankan.

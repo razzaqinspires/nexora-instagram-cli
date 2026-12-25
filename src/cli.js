@@ -41,6 +41,7 @@ import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
 import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider } from './auth-provider.js';
 import { getPythonSessionPath } from './python-instagram-provider.js';
+import { withInstagramSessionLock } from './instagram-session-lock.js';
 import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
 
@@ -61,7 +62,7 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
     ];
   const scriptArgs = ['-u', script, action, ...args];
 
-  return new Promise((resolve, reject) => {
+  return withInstagramSessionLock(ROOT, 'Python auth: ' + action, ({ registerWorkerPid }) => new Promise((resolve, reject) => {
     const attempt = (index) => {
       if (index >= candidates.length) {
         reject(new Error('Python tidak ditemukan. Instal Python 3.11+ atau set NEXORA_PYTHON ke executable Python.'));
@@ -74,7 +75,22 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
       });
       let didSpawn = false;
       let settled = false;
-      child.once('spawn', () => { didSpawn = true; });
+      let workerPidRegistrationError = null;
+      let forceKillTimer = null;
+      child.once('spawn', () => {
+        didSpawn = true;
+        if (!Number.isSafeInteger(child.pid)) return;
+        try {
+          if (!registerWorkerPid(child.pid)) {
+            throw new Error('Instagram session lock ownership changed before auth worker PID registration.');
+          }
+        } catch (error) {
+          workerPidRegistrationError = error;
+          child.kill('SIGTERM');
+          forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+          forceKillTimer.unref?.();
+        }
+      });
       child.once('error', (error) => {
         if (!didSpawn && error.code === 'ENOENT' && index + 1 < candidates.length) {
           attempt(index + 1);
@@ -83,12 +99,39 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
         if (!settled) { settled = true; reject(error); }
       });
       child.once('close', (code, signal) => {
+        if (!didSpawn) return;
+        if (forceKillTimer) clearTimeout(forceKillTimer);
         const exitCode = Number.isInteger(code) ? code : 1;
         print(`[PYTHON EXIT] action=${action} code=${exitCode} signal=${signal || 'none'}`);
-        if (!settled) { settled = true; resolve(exitCode); }
+        let cleanupError = null;
+        if (Number.isSafeInteger(child.pid)) {
+          try {
+            if (!registerWorkerPid(null)) {
+              throw new Error('Instagram session lock ownership changed before auth worker PID cleanup.');
+            }
+          } catch (error) {
+            cleanupError = error;
+          }
+        }
+        if (!settled) {
+          settled = true;
+          if (workerPidRegistrationError || cleanupError) {
+            reject(new Error(
+              'Python auth child exited, but session lock owner metadata could not be updated safely: '
+              + (workerPidRegistrationError || cleanupError).message
+            ));
+          } else {
+            resolve(exitCode);
+          }
+        }
       });
     };
     attempt(0);
+  }), {
+    onWait: ({ owner, waitedMs }) => print(
+      '[IG SESSION LOCK] Menunggu ' + (owner?.operation || 'operasi lain')
+      + ' · PID ' + (owner?.pid || '?') + ' · ' + Math.ceil(waitedMs / 1000) + ' detik.'
+    )
   });
 }
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
