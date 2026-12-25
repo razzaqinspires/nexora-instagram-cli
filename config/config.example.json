@@ -146,6 +146,7 @@
     "maxRetries": 5,
     "queueFile": "./data/publishing-queue.json",
     "lockFile": "./data/autopilot.lock",
+    "manualPublishRequestDir": "./data/manual-publish-requests",
     "windowMinutes": 120
   },
   "permission": {
