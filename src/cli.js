@@ -180,11 +180,7 @@ function print(message = '') {
   }
 }
 
-process.once('exit', code => {
-  if (!runStarted) return;
-  const elapsedMs = Date.now() - RUN_STARTED_AT;
-  output.write(formatTerminalLine(`[RUN END] id=${RUN_ID} exit=${code} duration=${elapsedMs}ms`) + '\n');
-});
+
 
 function safeConsoleText(value, maxLength = 200) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u001b]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
@@ -3565,6 +3561,11 @@ async function main() {
   const config = loadConfig();
   const [command, ...args] = process.argv.slice(2);
   runStarted = true;
+  process.once('exit', code => {
+    if (!runStarted) return;
+    const elapsedMs = Date.now() - RUN_STARTED_AT;
+    output.write(formatTerminalLine(`[RUN END] id=${RUN_ID} exit=${code} duration=${elapsedMs}ms`) + '\\n');
+  });
   const commandSummary = formatCommandForLog(command || 'interactive', args);
   print(`[RUN START] id=${RUN_ID} command=${commandSummary} pid=${process.pid}`);
   return dispatchCommand(command, args, config, { interactive: true });
