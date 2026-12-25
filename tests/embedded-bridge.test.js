@@ -44,7 +44,7 @@ function createBridgeFixture(t) {
   };
   t.after(cleanup);
 
-  return { configPath: relative(configPath), queuePath, config };
+  return { configPath: relative(configPath), queuePath, permissionPath, config };
 }
 
 test('importing the CLI module does not start the Control Center or mutate the host config environment', () => {
@@ -173,4 +173,28 @@ test('closing the bridge blocks future calls without deleting runtime data', asy
 
   await assert.rejects(bridge.queue.ready(), /bridge sudah ditutup/);
   assert.equal(fs.existsSync(fixture.configPath), true);
+});
+
+test('permission grants require explicit host confirmation and preserve the attestation', async t => {
+  const fixture = createBridgeFixture(t);
+  const bridge = createNexoraBridge({ configPath: fixture.configPath });
+  const url = 'https://www.instagram.com/reel/NexoraPermissionFixture/';
+
+  await assert.rejects(
+    bridge.permission.approve(url, { evidence: 'owner consent', approvedBy: 'host-owner' }),
+    /Konfirmasi eksplisit wajib/
+  );
+
+  const result = await bridge.permission.approve(url, {
+    evidence: 'owner consent recorded by host application',
+    approvedBy: 'host-owner',
+    allowPermissionGrant: true
+  });
+
+  assert.equal(result.ok, true);
+  const store = JSON.parse(fs.readFileSync(fixture.permissionPath, 'utf8'));
+  assert.equal(store.records.length, 1);
+  assert.equal(store.records[0].status, 'approved');
+  assert.equal(store.records[0].approvedBy, 'host-owner');
+  assert.equal(store.records[0].evidence, 'owner consent recorded by host application');
 });
