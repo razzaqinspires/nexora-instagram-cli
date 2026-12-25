@@ -36,6 +36,7 @@ import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-auto
 import { createSavedReelsWatchState, getSavedReelsWatchDelayMs, runSavedReelsWatchCycle, validateSavedReelsWatchState } from './instagram-saved-reels-watcher.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue, getQueueAttribution, getQueueAttributionLabel } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
+import { createManualPublishRequest, processManualPublishRequests } from './instagram-manual-publish.js';
 import { compareVersions, applyApplicationVersion } from './app-version.js';
 import { ensureLocalConfig } from './config-loader.js';
 import { recordAuthSuccess, readAuthRegistry, recordAuthFailure, clearAuthRegistry } from './auth-registry.js';
@@ -249,7 +250,7 @@ function loadConfig() {
     minMatches: 1,
     ...(config.discovery.relevance || {})
   };
-  config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', ...(config.scheduler || {}) };
+  config.scheduler = { enabled: true, timeZone: 'Asia/Jakarta', slots: ['09:00', '12:00', '18:00'], windowMinutes: 120, scanIntervalMinutes: 15, pollIntervalSeconds: 30, maxRetries: 5, queueFile: './data/publishing-queue.json', lockFile: './data/autopilot.lock', manualPublishRequestDir: './data/manual-publish-requests', ...(config.scheduler || {}) };
   if (needsSchedulerMigration && config.discovery.maxPerRun === 1) config.discovery.maxPerRun = 3;
   config.download.uploadAfterDownload ??= true;
   config.publish = {
@@ -1221,7 +1222,7 @@ function releasePendingApprovalJobsForBypass(queue, config) {
   return released;
 }
 
-async function publishDueQueueJobs(config, queue, history) {
+async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } = {}) {
   const now = Date.now();
   queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now, {
     timeZone: config.scheduler.timeZone,
@@ -1229,7 +1230,20 @@ async function publishDueQueueJobs(config, queue, history) {
     windowMinutes: config.scheduler.windowMinutes
   });
   savePublishingQueue(queue, config);
-  const due = getDueJobs(queue.data.jobs, now);
+  const manualRequestDirectory = assertProjectStoragePath(
+    resolveFromRoot(config.scheduler.manualPublishRequestDir || './data/manual-publish-requests'),
+    'scheduler.manualPublishRequestDir'
+  );
+  processManualPublishRequests({
+    directory: manualRequestDirectory,
+    jobs: queue.data.jobs,
+    persist: () => savePublishingQueue(queue, config),
+    onResult: result => {
+      const subject = result.jobId ? result.jobId.slice(0, 8) : result.requestId.slice(0, 8);
+      print(`[MANUAL UPLOAD ${result.outcome.toUpperCase()}] ${subject} · ${safeConsoleText(result.reason, 200)}`);
+    }
+  });
+  const due = getDueJobs(queue.data.jobs, now).filter(job => !onlyJobId || job.id === onlyJobId);
   for (const job of due) {
     let rawFile;
     let editedFile;
@@ -1238,6 +1252,8 @@ async function publishDueQueueJobs(config, queue, history) {
       editedFile = resolveQueuedMediaPath(job.editedFile, config);
     } catch (error) {
       job.status = 'needs_review';
+      delete job.manualPublishRequestId;
+      delete job.manualPublishRequestedAt;
       job.lastError = `Path file ditolak oleh validasi keamanan: ${error.message}`;
       savePublishingQueue(queue, config);
       print(`[REVIEW] ${job.id.slice(0, 8)} ditahan oleh validasi path keamanan.`);
@@ -1245,6 +1261,8 @@ async function publishDueQueueJobs(config, queue, history) {
     }
     if (!fs.existsSync(editedFile)) {
       job.status = 'needs_review';
+      delete job.manualPublishRequestId;
+      delete job.manualPublishRequestedAt;
       job.lastError = `File hasil edit tidak ditemukan: ${job.editedFile}`;
       savePublishingQueue(queue, config);
       print(`[REVIEW] ${job.id.slice(0, 8)} tidak memiliki file hasil edit; tidak diunggah.`);
@@ -1252,6 +1270,8 @@ async function publishDueQueueJobs(config, queue, history) {
     }
     if (!isInstagramUploadVideo(editedFile)) {
       job.status = 'needs_review';
+      delete job.manualPublishRequestId;
+      delete job.manualPublishRequestedAt;
       job.lastError = 'File hasil edit tidak terdeteksi sebagai video yang dapat diunggah.';
       savePublishingQueue(queue, config);
       print(`[REVIEW] ${job.id.slice(0, 8)} bukan file video yang valid.`);
@@ -1262,6 +1282,8 @@ async function publishDueQueueJobs(config, queue, history) {
       assertVideoPermissionForUse(config, job.url, 'scheduled_upload');
     } catch (error) {
       job.status = 'pending_approval';
+      delete job.manualPublishRequestId;
+      delete job.manualPublishRequestedAt;
       job.lastError = 'Permission Gate menahan publikasi: ' + error.message + '. Aktifkan gate dan pastikan izin valid sebelum approval.';
       savePublishingQueue(queue, config);
       print('[PERMISSION HOLD] ' + job.id.slice(0, 8) + ' dipindahkan ke pending_approval; tidak diunggah.');
@@ -1290,6 +1312,8 @@ async function publishDueQueueJobs(config, queue, history) {
         || /checkpoint|challenge|login_required|feedback_required|Please wait/i.test(error.message);
       if (job.manualSchedule === true || ambiguous || job.attempts >= config.scheduler.maxRetries) {
         job.status = 'needs_review';
+        delete job.manualPublishRequestId;
+        delete job.manualPublishRequestedAt;
         const reason = job.manualSchedule === true
           ? 'Jadwal satu-kali gagal dan tidak akan dipindahkan ke slot lain secara otomatis.'
           : 'Tidak diulang otomatis untuk mencegah posting duplikat atau mengatasi verifikasi.';
@@ -1307,6 +1331,8 @@ async function publishDueQueueJobs(config, queue, history) {
           windowMinutes: config.scheduler.windowMinutes
         });
         Object.assign(job, next);
+        delete job.manualPublishRequestId;
+        delete job.manualPublishRequestedAt;
         print(`[RETRY] Persiapan/upload gagal sebelum request publikasi dimulai (${job.attempts}/${config.scheduler.maxRetries}). Slot baru: ${job.date} ${job.time} ${job.timeZone}. ${error.message}`);
       }
       savePublishingQueue(queue, config);
@@ -1728,6 +1754,27 @@ async function pollSavedReelsWatch(config, queue, history, watcher) {
   };
 }
 
+function printReadyQueue(queue, config) {
+  const ready = queue.data.jobs.filter(job => job.status === 'queued')
+    .sort((a, b) => {
+      const aRequested = Number.isFinite(Date.parse(a.manualPublishRequestedAt || ''));
+      const bRequested = Number.isFinite(Date.parse(b.manualPublishRequestedAt || ''));
+      if (aRequested !== bRequested) return aRequested ? -1 : 1;
+      return Number(a.scheduledAt) - Number(b.scheduledAt);
+    });
+  const pending = queue.data.jobs.filter(job => job.status === 'pending_approval').length;
+  const review = queue.data.jobs.filter(job => job.status === 'needs_review').length;
+  print(`\\n[READY QUEUE] ${ready.length} job QUEUED dapat dipilih · zona waktu ${config.scheduler.timeZone}.`);
+  if (!ready.length) print('Tidak ada job QUEUED yang siap dipilih.');
+  ready.forEach((job, index) => {
+    const requested = Number.isFinite(Date.parse(job.manualPublishRequestedAt || ''));
+    print(`${String(index + 1).padStart(2, '0')}. ${requested ? 'MANUAL REQUEST' : 'SCHEDULED'} · ${job.date} ${job.time} ${job.timeZone || config.scheduler.timeZone} · ${safeConsoleText(job.title || job.url)}`);
+    print(`    ID: ${job.id}`);
+  });
+  print(`[NOT ELIGIBLE] pending_approval=${pending} · needs_review=${review}`);
+  print('[INFO] Hanya job QUEUED yang dapat dipilih. Permission Gate dan validasi upload tetap dijalankan.');
+}
+
 function printQueue(queue, config) {
   const jobs = getUpcomingJobs(queue.data.jobs);
   print(`\n[QUEUE] ${jobs.length} pekerjaan aktif; zona waktu ${config.scheduler.timeZone}.`);
@@ -1813,6 +1860,11 @@ async function runAutopilot(config, args = []) {
   const once = args.includes('--once');
   const queueOnly = args.includes('--queue-only');
   const dryRun = args.includes('--dry-run') || args.includes('--prepare-only');
+  const onlyJobIndex = args.indexOf('--only-job');
+  const onlyJobId = onlyJobIndex >= 0 ? String(args[onlyJobIndex + 1] || '') : null;
+  if (onlyJobIndex >= 0 && (!/^[A-Za-z0-9-]{8,80}$/.test(onlyJobId || '') || !once || !queueOnly || dryRun)) {
+    throw new Error('--only-job hanya menerima ID job valid pada queue-only --once.');
+  }
   const permissionGateEnabled = refreshPermissionGateState(config);
   const pollArgIndex = args.indexOf('--poll-seconds');
   const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
@@ -1836,7 +1888,7 @@ async function runAutopilot(config, args = []) {
     throw error;
   }
 
-  const publishDue = () => publishDueQueueJobs(config, queue, history);
+  const publishDue = () => publishDueQueueJobs(config, queue, history, { onlyJobId });
   const discover = ({ dryRun: prepareOnly }) => discoverAndQueue(config, queue, history, { dryRun: prepareOnly });
 
   if (dryRun) {
@@ -2345,7 +2397,13 @@ Perintah:
       Proses antrean terjadwal tanpa discovery; polling dapat diatur untuk ketepatan jadwal.
 
   node src/cli.js queue
-      Lihat antrean posting yang tersimpan.
+      Lihat seluruh antrean posting yang tersimpan.
+
+  node src/cli.js queue ready
+      Tampilkan job QUEUED yang siap dipilih untuk upload.
+
+  node src/cli.js queue upload-now <full-job-id> --confirm
+      Minta worker upload memproses job terpilih sekarang; Permission Gate dan validasi tetap berlaku.
 
   node src/cli.js queue add <edited.mp4> --raw <source.mp4> --source-url <reel-url> --after 5m [--caption \"teks\"] [--keep-files]
       Jadwalkan satu video lokal pada waktu bebas; jadwal disimpan di antrean persisten.
@@ -2727,8 +2785,50 @@ async function handleAuthCommand(args, config) {
   throw new Error('Gunakan: auth login [username] | auth python-login [username] [--two-factor] | auth python-import <path> [--replace] | auth python-status | auth python-diagnose | auth verify | auth status | auth import <path> | auth logout [--local]');
 }
 
-function handleQueueCommand(args, config) {
+async function requestManualQueueUpload(args, config) {
+  const jobId = args[1];
+  if (!jobId || !/^[A-Za-z0-9-]{8,80}$/.test(jobId) || !args.includes('--confirm')) {
+    throw new Error('Konfirmasi wajib. Gunakan: node src/cli.js queue upload-now <full-job-id> --confirm');
+  }
+  if (config.scheduler.enabled !== true) throw new Error('scheduler.enabled=false; jadwal upload tidak aktif.');
+  if (config.publish.enabled !== true) throw new Error('publish.enabled=false; upload sekarang ditolak.');
+
+  const queue = loadPublishingQueue(config);
+  const job = queue.data.jobs.find(item => item.id === jobId);
+  if (!job) throw new Error('Job tidak ditemukan. Salin UUID lengkap dari: node src/cli.js queue ready');
+  if (job.status !== 'queued') {
+    throw new Error(`Job tidak dapat dipaksa upload sekarang karena statusnya ${job.status}. Hanya job QUEUED yang bisa dipilih; pending_approval tidak dapat dilewati.`);
+  }
+  if (job.manualPublishRequestId || job.manualPublishRequestedAt) {
+    throw new Error('Job sudah memiliki permintaan upload manual. Tunggu worker memprosesnya.');
+  }
+
+  const directory = assertProjectStoragePath(
+    resolveFromRoot(config.scheduler.manualPublishRequestDir || './data/manual-publish-requests'),
+    'scheduler.manualPublishRequestDir'
+  );
+  const request = createManualPublishRequest({ directory, jobId });
+  print(`[MANUAL UPLOAD REQUEST] ${job.id} · ${safeConsoleText(job.title || job.url)}`);
+  print('[MANUAL UPLOAD REQUEST] Permintaan tersimpan secara atomik; antrean produksi hanya akan diubah oleh worker pemegang lock.');
+
+  try {
+    await runAutopilot(config, ['--queue-only', '--once', '--only-job', job.id]);
+    print('[MANUAL UPLOAD] Worker satu-kali selesai. Periksa status queue untuk hasil akhir.');
+  } catch (error) {
+    if (/Autopilot sudah berjalan dengan PID \\d+/.test(error.message)) {
+      print(`[MANUAL UPLOAD QUEUED] Worker aktif (${safeConsoleText(error.message, 180)}). Job akan diperiksa pada polling worker berikutnya.`);
+      return request;
+    }
+    print(`[MANUAL UPLOAD PENDING] Permintaan ${request.requestId} tetap tersimpan; worker belum menyelesaikannya: ${safeConsoleText(error.message, 240)}`);
+    throw error;
+  }
+  return request;
+}
+
+async function handleQueueCommand(args, config) {
   if (args[0] === 'add') return scheduleLocalUpload(args.slice(1), config);
+  if (args[0] === 'ready') return printReadyQueue(loadPublishingQueue(config), config);
+  if (args[0] === 'upload-now') return requestManualQueueUpload(args, config);
   if (args[0] === 'approve' || args[0] === 'reject') {
     if (args.length !== 2 || !args[1]) {
       throw new Error('Gunakan: node src/cli.js queue ' + args[0] + ' <full-job-id>');
@@ -2750,7 +2850,7 @@ function handleQueueCommand(args, config) {
     return job;
   }
   if (args.length && args[0] !== '--status') {
-    throw new Error('Gunakan: node src/cli.js queue [--status | add ... | approve <full-job-id> | reject <full-job-id>]');
+    throw new Error('Gunakan: node src/cli.js queue [ready | --status | add ... | approve <full-job-id> | reject <full-job-id> | upload-now <full-job-id> --confirm]');
   }
   return printQueue(loadPublishingQueue(config), config);
 }
@@ -2783,7 +2883,8 @@ function printMenuGuide(title) {
       'Tambahkan video lokal membutuhkan file hasil edit, file sumber, URL sumber, jeda jadwal, dan caption opsional.',
       'Approve hanya untuk job pending dengan UUID lengkap dan izin per-Reel yang valid. Reject membatalkan job tetapi file persiapan tetap dipertahankan.',
       'Status QUEUED berarti job tersimpan dan menunggu slot; bukan bukti bahwa Instagram sudah menerima upload.',
-      'Worker LIVE mengambil job yang sudah jatuh tempo. Pastikan worker aktif pada waktu slot.'
+      'Worker LIVE mengambil job yang sudah jatuh tempo. Pastikan worker aktif pada waktu slot.',
+      'queue ready menampilkan job QUEUED yang dapat dipilih. queue upload-now <UUID> --confirm meminta worker menangani satu job sekarang; perintah ini tidak mengedit queue ketika worker lain aktif.'
     ],
     'AUTOPILOT & SCHEDULER': [
       'Status antrean hanya membaca status job dan slot. Tidak menjalankan discovery atau upload.',
@@ -2996,6 +3097,7 @@ async function interactiveMenu(config) {
           '2. Tambahkan video lokal ke antrean',
           '3. Approve job pending (wajib UUID lengkap + izin valid)',
           '4. Reject job pending (file tetap disimpan)',
+          '5. Pilih job QUEUED lalu upload sekarang (LIVE)',
           '0. Kembali'
         ]);
         if (sub === '1') {
@@ -3015,6 +3117,20 @@ async function interactiveMenu(config) {
             ], config);
           } else {
             menuError = 'Penjadwalan dibatalkan; antrean tidak diubah.';
+          }
+        } else if (sub === '5') {
+          const queue = loadPublishingQueue(config);
+          printReadyQueue(queue, config);
+          const id = (await rl.question('UUID lengkap job yang dipilih (Enter untuk batal): ')).trim();
+          if (id) {
+            const confirmation = (await rl.question('Postingan nyata akan dikirim sekarang. Ketik PUBLISH NOW: ')).trim();
+            if (confirmation === 'PUBLISH NOW') {
+              action = async () => handleQueueCommand(['upload-now', id, '--confirm'], config);
+            } else {
+              menuError = 'Manual upload dibatalkan; job tidak diubah.';
+            }
+          } else {
+            menuError = 'Tidak ada job dipilih; antrean tidak diubah.';
           }
         } else if (sub === '3' || sub === '4') {
           const id = (await rl.question('UUID lengkap job: ')).trim();
