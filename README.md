@@ -73,7 +73,7 @@ Metode programmatic yang tersedia:
 
 - `nexora.execute(command, args, options)` atau `nexora.run(...)`: dispatcher untuk command NEXORA non-interaktif.
 - `nexora.search(query, { type })`: pencarian mengembalikan data ke host; tidak memunculkan prompt pilih-hasil.
-- `nexora.auth.status()`, `verify()`, `diagnose()`, `pythonStatus()`, `pythonDiagnose()`. `pythonLogin({ username, twoFactor, loadEnvFile })` tersedia untuk setup non-interaktif dengan secret environment; jangan masukkan password ke argumen command.
+- `nexora.auth.status()`, `verify()`, `diagnose()`, `pythonStatus()`, `pythonDiagnose()`. `pythonLogin({ username, twoFactor, loadEnvFile })` tersedia untuk setup non-interaktif dengan secret environment; gunakan `IG_USERNAME`, `IG_PASSWORD`, dan `IG_VERIFICATION_CODE` bila 2FA aktif. Jangan masukkan password atau kode 2FA ke argumen command.
 - `nexora.permission.status()`, `enable()`, `approve()`, `revoke()`; `approve(url, { evidence, approvedBy, allowPermissionGrant: true })` memerlukan attestasi dan persetujuan eksplisit host; `disable()` memerlukan `allowPermissionBypass: true`.
 - `nexora.queue.ready()`, `status()`, `add()`, `approve()`, `reject()`, `uploadNow()`.
 - `nexora.media.download()` dan `upload()`.
@@ -105,7 +105,7 @@ Jangan meneruskan `confirmPublish: true` hanya karena request API diterima. Hubu
 - Operasi autentikasi/media Python tetap dapat menjalankan child process Python singkat karena adapter `instagrapi` saat ini berbasis Python. Child process itu bukan server kedua dan tidak memerlukan `npm start`.
 - Config, data queue, audit Permission Gate, session, dan hasil download secara default berada di dalam checkout NEXORA (`config/`, `data/`, `auth_ig/`, `downloads/`). Folder runtime tersebut diabaikan Git; jangan memasukkan session atau `.env` ke repository host.
 - Dependencies Node NEXORA dipasang sebagai dependency lokal melalui `npm install ./vendor/nexora-instagram-cli`. Instal dependencies Python dari `vendor/nexora-instagram-cli/python/requirements.txt` dan sediakan `yt-dlp`, `ffmpeg`, serta `ffprobe` pada PATH jika workflow membutuhkannya. Atur `NEXORA_PYTHON` bila host memakai virtual environment sendiri.
-- Proses login awal yang membutuhkan prompt/2FA sebaiknya dilakukan melalui alur autentikasi yang sesuai. Bridge tidak menyimpan password pada argumen command; kredensial harus berasal dari secret environment host atau env file lokal yang dimuat secara sadar.
+- Proses login awal pada embedded mode tidak membuka prompt TTY. Sediakan secret `IG_USERNAME`, `IG_PASSWORD`, dan opsional `IG_VERIFICATION_CODE` melalui secret manager/environment host; bila `loadEnvFile: true`, bridge juga memuat `.env` lokal di checkout NEXORA dan nilainya menetap pada environment proses host. Login legacy Node yang dapat meminta challenge TTY hanya tersedia dari CLI interaktif. Bridge tidak menyimpan password atau kode 2FA pada argumen command.
 - `nexora.close()` / `dispose()` hanya menonaktifkan instance bridge. Ia tidak menghentikan server host, tidak menghapus data, dan tidak melakukan logout.
 
 ## Interactive Control Center, panduan kontekstual, dan worker
