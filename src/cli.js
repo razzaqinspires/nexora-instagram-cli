@@ -2990,7 +2990,7 @@ async function interactiveMenu(config) {
           '4. Queue-only LIVE satu siklus (proses antrean; tanpa discovery)',
           '5. Queue-only LIVE berkelanjutan (worker antrean; tanpa discovery)',
           '6. Autopilot LIVE satu siklus (discovery + worker)',
-          '7. Autopilot LIVE berkelanjutan (discovery + worker; Ctrl+C untuk berhenti)',
+          '7. Autopilot LIVE berkelanjutan (discovery + Saved Reels watcher; Ctrl+C untuk berhenti)',
           '0. Kembali'
         ]);
         if (sub === '1') {
