@@ -3564,7 +3564,7 @@ async function main() {
   process.once('exit', code => {
     if (!runStarted) return;
     const elapsedMs = Date.now() - RUN_STARTED_AT;
-    output.write(formatTerminalLine(`[RUN END] id=${RUN_ID} exit=${code} duration=${elapsedMs}ms`) + '\\n');
+    output.write(formatTerminalLine(`[RUN END] id=${RUN_ID} exit=${code} duration=${elapsedMs}ms`) + '\n');
   });
   const commandSummary = formatCommandForLog(command || 'interactive', args);
   print(`[RUN START] id=${RUN_ID} command=${commandSummary} pid=${process.pid}`);
