@@ -1777,6 +1777,7 @@ function printReadyQueue(queue, config) {
   });
   print(`[NOT ELIGIBLE] pending_approval=${pending} · needs_review=${review}`);
   print('[INFO] Hanya job QUEUED yang dapat dipilih. Permission Gate dan validasi upload tetap dijalankan.');
+  return ready;
 }
 
 function printQueue(queue, config) {
