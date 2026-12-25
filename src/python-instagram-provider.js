@@ -29,7 +29,7 @@ export async function runPythonInstagram(action, args, options = {}) {
   return withInstagramSessionLock(
     root,
     'Python CAA: ' + operation,
-    () => runPythonInstagramUnlocked(action, args, options),
+    ({ registerWorkerPid }) => runPythonInstagramUnlocked(action, args, { ...options, registerWorkerPid }),
     {
       timeoutMs: options.lockTimeoutMs ?? Math.max(45 * 60 * 1000, timeoutMs + 60_000),
       onWait: ({ owner, waitedMs }) => console.warn(
@@ -44,7 +44,8 @@ async function runPythonInstagramUnlocked(action, args, {
   root,
   timeoutMs = 300_000,
   env = {},
-  operation = action
+  operation = action,
+  registerWorkerPid = null
 } = {}) {
   const script = path.join(root, 'python', 'auth_fallback.py');
   if (!fs.existsSync(script)) throw new Error('Python Instagram service entry point is missing.');
@@ -68,6 +69,7 @@ async function runPythonInstagramUnlocked(action, args, {
       let stdout = '';
       let stderr = '';
       let settled = false;
+      let workerPidRegistrationError = null;
       let timeoutError = null;
       let forceKillTimer = null;
       const timer = setTimeout(() => {
@@ -90,6 +92,16 @@ async function runPythonInstagramUnlocked(action, args, {
         stderr += chunk;
         if (stderr.length > 2 * 1024 * 1024) child.kill('SIGTERM');
       });
+      child.once('spawn', () => {
+        if (!Number.isSafeInteger(child.pid) || typeof registerWorkerPid !== 'function') return;
+        try {
+          if (!registerWorkerPid(child.pid)) {
+            throw new Error('Instagram session lock ownership changed before worker PID registration.');
+          }
+        } catch (error) {
+          workerPidRegistrationError = error;
+        }
+      });
       child.once('error', error => {
         clearTimeout(timer);
         if (forceKillTimer) clearTimeout(forceKillTimer);
@@ -102,10 +114,31 @@ async function runPythonInstagramUnlocked(action, args, {
       child.once('close', code => {
         clearTimeout(timer);
         if (forceKillTimer) clearTimeout(forceKillTimer);
+        let cleanupError = null;
+        if (Number.isSafeInteger(child.pid) && typeof registerWorkerPid === 'function') {
+          try {
+            if (!registerWorkerPid(null)) {
+              throw new Error('Instagram session lock ownership changed before worker PID cleanup.');
+            }
+          } catch (error) {
+            cleanupError = error;
+          }
+        }
         if (!settled) {
           settled = true;
           if (timeoutError) reject(timeoutError);
-          else resolve({ code: Number.isInteger(code) ? code : 1, stdout, stderr });
+          else if (workerPidRegistrationError || cleanupError) {
+            const error = new Error(
+              'Python worker exited, but lock-owner metadata could not be updated safely: '
+              + (workerPidRegistrationError || cleanupError).message
+            );
+            error.code = 'IG_SESSION_LOCK_METADATA_ERROR';
+            error.publishRequestStarted = action === 'upload'
+              && \`\${stdout || ''}\\n\${stderr || ''}\`.includes(UPLOAD_STARTED_MARKER);
+            reject(error);
+          } else {
+            resolve({ code: Number.isInteger(code) ? code : 1, stdout, stderr });
+          }
         }
       });
     });
