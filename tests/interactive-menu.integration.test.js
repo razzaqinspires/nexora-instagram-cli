@@ -158,3 +158,48 @@ test('Autopilot queue-only once shows its guide and returns to the same Control 
   assert.ok(!result.stdout.includes('[POSTING]'));
   assert.ok(!result.stdout.includes('[PUBLISHED]'));
 });
+
+
+test('interactive manual upload accepts the displayed queue number and resolves it to the full job UUID', async t => {
+  const configPath = createConfigFixture(t);
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const relative = file => path.relative(ROOT, file).split(path.sep).join('/');
+  const queuePath = path.resolve(ROOT, config.scheduler.queueFile);
+  const requestDir = path.join(ROOT, 'data', '.interactive-manual-requests-' + randomUUID());
+  config.scheduler.manualPublishRequestDir = relative(requestDir);
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+  const jobId = randomUUID();
+  fs.writeFileSync(queuePath, JSON.stringify({
+    schemaVersion: 2,
+    jobs: [{
+      id: jobId,
+      url: 'https://www.instagram.com/reel/NexoraMenuSelectionFixture/',
+      title: 'Manual selection fixture',
+      status: 'queued',
+      date: '2026-12-30',
+      time: '18:00',
+      timeZone: 'Asia/Jakarta',
+      scheduledAt: Date.now() + 60 * 60_000,
+      attempts: 0
+    }],
+    updatedAt: new Date().toISOString()
+  }, null, 2));
+  t.after(() => fs.rmSync(requestDir, { recursive: true, force: true }));
+
+  const result = await runInteractiveCli(configPath, [
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 1, answer: '4' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk kembali): ', occurrence: 1, answer: '5' },
+    { prompt: 'Nomor job (1-1) atau UUID lengkap (Enter untuk batal): ', occurrence: 1, answer: '1' },
+    { prompt: 'Postingan nyata akan dikirim sekarang. Ketik PUBLISH NOW: ', occurrence: 1, answer: 'CANCEL' },
+    { prompt: 'Pilih menu (? untuk panduan, 0 untuk keluar): ', occurrence: 2, answer: '0' }
+  ]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /01\. SCHEDULED/);
+  assert.ok(result.stdout.includes('[SELECTED JOB] #01 · ' + jobId));
+  assert.ok(result.stdout.includes('Manual upload dibatalkan; job tidak diubah.'));
+  assert.equal(fs.existsSync(requestDir), false, 'cancelling after selecting a number must not create a publish request');
+  const persisted = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+  assert.equal(persisted.jobs[0].status, 'queued');
+  assert.equal(persisted.jobs[0].manualPublishRequestId, undefined);
+});
