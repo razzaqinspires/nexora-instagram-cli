@@ -1223,13 +1223,6 @@ function releasePendingApprovalJobsForBypass(queue, config) {
 }
 
 async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } = {}) {
-  const now = Date.now();
-  queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now, {
-    timeZone: config.scheduler.timeZone,
-    slots: config.scheduler.slots,
-    windowMinutes: config.scheduler.windowMinutes
-  });
-  savePublishingQueue(queue, config);
   const manualRequestDirectory = assertProjectStoragePath(
     resolveFromRoot(config.scheduler.manualPublishRequestDir || './data/manual-publish-requests'),
     'scheduler.manualPublishRequestDir'
@@ -1243,6 +1236,13 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } 
       print(`[MANUAL UPLOAD ${result.outcome.toUpperCase()}] ${subject} · ${safeConsoleText(result.reason, 200)}`);
     }
   });
+  const now = Date.now();
+  queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now, {
+    timeZone: config.scheduler.timeZone,
+    slots: config.scheduler.slots,
+    windowMinutes: config.scheduler.windowMinutes
+  });
+  savePublishingQueue(queue, config);
   const due = getDueJobs(queue.data.jobs, Date.now()).filter(job => !onlyJobId || job.id === onlyJobId);
   for (const job of due) {
     let rawFile;
