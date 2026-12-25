@@ -1389,7 +1389,7 @@ npm start
 - Perintah CLI langsung `queue upload-now <full-job-id> --confirm` tetap mensyaratkan UUID lengkap; tidak ada perubahan pada Permission Gate, worker, scheduler lock, atau mutex.
 - Ditambahkan integration test dengan queue dan request directory terisolasi: memilih `1` harus menampilkan UUID yang benar, lalu `CANCEL` memastikan tidak ada request atau perubahan status.
 - PR #15 merged ke `main` dengan squash commit `ea6366b60c120ae3621f10c330d762dd3ac8cbaa`. PR CI run `51729241812`: **5/5 job sukses**; Node.js 20 dan 22 masing-masing 194/194 tests, Python 3.11/3.12/3.13 sukses. Test baru `interactive manual upload accepts the displayed queue number...` lulus di kedua versi Node; dependency audit 0 vulnerability.
-- Post-merge CI run `51729331293` masih queued ketika state diperbarui. Tidak ada upload Instagram nyata dijalankan.
+- Post-merge CI run `51729331293` pada squash merge commit `ea6366b60c120ae3621f10c330d762dd3ac8cbaa` selesai **5/5 job sukses**: Node.js 20/22 dan Python 3.11/3.12/3.13. Tidak ada upload Instagram nyata dijalankan.
 
 ### File perubahan
 - `src/cli.js`
