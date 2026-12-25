@@ -80,7 +80,7 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
       });
       const pythonBuffers = { stdout: '', stderr: '' };
       const forwardPythonChunk = (stream, label) => chunk => {
-        const parts = (pythonBuffers[stream] + chunk.toString('utf8')).split(/\\r?\\n/);
+        const parts = (pythonBuffers[stream] + chunk.toString('utf8')).split(/\r?\n/);
         pythonBuffers[stream] = parts.pop() || '';
         for (const line of parts) {
           if (line) print(`[PYTHON ${label}] ${safeConsoleText(line, 2000)}`);
