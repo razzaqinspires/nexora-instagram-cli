@@ -100,6 +100,9 @@ async function runPythonInstagramUnlocked(action, args, {
           }
         } catch (error) {
           workerPidRegistrationError = error;
+          child.kill('SIGTERM');
+          forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+          forceKillTimer.unref?.();
         }
       });
       child.once('error', error => {
