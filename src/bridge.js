@@ -190,7 +190,7 @@ export function createNexoraBridge(options = {}) {
   const autopilot = Object.freeze({
     status: () => execute('autopilot', ['--status']),
     dryRunOnce: () => execute('autopilot', ['--dry-run', '--once']),
-    dryRun: () => execute('autopilot', ['--dry-run']),
+    dryRun: () => execute('autopilot', ['--dry-run', '--once']),
     liveOnce: ({ confirmPublish = false } = {}) => {
       requireConfirmation(confirmPublish, 'menjalankan Autopilot LIVE satu kali');
       return execute('autopilot', ['--once'], { allowPublishing: true });
