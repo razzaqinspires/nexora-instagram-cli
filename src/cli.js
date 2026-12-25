@@ -2831,7 +2831,7 @@ async function handleAuthCommand(args, config, { interactive = true } = {}) {
       print('[OK] Python CAA session logged out and removed.');
     }
     if (nodeStatus.exists) {
-      const result = await logoutInstagram(config, ROOT, { localOnly });
+      const result = await logoutInstagram(config, ROOT, { localOnly, logger: print });
       print(result.message);
       removedAny = true;
     }
