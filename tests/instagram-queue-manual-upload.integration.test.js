@@ -80,8 +80,14 @@ test('queue upload-now requests only the selected queued job and does not call I
     ...selectedSlot
   };
 
-  const earlier = getZonedParts(now - 120_000, config.scheduler.timeZone);
-  const otherSlotAt = zonedDateTimeToEpoch(earlier.date, earlier.time, config.scheduler.timeZone);
+  let earlier;
+  let otherSlotAt;
+  for (let offsetMinutes = 5; offsetMinutes <= 15; offsetMinutes += 1) {
+    earlier = getZonedParts(now - offsetMinutes * 60_000, config.scheduler.timeZone);
+    otherSlotAt = zonedDateTimeToEpoch(earlier.date, earlier.time, config.scheduler.timeZone);
+    if (`${earlier.date}@${earlier.time}` !== selectedSlot.slotKey) break;
+  }
+  assert.notEqual(`${earlier.date}@${earlier.time}`, selectedSlot.slotKey);
   const other = {
     id: randomUUID(),
     url: 'https://www.instagram.com/reel/NexoraManualUploadB/',
