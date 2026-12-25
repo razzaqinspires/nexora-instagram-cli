@@ -1488,3 +1488,25 @@ npm start
 - Sebelum perubahan, branch baru identik dengan `main`.
 - Tes package-level baru belum dijalankan lokal; menunggu CI pada PR.
 - Termux dan aplikasi host nyata belum diuji.
+
+## 25 Desember 2026 — SDK package contract hardening merged
+
+### Status
+- PR #17 berhasil di-squash-merge ke `main` pada 25 Desember 2026.
+- Merge commit: `6796ec8b4c36f8efa6cfd7d2e17c70029088a9e8`.
+- PR: https://github.com/razzaqinspires/nexora-instagram-cli/pull/17.
+- Branch kerja: `feature/embedded-sdk-package-contract`.
+- CI PR #17 run `51778537875`: **5/5 job sukses** (Node.js 20/22 dan Python 3.11/3.12/3.13).
+
+### Perubahan yang sudah masuk main
+- Package exports root `.` dan subpath `./bridge` sekarang memiliki conditional `types`, `import`, dan `default`.
+- TypeScript resolver modern dapat mengambil `src/bridge.d.ts` melalui kondisi `types` pada `exports`.
+- Tes integrasi mengimpor package menggunakan nama `nexora-instagram-cli` dan `nexora-instagram-cli/bridge`, memverifikasi kedua entry menunjuk fungsi bridge yang sama, serta memeriksa file deklarasi tipe tersedia.
+- Tidak ada perubahan pada command engine, session, antrean, Permission Gate, atau alur publikasi.
+
+### Status verifikasi dan pekerjaan berikutnya
+- **Selesai:** PR #16 embedded bridge merge + CI pasca-merge 5/5 sukses.
+- **Selesai:** PR #17 package exports + package self-reference test + CI 5/5 sukses.
+- **Tertunda:** verifikasi TypeScript consumer dengan compiler pada proyek host terpisah.
+- **Tertunda:** smoke test install Git submodule/local package pada repository host sungguhan dan Termux.
+- **Belum dilakukan:** login Instagram, download, atau publikasi nyata melalui bridge.
