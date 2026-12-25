@@ -1233,3 +1233,62 @@ npm start
 2. Watcher hanya dipanggil pada mode Autopilot LIVE berkelanjutan; tidak aktif pada `once`, `dry-run`, atau `queue-only`.
 3. **Tertunda:** fast-forward pull dan verifikasi runtime di Termux. Tiga file backup lokal yang dilaporkan pengguna harus dipertahankan; jangan gunakan `git clean` atau `git reset --hard`.
 4. **Belum dilakukan:** live Saved Reels polling pada akun pengguna. Tidak ada posting Instagram nyata yang digunakan untuk pengujian.
+
+
+## 25 Desember 2026 — Instagram Session Manager + Mutex
+
+### Status
+- Status: **sedang dikerjakan; implementasi awal ada di branch feature, menunggu CI GitHub dan review akhir**.
+- Repository: `razzaqinspires/nexora-instagram-cli`.
+- Base branch: `main`.
+- Base commit: `4e59b071dcdcdd7b0556a210e14d418b15e9d541`.
+- Branch kerja: `feature/instagram-session-manager-mutex`.
+- Commit branch terakhir saat catatan ini dibuat akan dicatat kembali setelah perubahan dokumentasi ini.
+- Tidak ada perubahan langsung pada `main`; status working tree lokal Termux tidak dapat diperiksa dari sesi ini.
+
+### Temuan audit
+- Operasi Python CAA utama sudah melalui `runPythonInstagram()`, tetapi pemanggilan dari `runPythonAuth()` di `src/cli.js` men-spawn Python secara terpisah dan sebelumnya tidak memakai pengunci yang sama.
+- Adapter legacy Node.js di `src/instagram-session.js` juga melakukan request sesi tanpa koordinasi lintas proses.
+- Hanya mengunci discovery watcher tidak cukup karena operasi Python dari command lain atau proses CLI kedua dapat memakai sesi ketika request lain masih berjalan.
+
+### Implementasi pada branch
+- Menambahkan `src/instagram-session-lock.js` dengan:
+  - antrean FIFO in-process;
+  - lock lintas proses memakai atomic directory creation di `data/.instagram-session-lock/`;
+  - metadata pemilik minimum (PID, token acak, label operasi yang disanitasi, dan waktu mulai);
+  - timeout tunggu dan log identitas proses yang sedang memegang lock;
+  - pemeriksaan PID dan pemulihan lock yang tertinggal setelah proses pemilik mati;
+  - pelepasan lock berdasarkan token agar proses lain tidak menghapus lock yang bukan miliknya.
+- `runPythonInstagram()` kini membungkus seluruh siklus spawn, request, parsing hasil, dan terminasi child process dengan lock bersama.
+- Perintah auth Python di CLI kini memakai lock bersama yang sama.
+- Jalur Node legacy membungkus probe, restore/currentUser, login/2FA, import/currentUser, dan logout dengan lock bersama.
+- Timeout provider Python diperbaiki agar parent menahan lock sampai child benar-benar berhenti: SIGTERM lebih dahulu, kemudian SIGKILL setelah grace period 5 detik jika child tidak berhenti.
+- `npm run check` kini memasukkan `src/instagram-session-lock.js`.
+- README menjelaskan cakupan lock dan batas koordinasinya.
+- Permission Gate, scheduler, format session Python/Node, dan alur persetujuan konten tidak diubah. Watermark dan pemrosesan file lokal tidak ditahan oleh lock Instagram.
+
+### File berubah
+- `src/instagram-session-lock.js` (baru)
+- `tests/instagram-session-lock.test.js` (baru)
+- `src/python-instagram-provider.js`
+- `src/instagram-session.js`
+- `src/cli.js`
+- `tests/python-instagram-provider.test.js`
+- `package.json`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Verifikasi dan batas
+- Tes lock offline pada fixture sementara di Node.js v22.16.0: **5/5 lulus**, mencakup antrean FIFO, dua proses terpisah, pemulihan lock dari PID mati, timeout tanpa menghapus lock milik proses hidup, serta pelepasan lock setelah callback gagal.
+- Regression test tambahan memastikan dua operasi yang memakai adapter Python berjalan serial; test ini menunggu verifikasi CI.
+- `npm run check`, keseluruhan `npm test`, matriks Node.js 20/22, dan matriks Python 3.11/3.12/3.13 belum dinyatakan lulus sampai GitHub Actions selesai.
+- Belum ada uji sesi Instagram live, download, atau publikasi. Tidak ada publikasi Instagram sungguhan dilakukan.
+- Lock ini mengoordinasikan proses NEXORA yang menggunakan direktori proyek yang sama. Ia tidak mengunci proses eksternal yang mengakses file session secara langsung atau checkout terpisah dengan `data/` berbeda.
+- Perlu perhatian jika parent process dipaksa berhenti saat child Python masih berjalan; CI hanya memverifikasi serialisasi proses normal dan recovery lock owner PID mati.
+
+### Pekerjaan berikutnya
+1. Buka PR ke `main` dan tunggu seluruh job CI.
+2. Perbaiki regression yang ditemukan oleh CI tanpa mengubah file/data lokal pengguna.
+3. Setelah CI, lakukan review akhir terhadap alur login/2FA/logout dan penanganan timeout.
+4. **Tertunda:** pengguna melakukan fast-forward pull di Termux setelah memeriksa branch, commit, dan `git status`; tiga file backup lokal yang disebut pada catatan Saved Reels harus tetap dipertahankan.
+5. **Belum dilakukan:** verifikasi runtime pada perangkat. Tidak ada login, download, atau publikasi live yang diperlukan untuk uji integrasi lock.
