@@ -58,6 +58,14 @@ State deduplikasi watcher disimpan lokal di `data/saved-reels-watch.json` (diaba
 
 Menyimpan Reel tetap bukan izin untuk mengunduh atau memublikasikan ulang. Permission Gate per-Reel tetap berlaku dan worker memeriksa izin lagi ketika jadwal upload tiba.
 
+### Instagram session lock
+
+Semua operasi autentikasi/sesi Instagram yang dijalankan melalui NEXORA CLI memakai satu lock bersama pada `data/.instagram-session-lock/`. Lock ini menyerialisasi operasi Python CAA (login, verifikasi, discovery, Saved Reels, download, upload, logout) dan jalur kompatibilitas Node legacy agar dua proses CLI dari checkout proyek yang sama tidak memakai sesi secara bersamaan. Proses yang menunggu menampilkan nama operasi dan PID pemegang lock.
+
+Lock memakai antrean FIFO dalam satu proses dan direktori lock eksklusif lintas proses. Metadata pemilik hanya berisi PID, token acak, nama operasi yang disanitasi, dan waktu mulai; tidak menyimpan password, cookie, atau isi session. Jika pemilik lock sudah tidak hidup, proses berikutnya dapat merebut lock stale. Jika pemilik masih aktif tetapi tidak melepas lock, pemanggil akan berhenti setelah batas tunggu dan menampilkan PID/operasi yang menahan akses. Jangan hapus direktori lock secara manual selama PID pemilik masih hidup.
+
+Mutex ini melindungi proses NEXORA yang menggunakan direktori proyek yang sama. Ia tidak mengoordinasikan proses eksternal yang mengakses file session langsung, atau checkout/repository terpisah dengan direktori data berbeda. Proses Instagram API tetap diserialisasi; pemrosesan lokal non-Instagram seperti watermark tidak perlu menahan lock ini.
+
 ---
 
 ### Alur satu iterasi LIVE
