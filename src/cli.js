@@ -3438,7 +3438,7 @@ function isPublishingCommand(command, args = [], config = {}) {
     return !args.includes('--dry-run') && !args.includes('--prepare-only') && !args.includes('--status');
   }
   if (command === 'queue') return ['add', 'approve', 'upload-now'].includes(String(args[0] || '').toLowerCase());
-  if (command === 'permission') return ['disable', 'off'].includes(String(args[0] || '').toLowerCase());
+  if (command === 'permission') return ['approve', 'disable', 'off'].includes(String(args[0] || '').toLowerCase());
   if (command === 'download') {
     if (args.includes('--no-upload')) return false;
     return args.includes('--upload') || config.download?.uploadAfterDownload === true;
