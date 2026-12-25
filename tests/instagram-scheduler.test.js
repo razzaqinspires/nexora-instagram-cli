@@ -46,6 +46,16 @@ test('returns due jobs only, ordered by schedule time', () => {
   assert.deepEqual(result.map(job => job.id), ['a', 'b']);
 });
 
+test('manual publish requests make only the selected queued job due immediately', () => {
+  const jobs = [
+    { id: 'scheduled-later', status: 'queued', scheduledAt: 90_000 },
+    { id: 'manual-now', status: 'queued', scheduledAt: 120_000, manualPublishRequestId: '12345678-abcd-4abc-8abc-123456789abc', manualPublishRequestedAt: new Date(1_000).toISOString() },
+    { id: 'pending', status: 'pending_approval', scheduledAt: 500, manualPublishRequestId: '22345678-abcd-4abc-8abc-123456789abc', manualPublishRequestedAt: new Date(500).toISOString() },
+    { id: 'manual-future', status: 'queued', scheduledAt: 130_000, manualPublishRequestId: '32345678-abcd-4abc-8abc-123456789abc', manualPublishRequestedAt: new Date(5_000).toISOString() }
+  ];
+  assert.deepEqual(getDueJobs(jobs, 2_000).map(job => job.id), ['manual-now']);
+});
+
 test('reschedules a missed queued job to the next fixed slot after downtime', () => {
   const missedAt = zonedDateTimeToEpoch('2026-12-04', '09:00', 'Asia/Jakarta');
   const now = zonedDateTimeToEpoch('2026-12-04', '13:00', 'Asia/Jakarta');
@@ -151,6 +161,15 @@ test('validates a well-formed persistent publishing queue', () => {
   const result = validatePublishingQueue({ jobs: [validQueueJob()] }, { windowMinutes: 120 });
   assert.equal(result.schemaVersion, 2);
   assert.equal(result.jobs.length, 1);
+});
+
+test('validates manual publish request metadata and rejects partial metadata', () => {
+  const job = validQueueJob({
+    manualPublishRequestId: '12345678-abcd-4abc-8abc-123456789abc',
+    manualPublishRequestedAt: '2026-12-05T01:00:00.000Z'
+  });
+  assert.equal(validatePublishingQueue({ jobs: [job] }, options).jobs[0].manualPublishRequestId, job.manualPublishRequestId);
+  assert.throws(() => validatePublishingQueue({ jobs: [validQueueJob({ manualPublishRequestId: job.manualPublishRequestId })] }, options), /metadata permintaan upload manual/);
 });
 
 test('fails closed on duplicate active URLs and duplicate slot assignments', () => {
