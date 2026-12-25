@@ -125,6 +125,17 @@ test('publication and Permission Gate bypass commands fail closed by default', a
     /Konfirmasi eksplisit wajib/
   );
   await assert.rejects(
+    bridge.permission.approve('https://www.instagram.com/reel/NexoraPermissionFixture/', {
+      evidence: 'owner consent fixture',
+      approvedBy: 'host-owner'
+    }),
+    /Konfirmasi eksplisit wajib/
+  );
+  await assert.rejects(
+    bridge.execute('permission', ['approve', 'https://www.instagram.com/reel/NexoraPermissionFixture/', '--evidence', 'fixture', '--by', 'host-owner']),
+    NexoraBridgeError
+  );
+  await assert.rejects(
     bridge.execute('autopilot', ['--once']),
     NexoraBridgeError
   );
