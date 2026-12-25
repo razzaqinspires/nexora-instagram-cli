@@ -1187,7 +1187,7 @@ npm start
 ## 25 Desember 2026 — Saved Reels Event Watcher
 
 ### Status
-- Status implementasi: selesai pada branch fitur; menunggu CI GitHub dan review diff.
+- Status implementasi: selesai pada branch fitur; CI GitHub lulus 5/5 job dan diff telah ditinjau.
 - Repository: `razzaqinspires/nexora-instagram-cli`.
 - Base: `main`, commit terbaru yang diverifikasi sebelum branch: `fde2dae0051428bcf3ae89bd50b8748c14b445a4`.
 - Branch: `feature/saved-reels-event-watcher`.
@@ -1223,11 +1223,11 @@ npm start
 
 ### Pengujian
 - Ditambahkan unit tests untuk baseline, deteksi item baru, deduplikasi, deferred items, pergantian akun, validasi state, kegagalan pemrosesan, dan cooldown rate-limit/challenge.
-- Pengujian offline dan CI belum selesai pada saat catatan ini ditulis.
+- CI run #194 (`51691014624`) pada head awal perbaikan sintaks sukses 5/5 job: Node.js 20 dan 22 masing-masing 178/178 test lulus, `npm run check`, offline auth diagnostics, dan dependency audit sukses; Python 3.11, 3.12, dan 3.13 masing-masing 49/49 test lulus, compile serta `pip check` sukses. Perubahan dokumentasi akhir setelah run CI hanya memperjelas kalimat interval watcher.
 - Tidak ada kredensial, session, `.env`, antrean produksi, atau file media pengguna yang diubah.
 
 ### Berikutnya
-1. Jalankan `npm run check` dan seluruh `npm test` melalui CI.
-2. Review diff untuk memastikan watcher hanya dipanggil pada mode LIVE berkelanjutan.
-3. Setelah CI sukses, gabungkan melalui PR atau siapkan fast-forward pull sesuai hasil review.
-4. Pada Termux, pertahankan backup lokal dan lakukan fetch/pull yang aman; jangan gunakan `git clean` atau `git reset --hard`.
+1. CI run #194 sukses; Node.js 20/22 178/178 test, Python 3.11/3.12/3.13 masing-masing 49/49, seluruh 5 job lulus.
+2. Diff telah ditinjau. Watcher hanya dipanggil pada mode Autopilot LIVE berkelanjutan.
+3. PR #12 siap digabung setelah CI lulus.
+4. Setelah merge, pada Termux lakukan fast-forward pull dengan menjaga tiga file backup lokal; jangan gunakan `git clean` atau `git reset --hard`.
