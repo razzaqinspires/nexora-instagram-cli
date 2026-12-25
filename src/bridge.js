@@ -124,7 +124,11 @@ export function createNexoraBridge(options = {}) {
       requireConfirmation(allowPermissionBypass, 'menonaktifkan Permission Gate');
       return execute('permission', ['disable'], { allowPublishing: true });
     },
-    approve: (url, { evidence, approvedBy } = {}) => {
+    approve: (url, { evidence, approvedBy, allowPermissionGrant = false } = {}) => {
+      requireConfirmation(allowPermissionGrant, 'memberi izin kepada NEXORA untuk memproses dan memublikasikan Reel ini');
+      if (typeof evidence !== 'string' || !evidence.trim() || typeof approvedBy !== 'string' || !approvedBy.trim()) {
+        throw new NexoraBridgeError('Permission approval memerlukan evidence dan approvedBy yang tidak kosong.');
+      }
       const args = ['approve', String(url || '')];
       appendOption(args, '--evidence', evidence);
       appendOption(args, '--by', approvedBy);
