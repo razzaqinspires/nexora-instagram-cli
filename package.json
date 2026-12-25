@@ -36,5 +36,6 @@
     ".": "./src/bridge.js",
     "./bridge": "./src/bridge.js"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "types": "./src/bridge.d.ts"
 }
