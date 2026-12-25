@@ -74,7 +74,7 @@ Metode programmatic yang tersedia:
 - `nexora.execute(command, args, options)` atau `nexora.run(...)`: dispatcher untuk command NEXORA non-interaktif.
 - `nexora.search(query, { type })`: pencarian mengembalikan data ke host; tidak memunculkan prompt pilih-hasil.
 - `nexora.auth.status()`, `verify()`, `diagnose()`, `pythonStatus()`, `pythonDiagnose()`. `pythonLogin({ username, twoFactor, loadEnvFile })` tersedia untuk setup non-interaktif dengan secret environment; jangan masukkan password ke argumen command.
-- `nexora.permission.status()`, `enable()`, `approve()`, `revoke()`; `disable()` memerlukan `allowPermissionBypass: true`.
+- `nexora.permission.status()`, `enable()`, `approve()`, `revoke()`; `approve(url, { evidence, approvedBy, allowPermissionGrant: true })` memerlukan attestasi dan persetujuan eksplisit host; `disable()` memerlukan `allowPermissionBypass: true`.
 - `nexora.queue.ready()`, `status()`, `add()`, `approve()`, `reject()`, `uploadNow()`.
 - `nexora.media.download()` dan `upload()`.
 - `nexora.autopilot.status()`, `dryRunOnce()`, `liveOnce()`, `queueOnce()`.
