@@ -304,6 +304,21 @@ test('marks an overdue one-off manual upload for review instead of moving it to 
   assert.match(result[0].lastError, /Jadwal manual terlewat/);
 });
 
+test('preserves the original fixed slot while an explicit manual publish request is pending', () => {
+  const slotAt = zonedDateTimeToEpoch('2026-12-04', '09:00', 'Asia/Jakarta');
+  const job = validQueueJob({
+    date: '2026-12-04', time: '09:00', slotKey: '2026-12-04@09:00',
+    slotAt, scheduledAt: slotAt + 30_000,
+    manualPublishRequestId: '12345678-abcd-4abc-8abc-123456789abc',
+    manualPublishRequestedAt: new Date(slotAt + 30_000).toISOString()
+  });
+  const now = slotAt + 4 * 60 * 60_000;
+  const [result] = rescheduleMissedJobs([job], now, options);
+  assert.equal(result.slotKey, '2026-12-04@09:00');
+  assert.equal(result.scheduledAt, job.scheduledAt);
+  assert.equal(result.status, 'queued');
+});
+
 
 test('pending approval jobs are visible but never due for publication', () => {
   const jobs = [
