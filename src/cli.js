@@ -3488,16 +3488,12 @@ export function executeNexoraCommand(command, args = [], options = {}) {
       };
       delete process.exitCode;
 
-      if (!allowPublishing) {
-        const configForPolicy = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-        if (isPublishingCommand(command, args, configForPolicy)) {
-          throw new Error(
-            'Operasi ini berpotensi membuat atau mengirim publikasi. Panggil bridge.execute(..., { allowPublishing: true }) hanya setelah aplikasi host memperoleh konfirmasi eksplisit.'
-          );
-        }
-      }
-
       const config = loadConfig();
+      if (!allowPublishing && isPublishingCommand(command, args, config)) {
+        throw new Error(
+          'Operasi ini berpotensi membuat atau mengirim publikasi. Panggil bridge.execute(..., { allowPublishing: true }) hanya setelah aplikasi host memperoleh konfirmasi eksplisit.'
+        );
+      }
       print(`[BRIDGE RUN START] id=${runId} command=${formatCommandForLog(command, args)} pid=${process.pid}`);
       const data = await dispatchCommand(command, [...args], config, { interactive: false });
       const exitCode = Number.isInteger(process.exitCode) ? process.exitCode : 0;
