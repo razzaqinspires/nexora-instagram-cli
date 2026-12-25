@@ -3130,7 +3130,7 @@ async function interactiveMenu(config) {
           if (!selection) {
             menuError = 'Tidak ada job dipilih; antrean tidak diubah.';
           } else {
-            const index = /^\\d+$/.test(selection) ? Number(selection) : 0;
+            const index = /^[0-9]+$/.test(selection) ? Number(selection) : 0;
             const selectedJob = Number.isSafeInteger(index) && index >= 1 && index <= ready.length
               ? ready[index - 1]
               : ready.find(job => job.id === selection);
