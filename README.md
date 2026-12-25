@@ -842,7 +842,7 @@ node src/cli.js queue upload-now <FULL_JOB_ID> --confirm
 node src/cli.js autopilot --status
 ```
 
-**Upload manual dari jadwal:** jalankan `queue ready`, salin UUID job berstatus `QUEUED`, lalu gunakan `queue upload-now <FULL_JOB_ID> --confirm`. Perintah ini memajukan satu job terpilih menjadi due sekarang; ia tidak mengganti URL, file, caption, atau jadwal yang tersimpan. `pending_approval`, `needs_review`, `uploading`, dan job yang sudah selesai tidak dapat dipilih.
+**Upload manual dari jadwal:** jalankan `queue ready`, salin UUID job berstatus `QUEUED`, lalu gunakan `queue upload-now <FULL_JOB_ID> --confirm`. Dari menu interaktif `Publishing Queue` → `Pilih job QUEUED lalu upload sekarang`, kamu juga dapat memasukkan nomor urut yang ditampilkan (misalnya `17`) atau UUID lengkap; nomor urut dipetakan ke UUID job pada daftar yang sama. Perintah ini memajukan satu job terpilih menjadi due sekarang; ia tidak mengganti URL, file, caption, atau jadwal yang tersimpan. `pending_approval`, `needs_review`, `uploading`, dan job yang sudah selesai tidak dapat dipilih.
 
 Permintaan ditulis sebagai file mailbox atomik di `scheduler.manualPublishRequestDir`. Hanya proses Autopilot yang memegang `scheduler.lockFile` yang boleh mengubah publishing queue. Jika worker sudah aktif, permintaan menunggu polling worker berikutnya (default 30 detik, atau setelah operasi aktif selesai). Jika belum ada worker, CLI menjalankan satu siklus queue-only yang dibatasi ke UUID terpilih, sehingga job due lain tidak ikut dipublikasikan oleh perintah tersebut.
 

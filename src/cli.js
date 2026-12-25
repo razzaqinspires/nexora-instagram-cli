@@ -1754,14 +1754,18 @@ async function pollSavedReelsWatch(config, queue, history, watcher) {
   };
 }
 
-function printReadyQueue(queue, config) {
-  const ready = queue.data.jobs.filter(job => job.status === 'queued')
+function getReadyQueueJobs(queue) {
+  return queue.data.jobs.filter(job => job.status === 'queued')
     .sort((a, b) => {
       const aRequested = Number.isFinite(Date.parse(a.manualPublishRequestedAt || ''));
       const bRequested = Number.isFinite(Date.parse(b.manualPublishRequestedAt || ''));
       if (aRequested !== bRequested) return aRequested ? -1 : 1;
       return Number(a.scheduledAt) - Number(b.scheduledAt);
     });
+}
+
+function printReadyQueue(queue, config) {
+  const ready = getReadyQueueJobs(queue);
   const pending = queue.data.jobs.filter(job => job.status === 'pending_approval').length;
   const review = queue.data.jobs.filter(job => job.status === 'needs_review').length;
   print(`\n[READY QUEUE] ${ready.length} job QUEUED dapat dipilih · zona waktu ${config.scheduler.timeZone}.`);
@@ -1773,6 +1777,7 @@ function printReadyQueue(queue, config) {
   });
   print(`[NOT ELIGIBLE] pending_approval=${pending} · needs_review=${review}`);
   print('[INFO] Hanya job QUEUED yang dapat dipilih. Permission Gate dan validasi upload tetap dijalankan.');
+  return ready;
 }
 
 function printQueue(queue, config) {
@@ -3120,17 +3125,26 @@ async function interactiveMenu(config) {
           }
         } else if (sub === '5') {
           const queue = loadPublishingQueue(config);
-          printReadyQueue(queue, config);
-          const id = (await rl.question('UUID lengkap job yang dipilih (Enter untuk batal): ')).trim();
-          if (id) {
-            const confirmation = (await rl.question('Postingan nyata akan dikirim sekarang. Ketik PUBLISH NOW: ')).trim();
-            if (confirmation === 'PUBLISH NOW') {
-              action = async () => handleQueueCommand(['upload-now', id, '--confirm'], config);
-            } else {
-              menuError = 'Manual upload dibatalkan; job tidak diubah.';
-            }
-          } else {
+          const ready = printReadyQueue(queue, config);
+          const selection = (await rl.question('Nomor job (1-' + ready.length + ') atau UUID lengkap (Enter untuk batal): ')).trim();
+          if (!selection) {
             menuError = 'Tidak ada job dipilih; antrean tidak diubah.';
+          } else {
+            const index = /^[0-9]+$/.test(selection) ? Number(selection) : 0;
+            const selectedJob = Number.isSafeInteger(index) && index >= 1 && index <= ready.length
+              ? ready[index - 1]
+              : ready.find(job => job.id === selection);
+            if (!selectedJob) {
+              menuError = 'Pilihan tidak valid. Masukkan nomor urut pada daftar atau UUID lengkap; antrean tidak diubah.';
+            } else {
+              print(`[SELECTED JOB] #${String(ready.indexOf(selectedJob) + 1).padStart(2, '0')} · ${selectedJob.id}`);
+              const confirmation = (await rl.question('Postingan nyata akan dikirim sekarang. Ketik PUBLISH NOW: ')).trim();
+              if (confirmation === 'PUBLISH NOW') {
+                action = async () => handleQueueCommand(['upload-now', selectedJob.id, '--confirm'], config);
+              } else {
+                menuError = 'Manual upload dibatalkan; job tidak diubah.';
+              }
+            }
           }
         } else if (sub === '3' || sub === '4') {
           const id = (await rl.question('UUID lengkap job: ')).trim();
