@@ -2557,7 +2557,7 @@ async function doctor(config) {
   }
 }
 
-async function handleAuthCommand(args, config) {
+async function handleAuthCommand(args, config, { interactive = true } = {}) {
   const action = (args[0] || 'status').toLowerCase();
   if (action === 'diagnose') {
     const withProbe = args.includes('--probe');
@@ -2590,7 +2590,11 @@ async function handleAuthCommand(args, config) {
   if (action === 'login') {
     const requestedProvider = getRequestedAuthProvider(args);
     const provider = requestedProvider === 'auto' ? 'python' : requestedProvider;
-    const username = getAuthUsername(args) || process.env.IG_USERNAME || await askLine('Instagram username: ');
+    const suppliedUsername = getAuthUsername(args) || process.env.IG_USERNAME || '';
+    if (!suppliedUsername && !interactive) {
+      throw new Error('Embedded auth login memerlukan username atau IG_USERNAME pada environment aplikasi host; prompt terminal tidak tersedia.');
+    }
+    const username = suppliedUsername || await askLine('Instagram username: ');
     if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) throw new Error('Username Instagram tidak valid.');
     const twoFactor = args.includes('--two-factor');
     const migrateAppProfile = args.includes('--migrate-app-profile');
@@ -2632,6 +2636,12 @@ async function handleAuthCommand(args, config) {
     }
 
     if (provider === 'python') {
+      if (!interactive && !process.env.IG_PASSWORD) {
+        throw new Error('Embedded auth login memerlukan IG_PASSWORD pada secret environment aplikasi host.');
+      }
+      if (!interactive && twoFactor && !process.env.IG_VERIFICATION_CODE) {
+        throw new Error('Embedded auth login 2FA memerlukan IG_VERIFICATION_CODE pada secret environment aplikasi host.');
+      }
       print('[AUTH] Provider dipilih secara eksplisit: Python / instagrapi CAA.');
       const pythonArgs = ['login', username, ...(twoFactor ? ['--two-factor'] : []), ...(migrateAppProfile ? ['--migrate-app-profile'] : [])];
       const code = await runPythonAuth('login', pythonArgs, { IG_USERNAME: username });
@@ -2645,8 +2655,14 @@ async function handleAuthCommand(args, config) {
     }
 
     if (provider === 'node') {
+      if (!interactive && !process.env.IG_PASSWORD) {
+        throw new Error('Embedded legacy Node login memerlukan IG_PASSWORD pada secret environment aplikasi host.');
+      }
+      if (!interactive && twoFactor) {
+        throw new Error('Embedded legacy Node login tidak mendukung input 2FA interaktif. Selesaikan login melalui CLI terminal.');
+      }
       print('[AUTH] Provider dipilih secara eksplisit: Node.js / instagram-private-api.');
-      const result = await loginInstagram(config, ROOT, username);
+      const result = await loginInstagram(config, ROOT, username, { logger: print });
       await recordAuthSuccess(ROOT, { provider: 'node', username: result.username, sessionFile: config.session.file });
       print('[AUTH] Provider aktif: Node.js.');
       return;
@@ -2655,7 +2671,16 @@ async function handleAuthCommand(args, config) {
     return;
   }
   if (action === 'python-login') {
-    const username=args.slice(1).find(v=>!v.startsWith('--'))||'';
+    const username=args.slice(1).find(v=>!v.startsWith('--'))||process.env.IG_USERNAME||'';
+    if (!interactive && !username) {
+      throw new Error('Embedded python-login memerlukan username atau IG_USERNAME pada environment aplikasi host.');
+    }
+    if (!interactive && !process.env.IG_PASSWORD) {
+      throw new Error('Embedded python-login memerlukan IG_PASSWORD pada secret environment aplikasi host.');
+    }
+    if (!interactive && args.includes('--two-factor') && !process.env.IG_VERIFICATION_CODE) {
+      throw new Error('Embedded python-login 2FA memerlukan IG_VERIFICATION_CODE pada secret environment aplikasi host.');
+    }
     const code=await runPythonAuth('login',[...(username?[username]:[]),...(args.includes('--two-factor')?['--two-factor']:[])]);
     if(code===0) await recordAuthSuccess(ROOT,{provider:'python',username:username||process.env.IG_USERNAME||'unknown',sessionFile:path.join(ROOT,'auth_ig','instagrapi-settings.json')});
     if(code!==0) process.exitCode=code; return;
@@ -3359,7 +3384,7 @@ async function dispatchCommand(command, args, config, { interactive = true } = {
     return;
   }
   if (command === 'doctor') return doctor(config);
-  if (command === 'auth') return handleAuthCommand(args, config);
+  if (command === 'auth') return handleAuthCommand(args, config, { interactive });
   if (command === 'permission') return handlePermissionCommand(args, config);
   if (command === 'target') return runConfiguredTarget(config, { interactive });
   if (command === 'pipeline') return runPipeline(args, config);
