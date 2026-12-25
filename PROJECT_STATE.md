@@ -1291,3 +1291,20 @@ npm start
 2. Setelah PR di-merge, pengguna dapat fast-forward pull di Termux setelah memeriksa `git status`; pertahankan tiga file backup lokal yang disebut pada catatan Saved Reels.
 4. **Tertunda:** pengguna melakukan fast-forward pull di Termux setelah memeriksa branch, commit, dan `git status`; tiga file backup lokal yang disebut pada catatan Saved Reels harus tetap dipertahankan.
 5. **Belum dilakukan:** verifikasi runtime pada perangkat. Tidak ada login, download, atau publikasi live yang diperlukan untuk uji integrasi lock.
+
+## 25 Desember 2026 — Isolasi lock pada test Control Center
+
+### Diagnosis
+- Test lokal `Autopilot queue-only once shows its guide and returns to the same Control Center session` memakai fixture konfigurasi terisolasi untuk queue dan Permission Gate, tetapi belum mengganti `scheduler.lockFile`.
+- Akibatnya test membaca `data/autopilot.lock` milik runtime proyek. Pada perangkat pengguna, lock tersebut menunjuk PID 25494 sehingga test berhenti sebelum siklus queue-only berjalan.
+- Pemeriksaan interaktif bertahap membuktikan menu, panduan, pilihan queue-only, dan konfirmasi PUBLISH berjalan. Tidak ada upload yang dijalankan karena Autopilot ditolak oleh lock yang sudah ada.
+
+### Perbaikan
+- Fixture pada `tests/interactive-menu.integration.test.js` kini menggunakan lock file unik berbasis UUID dan membersihkannya pada teardown.
+- Lock runtime pengguna `data/autopilot.lock` tidak dihapus, tidak diubah, dan tidak disentuh oleh test fixture.
+- Commit: `b785c3ad9e9ea86e1b1ebcf19e222ea31b4eb711`.
+
+### Verifikasi
+- Perubahan test telah dikirim ke branch `feature/instagram-session-manager-mutex` dan masuk ke PR #13.
+- **Tertunda:** CI setelah perubahan fixture dan pengujian lokal ulang pada perangkat pengguna.
+- Tidak ada Instagram login, download, atau publikasi nyata yang dijalankan.
