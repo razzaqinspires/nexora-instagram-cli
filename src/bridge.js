@@ -110,6 +110,9 @@ export function createNexoraBridge(options = {}) {
       if (!process.env.IG_PASSWORD && !loadCredentials) {
         throw new NexoraBridgeError('IG_PASSWORD belum tersedia di environment. Jangan kirim password sebagai argumen command; gunakan secret environment host atau loadEnvFile secara eksplisit.');
       }
+      if (twoFactor && !process.env.IG_VERIFICATION_CODE && !loadCredentials) {
+        throw new NexoraBridgeError('IG_VERIFICATION_CODE wajib tersedia di secret environment host untuk login 2FA non-interaktif.');
+      }
       return execute('auth', ['python-login', ...(username ? [username] : []), ...(twoFactor ? ['--two-factor'] : [])], {
         loadEnvFile: loadCredentials
       });
