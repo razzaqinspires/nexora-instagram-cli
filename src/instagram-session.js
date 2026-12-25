@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createInterface, emitKeypressEvents } from 'node:readline';
 import { stdin, stdout } from 'node:process';
 import { performDirectInstagramLogin, formatInstagramLoginFailure, assertLoggedInIdentity, probeInstagramLoginBootstrap } from './instagram-login-flow.js';
+import { withInstagramSessionLock } from './instagram-session-lock.js';
 
 function resolveFromRoot(root, value) {
   return path.isAbsolute(value) ? value : path.resolve(root, value);
@@ -18,6 +19,15 @@ function deviceSeed(config, username = '') {
 }
 
 const LEGACY_SDK_UNAVAILABLE = 'Provider Node.js legacy tidak disertakan dalam instalasi utama. Gunakan provider Python CAA dengan --provider python.';
+
+function withSessionLock(root, operation, callback) {
+  return withInstagramSessionLock(root, operation, callback, {
+    onWait: ({ owner, waitedMs }) => console.warn(
+      '[IG SESSION LOCK] Menunggu ' + (owner?.operation || 'operasi lain')
+      + ' · PID ' + (owner?.pid || '?') + ' · ' + Math.ceil(waitedMs / 1000) + ' detik.'
+    )
+  });
+}
 
 async function loadLegacyApi() {
   try {
@@ -59,7 +69,7 @@ export async function diagnoseInstagramLogin(config, root, { probe = false } = {
     sessionFile: session.file, bootstrap: null
   };
   if (probe) result.bootstrap = ig
-    ? await probeInstagramLoginBootstrap(ig)
+    ? await withSessionLock(root, 'Node login diagnostics probe', () => probeInstagramLoginBootstrap(ig))
     : { attempted: false, keyAvailable: false, summary: { errorClass: 'LegacySdkNotInstalled' } };
   return result;
 }
@@ -168,16 +178,20 @@ export async function restoreInstagramSession(config, root, { quiet = false } = 
 
   const ig = await createClient(deviceSeed(config));
   try {
-    // Compatible with the raw state JSON created by selfbot.zip:
-    // ig.state.serialize() -> JSON file -> ig.state.deserialize().
-    await ig.state.deserialize(serialized);
-    const user = await ig.account.currentUser();
-    if (config.session.saveAfterRequests === true) {
-      await persistInstagramSession(ig, config, root);
-    }
+    const user = await withSessionLock(root, 'Node session restore', async () => {
+      // Compatible with the raw state JSON created by selfbot.zip:
+      // ig.state.serialize() -> JSON file -> ig.state.deserialize().
+      await ig.state.deserialize(serialized);
+      const currentUser = await ig.account.currentUser();
+      if (config.session.saveAfterRequests === true) {
+        await persistInstagramSession(ig, config, root);
+      }
+      return currentUser;
+    });
     if (!quiet) console.log(`[SESSION] Sesi dipulihkan: @${user.username}`);
     return { ig, user };
   } catch (error) {
+    if (error?.code === 'IG_SESSION_LOCK_TIMEOUT') throw error;
     throw new Error(
       `Sesi ditemukan tetapi tidak dapat divalidasi. Kemungkinan sesi kedaluwarsa atau ditolak Instagram. Jalankan "node src/cli.js auth login" untuk login ulang. Detail: ${error.message}`
     );
@@ -212,43 +226,46 @@ export async function loginInstagram(config, root, usernameArg = '', { password:
   console.log('[LOGIN] Password hanya dikirim jika password-encryption key berhasil diperoleh.');
   console.log('[LOGIN] Login ini masih memakai endpoint legacy SDK; gunakan satu percobaan saja jika sebelumnya ditolak versi aplikasi.');
 
-  let user;
-  try {
-    user = await performDirectInstagramLogin(ig, username, password);
-  } catch (error) {
-    const twoFactor = getTwoFactorInfo(error);
-    if (!twoFactor?.two_factor_identifier) {
-      if (error?.response?.body?.message === 'challenge_required'
-        || error?.response?.body?.challenge) {
-        throw new Error(
-          'Instagram meminta verifikasi keamanan tambahan. Selesaikan pemeriksaan melalui aplikasi/situs Instagram resmi, kemudian jalankan login lagi. CLI tidak mencoba melewati challenge.'
-        );
+  const sessionResult = await withSessionLock(root, 'Node.js Instagram login', async () => {
+    let user;
+    try {
+      user = await performDirectInstagramLogin(ig, username, password);
+    } catch (error) {
+      const twoFactor = getTwoFactorInfo(error);
+      if (!twoFactor?.two_factor_identifier) {
+        if (error?.response?.body?.message === 'challenge_required'
+          || error?.response?.body?.challenge) {
+          throw new Error(
+            'Instagram meminta verifikasi keamanan tambahan. Selesaikan pemeriksaan melalui aplikasi/situs Instagram resmi, kemudian jalankan login lagi. CLI tidak mencoba melewati challenge.'
+          );
+        }
+        throw new Error(formatInstagramLoginFailure(error, {
+          appVersion: ig.state.appVersion,
+          appVersionCode: ig.state.appVersionCode
+        }));
       }
-      throw new Error(formatInstagramLoginFailure(error, {
-        appVersion: ig.state.appVersion,
-        appVersionCode: ig.state.appVersionCode
-      }));
+
+      console.log('[LOGIN] Instagram meminta kode verifikasi dua langkah.');
+      const method = (await askLine('Metode kode (1 = SMS/email, 0 = authenticator) [1]: ')) || '1';
+      if (!['0', '1'].includes(method)) throw new Error('Metode 2FA harus 0 atau 1.');
+      const verificationCode = await askLine('Kode verifikasi Instagram: ');
+      if (!verificationCode) throw new Error('Kode verifikasi kosong.');
+
+      user = await ig.account.twoFactorLogin({
+        username,
+        verificationCode,
+        twoFactorIdentifier: twoFactor.two_factor_identifier,
+        verificationMethod: method,
+        trustThisDevice: '1'
+      });
     }
 
-    console.log('[LOGIN] Instagram meminta kode verifikasi dua langkah.');
-    const method = (await askLine('Metode kode (1 = SMS/email, 0 = authenticator) [1]: ')) || '1';
-    if (!['0', '1'].includes(method)) throw new Error('Metode 2FA harus 0 atau 1.');
-    const verificationCode = await askLine('Kode verifikasi Instagram: ');
-    if (!verificationCode) throw new Error('Kode verifikasi kosong.');
-
-    user = await ig.account.twoFactorLogin({
-      username,
-      verificationCode,
-      twoFactorIdentifier: twoFactor.two_factor_identifier,
-      verificationMethod: method,
-      trustThisDevice: '1'
-    });
-  }
-
-  // Follow the proven selfbot flow: account.login() returns the authenticated user.
-  // Validate that identity before persisting the reusable state; no extra login-flow call.
-  const verifiedUser = assertLoggedInIdentity(user, username);
-  const file = await persistInstagramSession(ig, config, root);
+    // Validate identity and persist the state before releasing the session lock.
+    const verifiedUser = assertLoggedInIdentity(user, username);
+    const file = await persistInstagramSession(ig, config, root);
+    return { user: verifiedUser, file };
+  });
+  const { user: verifiedUser, file } = sessionResult;
 
   console.log(`[OK] Login berhasil sebagai @${verifiedUser.username}`);
   console.log(`[OK] Session tersimpan secara lokal: ${file}`);
@@ -279,14 +296,17 @@ export async function importInstagramSession(sourcePath, config, root) {
 
   const ig = await createClient(deviceSeed(config));
   try {
-    await ig.state.deserialize(serialized);
-    const user = await ig.account.currentUser();
-    const file = await persistInstagramSession(ig, config, root);
-    console.log(`[OK] Session diimpor dan divalidasi untuk @${user.username}.`);
-    console.log(`[OK] Session aktif disimpan di: ${file}`);
-    console.log('[SECURITY] File sumber tidak diubah. Simpan file sesi dengan aman dan jangan bagikan.');
-    return { user, file };
+    return await withSessionLock(root, 'Node session import', async () => {
+      await ig.state.deserialize(serialized);
+      const user = await ig.account.currentUser();
+      const file = await persistInstagramSession(ig, config, root);
+      console.log(`[OK] Session diimpor dan divalidasi untuk @${user.username}.`);
+      console.log(`[OK] Session aktif disimpan di: ${file}`);
+      console.log('[SECURITY] File sumber tidak diubah. Simpan file sesi dengan aman dan jangan bagikan.');
+      return { user, file };
+    });
   } catch (error) {
+    if (error?.code === 'IG_SESSION_LOCK_TIMEOUT') throw error;
     throw new Error(`Impor session gagal divalidasi oleh Instagram: ${error.message}`);
   }
 }
@@ -309,10 +329,13 @@ export async function logoutInstagram(config, root, { localOnly = false } = {}) 
   if (!localOnly) {
     const restored = await restoreInstagramSession(config, root, { quiet: true });
     if (!restored) return { removed: false, message: 'Sesi tidak tersedia.' };
-    await restored.ig.account.logout();
+    await withSessionLock(root, 'Node Instagram logout', async () => {
+      await restored.ig.account.logout();
+      await fs.rm(status.file, { force: true });
+    });
+  } else {
+    await fs.rm(status.file, { force: true });
   }
-
-  await fs.rm(status.file, { force: true });
   return {
     removed: true,
     message: localOnly
