@@ -1404,8 +1404,10 @@ npm start
 - Branch: `feature/embedded-nexora-bridge`, dibuat dari branch default `main`.
 - Base main saat branch dibuat: `cc95af1e1f7a6940a613232ce36098f0fdb1274a`.
 - Perbandingan GitHub: branch fitur berada di depan `main` dan tidak tertinggal commit; diff berisi 11 file.
-- **Sedang dikerjakan:** expose command engine sebagai library yang dapat diimpor oleh aplikasi Node.js host.
-- **Belum digabung:** menunggu review, GitHub Actions, dan validasi integrasi pada Termux/host project.
+- **Selesai di GitHub:** PR #16 telah di-squash-merge ke `main` pada 25 Desember 2026.
+- Merge commit: `45366f9e4554d32c65dbfcbff1d4c7ea4b2c75a8`.
+- PR: https://github.com/razzaqinspires/nexora-instagram-cli/pull/16.
+- **Tertunda:** validasi instalasi package dari repository host lain dan smoke test pada Termux.
 - Tidak ada checkout atau data lokal Termux pengguna yang diubah.
 
 ### Arsitektur
@@ -1459,9 +1461,11 @@ npm start
 ### Verifikasi
 - Static review GitHub: branch fitur berada di depan `main` dan tidak tertinggal commit; diff berisi 11 file.
 - GitHub Actions PR #16, run `51776258727`: **5/5 job sukses** setelah dua perbaikan hasil diagnosis CI awal.
+- GitHub Actions pasca-merge `main`, run `51778280012`: **5/5 job sukses** (Node.js 20/22 dan Python 3.11/3.12/3.13).
 - Node.js 20 dan 22 masing-masing **201/201 tests**; `npm run check`, offline auth diagnostics, dan dependency audit sukses dengan **0 vulnerability**.
 - Python 3.11, 3.12, dan 3.13 masing-masing **52 tests OK**; `compileall` dan `pip check` sukses.
 - CI awal run `51776118517` menemukan dua masalah: Node `process.exitCode` tidak boleh dihapus dan guard konfirmasi yang melempar sinkron. Keduanya diperbaiki; run `51776258727` memverifikasi perbaikannya.
 - Lingkungan kerja ini tidak dapat mengakses GitHub melalui clone lokal karena kegagalan resolusi DNS; local test belum dilakukan.
-- **Tertunda:** review PR, runtime host app/Termux, dan keputusan merge.
+- **Selesai:** review PR dan merge ke `main`.
+- **Tertunda:** integrasi nyata dari repository host terpisah, verifikasi TypeScript consumer, dan runtime Termux.
 - Tidak ada Instagram login, download, atau publikasi nyata selama implementasi bridge.
