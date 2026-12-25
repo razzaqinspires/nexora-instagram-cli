@@ -71,9 +71,25 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
       }
       const [command, prefix] = candidates[index];
       print(`[PYTHON SPAWN] action=${action} executable=${command} provider=local`);
+      const embeddedOutput = typeof outputSink === 'function';
       const child = spawn(command, [...prefix, ...scriptArgs], {
-        cwd: ROOT, env: { ...process.env, ...extraEnv }, stdio: 'inherit', windowsHide: true
+        cwd: ROOT,
+        env: { ...process.env, ...extraEnv },
+        stdio: embeddedOutput ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+        windowsHide: true
       });
+      const pythonBuffers = { stdout: '', stderr: '' };
+      const forwardPythonChunk = (stream, label) => chunk => {
+        const parts = (pythonBuffers[stream] + chunk.toString('utf8')).split(/\\r?\\n/);
+        pythonBuffers[stream] = parts.pop() || '';
+        for (const line of parts) {
+          if (line) print(`[PYTHON ${label}] ${safeConsoleText(line, 2000)}`);
+        }
+      };
+      if (embeddedOutput) {
+        child.stdout?.on('data', forwardPythonChunk('stdout', 'OUT'));
+        child.stderr?.on('data', forwardPythonChunk('stderr', 'ERR'));
+      }
       let didSpawn = false;
       let settled = false;
       let workerPidRegistrationError = null;
@@ -101,6 +117,12 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
       });
       child.once('close', (code, signal) => {
         if (!didSpawn) return;
+        if (embeddedOutput) {
+          for (const [stream, label] of [['stdout', 'OUT'], ['stderr', 'ERR']]) {
+            const remaining = pythonBuffers[stream].trim();
+            if (remaining) print(`[PYTHON ${label}] ${safeConsoleText(remaining, 2000)}`);
+          }
+        }
         if (forceKillTimer) clearTimeout(forceKillTimer);
         const exitCode = Number.isInteger(code) ? code : 1;
         print(`[PYTHON EXIT] action=${action} code=${exitCode} signal=${signal || 'none'}`);
