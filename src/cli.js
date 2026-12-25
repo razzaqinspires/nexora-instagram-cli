@@ -2750,7 +2750,9 @@ function printMenuGuide(title) {
       'Autopilot LIVE satu siklus menjalankan satu iterasi: memproses job due, discovery, persiapan kandidat, lalu memeriksa job due lagi. Sesudah selesai, menu kembali.',
       'Kandidat selalu dideduplikasi dan metadata videonya divalidasi. Hashtag discovery melewati filter relevansi/usia; Saved Reels mengikuti kebijakan khusus yang saat ini melewati filter relevansi/usia. Pemeriksaan izin per-Reel adalah tahap terpisah.',
       'Saat job jatuh tempo, worker memeriksa izin per-Reel lagi. Jika Gate aktif dan izin tidak valid, job ditahan ke PENDING_APPROVAL; jika Gate DISABLED, bypass dicatat di audit lokal.',
-      'Autopilot LIVE berkelanjutan menjalankan discovery berkala dan memeriksa jadwal upload setiap poll interval hingga Ctrl+C.',
+      'Autopilot LIVE berkelanjutan menjalankan discovery hashtag berkala, watcher Saved Reels setiap 60 detik secara default, dan pemeriksaan jadwal upload hingga Ctrl+C.',
+      'Saat watcher mulai, daftar simpan yang sudah ada menjadi baseline. Reel baru yang terdeteksi diproses melalui pipeline Saved Reels; Permission Gate dan deduplikasi tetap berlaku. Interval dapat diubah pada discovery.savedReels.watchIntervalSeconds (30–900 detik).',
+      'Watcher memakai polling sesi Instagram, bukan webhook push. Ia hanya aktif pada Autopilot LIVE berkelanjutan; tidak aktif pada once, dry-run, atau queue-only.';
       'Perintah terminal: npm run autopilot:once (satu siklus), npm run autopilot (LIVE berkelanjutan), node src/cli.js autopilot --queue-only (worker queue-only), dan node src/cli.js autopilot --queue-only --once (queue-only satu kali).',
       'Slot default WIB: 09:00, 12:00, dan 18:00. Waktu upload tetap bergantung pada worker lokal, sesi aktif, koneksi, validasi job, dan kebijakan izin.',
       'LIVE dapat membuat postingan sungguhan. Dry-run tidak upload, tetapi bukan simulasi tanpa efek samping karena download/watermark dapat terjadi.'
