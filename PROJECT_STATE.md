@@ -1469,3 +1469,22 @@ npm start
 - **Selesai:** review PR dan merge ke `main`.
 - **Tertunda:** integrasi nyata dari repository host terpisah, verifikasi TypeScript consumer, dan runtime Termux.
 - Tidak ada Instagram login, download, atau publikasi nyata selama implementasi bridge.
+
+## 25 Desember 2026 — Embedded SDK package contract hardening
+
+### Status
+- Branch: `feature/embedded-sdk-package-contract`, dibuat dari `main` setelah PR #16 berhasil merge.
+- Base branch diverifikasi identik dengan `main` sebelum perubahan (0 ahead / 0 behind).
+- **Sedang dikerjakan:** memastikan package self-reference dan TypeScript resolver menggunakan deklarasi publik yang benar.
+- **Tertunda:** GitHub Actions, pemeriksaan hasil PR, dan validasi consumer TypeScript pada aplikasi host.
+
+### Perubahan
+- `package.json` sekarang memakai conditional exports `types`, `import`, dan `default` untuk root package dan subpath `./bridge`.
+- `tests/embedded-bridge.test.js` menambahkan uji import memakai nama package `nexora-instagram-cli` dan `nexora-instagram-cli/bridge`, memverifikasi keduanya menunjuk fungsi publik yang sama, serta memeriksa file deklarasi TypeScript benar-benar tersedia.
+- Tidak mengubah engine, perilaku publikasi, Permission Gate, session, antrean, atau data pengguna.
+- Tidak ada autentikasi Instagram atau publikasi nyata pada tes ini.
+
+### Verifikasi
+- Sebelum perubahan, branch baru identik dengan `main`.
+- Tes package-level baru belum dijalankan lokal; menunggu CI pada PR.
+- Termux dan aplikasi host nyata belum diuji.

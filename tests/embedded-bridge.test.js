@@ -198,3 +198,16 @@ test('permission grants require explicit host confirmation and preserve the atte
   assert.equal(store.records[0].approvedBy, 'host-owner');
   assert.equal(store.records[0].evidence, 'owner consent recorded by host application');
 });
+
+test('package root and bridge subpath expose the same SDK entry with TypeScript declarations', async () => {
+  const rootPackage = await import('nexora-instagram-cli');
+  const bridgeSubpath = await import('nexora-instagram-cli/bridge');
+  const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+
+  assert.equal(typeof rootPackage.createNexoraBridge, 'function');
+  assert.equal(rootPackage.createNexoraBridge, bridgeSubpath.createNexoraBridge);
+  assert.equal(rootPackage.NEXORA_VERSION, bridgeSubpath.NEXORA_VERSION);
+  assert.equal(packageJson.exports['.'].types, './src/bridge.d.ts');
+  assert.equal(packageJson.exports['./bridge'].types, './src/bridge.d.ts');
+  assert.equal(fs.existsSync(path.join(ROOT, packageJson.exports['.'].types)), true);
+});
