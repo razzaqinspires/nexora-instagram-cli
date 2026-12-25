@@ -1182,3 +1182,52 @@ npm start
 - Fast-forward `main` only if the local working tree is clean and no uncommitted work needs preservation.
 - Run `npm ci`, `npm run check`, and `npm test`, then `npm start` to smoke-test menu return and `?` help.
 - Do not test LIVE publishing merely to verify menu navigation.
+
+
+## 25 Desember 2026 — Saved Reels Event Watcher
+
+### Status
+- Status implementasi: selesai pada branch fitur; menunggu CI GitHub dan review diff.
+- Repository: `razzaqinspires/nexora-instagram-cli`.
+- Base: `main`, commit terbaru yang diverifikasi sebelum branch: `fde2dae0051428bcf3ae89bd50b8748c14b445a4`.
+- Branch: `feature/saved-reels-event-watcher`.
+- Branch lokal Termux pada output terakhir pengguna masih `main` di `d38409b`; proses sinkronisasi sebelumnya berhenti sebelum fetch/pull karena ada tiga backup untracked. Jangan menghapus atau menimpa ketiga backup tersebut.
+
+### Perubahan
+- Menambahkan `src/instagram-saved-reels-watcher.js` sebagai komponen state/diff watcher yang terpisah dan dapat diuji offline.
+- Autopilot LIVE berkelanjutan memeriksa koleksi Saved Reels secara terpisah dari discovery hashtag.
+- Interval default watcher: 60 detik; konfigurasi menerima 30–900 detik.
+- Snapshot pertama menjadi baseline agar item yang sudah tersimpan sebelum watcher mulai tidak dianggap sebagai notifikasi baru.
+- Reel baru diproses memakai pipeline Saved Reels yang sama: validasi metadata, deduplikasi, Permission Gate, download, caption, watermark, dan queue.
+- Maksimal `discovery.maxPerRun` Reel baru diproses per polling; sisanya tetap terdeteksi pada polling selanjutnya.
+- State deduplikasi disimpan ke `data/saved-reels-watch.json`, termasuk username akun dan URL yang sudah ditangani. Folder `data/` diabaikan Git.
+- Watcher hanya aktif di Autopilot LIVE berkelanjutan. Tidak aktif pada `--once`, `--dry-run`, atau `--queue-only`.
+- Rate limit/challenge/checkpoint menghasilkan cooldown minimal 15 menit; error biasa menunggu interval configured berikutnya.
+- Discovery hashtag tetap mengikuti `scheduler.scanIntervalMinutes`; pemeriksaan upload queue tetap memakai poll interval yang sudah ada.
+- Permission Gate tidak diubah. Menyimpan Reel tidak membuktikan izin download/repost; worker tetap memeriksa izin ketika job jatuh tempo.
+
+### Batas integrasi
+- Fitur ini memakai polling koleksi melalui sesi Python `instagrapi`, bukan push webhook. Dokumentasi Instagram webhooks Meta yang diperiksa tidak menyediakan event untuk perubahan Saved Reels.
+- Perkiraan latensi deteksi default sekitar 0–60 detik ditambah waktu respons Instagram dan proses yang sedang berjalan; bukan real-time push.
+- Initial baseline menghindari notifikasi untuk item lama; discovery rutin pada startup tetap dapat memproses item lama sesuai pipeline sebelumnya.
+- Belum dilakukan request live Instagram, download media, atau publikasi nyata.
+
+### File berubah
+- `src/instagram-saved-reels-watcher.js`
+- `src/cli.js`
+- `tests/instagram-saved-reels-watcher.test.js`
+- `config/config.example.json`
+- `package.json`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Pengujian
+- Ditambahkan unit tests untuk baseline, deteksi item baru, deduplikasi, deferred items, pergantian akun, validasi state, kegagalan pemrosesan, dan cooldown rate-limit/challenge.
+- Pengujian offline dan CI belum selesai pada saat catatan ini ditulis.
+- Tidak ada kredensial, session, `.env`, antrean produksi, atau file media pengguna yang diubah.
+
+### Berikutnya
+1. Jalankan `npm run check` dan seluruh `npm test` melalui CI.
+2. Review diff untuk memastikan watcher hanya dipanggil pada mode LIVE berkelanjutan.
+3. Setelah CI sukses, gabungkan melalui PR atau siapkan fast-forward pull sesuai hasil review.
+4. Pada Termux, pertahankan backup lokal dan lakukan fetch/pull yang aman; jangan gunakan `git clean` atau `git reset --hard`.
