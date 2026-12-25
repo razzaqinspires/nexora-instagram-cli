@@ -1372,3 +1372,26 @@ npm start
 1. Verifikasi post-merge CI run `51727653975`.
 2. Setelah siklus Autopilot lokal pengguna selesai, periksa `git status`, lalu fast-forward Termux ke `main` tanpa menghapus backup lokal.
 3. Uji `queue ready` dan jalur upload-now dengan fixture/dry-run atau tanpa session terlebih dahulu. Jangan kirim posting sungguhan saat smoke test; live upload hanya dengan konfirmasi eksplisit pengguna.
+
+## 25 Desember 2026 — Perbaikan pemilihan nomor job pada menu upload manual
+
+### Temuan runtime
+- Pengguna menjalankan `npm test` pada branch lokal `main`: 193/193 lulus.
+- Pada menu `Publishing Queue`, daftar menampilkan nomor urut `01..17`, tetapi prompt meminta UUID lengkap. Pengguna memasukkan `17`, lalu mengetik `PUBLISH NOW`; handler menolak karena menerima angka tersebut sebagai job ID, bukan UUID.
+- Ini ketidaksesuaian UX antara nomor urut yang ditampilkan dan input prompt, bukan kegagalan upload/Permission Gate. Tidak ada request manual yang dibuat dan tidak ada postingan dikirim karena validasi menolak perintah sebelum worker dimulai.
+
+### Perubahan di branch perbaikan
+- Branch: `fix/manual-upload-menu-index-selection`, dibuat dari `main`.
+- Menu interaktif sekarang menerima nomor urut 1..N atau UUID lengkap. Nomor dipetakan ke job pada daftar `QUEUED` yang sama dengan urutan sort `printReadyQueue`.
+- Daftar siap upload dan fungsi pencetakan memakai helper pengurutan yang sama; helper mengembalikan daftar terurut untuk resolusi pilihan.
+- Menu menampilkan UUID job terpilih sebelum meminta konfirmasi LIVE `PUBLISH NOW`.
+- Pilihan kosong atau tidak valid tidak mengubah queue. Konfirmasi selain `PUBLISH NOW` membatalkan tanpa membuat mailbox request.
+- Perintah CLI langsung `queue upload-now <full-job-id> --confirm` tetap mensyaratkan UUID lengkap; tidak ada perubahan pada Permission Gate, worker, scheduler lock, atau mutex.
+- Ditambahkan integration test dengan queue dan request directory terisolasi: memilih `1` harus menampilkan UUID yang benar, lalu `CANCEL` memastikan tidak ada request atau perubahan status.
+- **Tertunda:** GitHub Actions dan verifikasi runtime setelah PR. Tidak ada upload Instagram nyata dijalankan.
+
+### File perubahan
+- `src/cli.js`
+- `tests/interactive-menu.integration.test.js`
+- `README.md`
+- `PROJECT_STATE.md`
