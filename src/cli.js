@@ -76,6 +76,7 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
       let didSpawn = false;
       let settled = false;
       let workerPidRegistrationError = null;
+      let forceKillTimer = null;
       child.once('spawn', () => {
         didSpawn = true;
         if (!Number.isSafeInteger(child.pid)) return;
@@ -85,6 +86,9 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
           }
         } catch (error) {
           workerPidRegistrationError = error;
+          child.kill('SIGTERM');
+          forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+          forceKillTimer.unref?.();
         }
       });
       child.once('error', (error) => {
@@ -95,6 +99,8 @@ async function runPythonAuth(action, args = [], extraEnv = {}) {
         if (!settled) { settled = true; reject(error); }
       });
       child.once('close', (code, signal) => {
+        if (!didSpawn) return;
+        if (forceKillTimer) clearTimeout(forceKillTimer);
         const exitCode = Number.isInteger(code) ? code : 1;
         print(`[PYTHON EXIT] action=${action} code=${exitCode} signal=${signal || 'none'}`);
         let cleanupError = null;
