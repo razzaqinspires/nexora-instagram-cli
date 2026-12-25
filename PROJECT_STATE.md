@@ -1403,18 +1403,20 @@ npm start
 ### Status
 - Branch: `feature/embedded-nexora-bridge`, dibuat dari branch default `main`.
 - Base main saat branch dibuat: `cc95af1e1f7a6940a613232ce36098f0fdb1274a`.
-- Perbandingan GitHub terakhir: **37 commit ahead, 0 behind**, 10 file berubah.
+- Perbandingan GitHub terakhir: **42 commit ahead, 0 behind**, 11 file berubah.
 - **Sedang dikerjakan:** expose command engine sebagai library yang dapat diimpor oleh aplikasi Node.js host.
 - **Belum digabung:** menunggu review, GitHub Actions, dan validasi integrasi pada Termux/host project.
 - Tidak ada checkout atau data lokal Termux pengguna yang diubah.
 
 ### Arsitektur
 - Tambah `src/bridge.js` sebagai satu gerbang publik (`createNexoraBridge`) dengan package entry point `.` dan `./bridge`.
+- Tambah `src/bridge.d.ts` dan field package `types` agar konsumen TypeScript mendapat tipe API.
 - `src/cli.js` import-safe: import tidak membuka Control Center, memuat `.env`, mengambil/menghapus token remote-control, membaca config runtime, memasang process exit listener, atau memulai HTTP listener.
 - CLI dan embedded bridge menggunakan dispatcher command yang sama; fitur tidak diimplementasikan dua kali.
 - Export `executeNexoraCommand(command, args, options)` menjalankan command dalam proses Node.js host, mengembalikan `ok/exitCode/data/logs/runId/durationMs`, dan mengirim log ke callback host.
 - Pemanggilan bridge diserialisasi karena dispatcher lama berbagi config, output sink, dan process state.
 - Output child Python diarahkan melalui callback logger saat embedded; mode CLI biasa tetap mewariskan output ke terminal.
+- Output sesi Node legacy yang didukung (restore/login/import/logout) juga memakai callback logger.
 - Embedded mode menolak menu interaktif, remote-control-server, dan worker Autopilot kontinu. Autopilot hanya status atau satu siklus; scheduler aplikasi host yang memanggil one-shot berkala.
 - Operasi Python CAA tetap dapat meluncurkan child process Python singkat; ini bukan server/service kedua dan tidak memerlukan `npm start`.
 - Path config dibatasi di bawah checkout NEXORA. Runtime config, queue, audit, session, dan download default berada di dalam folder vendor NEXORA.
@@ -1432,16 +1434,17 @@ npm start
 
 ### File perubahan
 - Baru: `src/bridge.js`
+- Baru: `src/bridge.d.ts`
 - Baru: `tests/embedded-bridge.test.js`
-- Baru: `LICENSE`
 - Baru: `python/tests/test_embedded_login_environment.py`
+- Baru: `LICENSE`
 - Ubah: `src/cli.js`, `src/instagram-session.js`, `python/nexora_instagram_auth/cli.py`, `package.json`, `README.md`, `PROJECT_STATE.md`.
 
 ### Tes yang ditambahkan
 - Import `src/cli.js` pada proses Node baru tidak memulai Control Center dan tidak mengambil alih `NEXORA_CONFIG_PATH` milik host.
 - Bridge menjalankan `queue ready`, mengembalikan data, dan meneruskan log ke callback host.
 - Pemanggilan concurrent diserialisasi dan log tiap command tetap terisolasi.
-- Publikasi, permission grant, dan Permission Gate bypass ditolak secara default.
+- Publikasi, permission grant, dan Permission Gate bypass ditolak secara default. Permission grant hanya berjalan setelah explicit host consent dan harus menyertakan evidence/approvedBy.
 - Worker kontinu dan command server kedua ditolak.
 - `close()` menonaktifkan bridge tanpa menghapus config/runtime data.
 - Tes Python menguji login non-interaktif tanpa username/password, tanpa kode 2FA, dan penggunaan kode dari secret environment. `perform_login` dimock; tidak menghubungi Instagram.
@@ -1451,10 +1454,10 @@ npm start
 - Host memasang NEXORA sebagai git submodule di `vendor/nexora-instagram-cli`, lalu menginstall local file dependency.
 - Host mengimpor `createNexoraBridge` dan memakai logger/HTTP routes milik host sendiri.
 - Tidak ada `npm start`, proses server NEXORA kedua, atau HTTP listener tambahan.
-- Contoh penggunaan, method map, batas keamanan, dependencies Python, dan data storage dijelaskan pada bagian Embedded Bridge di `README.md`.
+- Contoh penggunaan, method map, TypeScript declarations, batas keamanan, dependencies Python, dan data storage dijelaskan pada bagian Embedded Bridge di `README.md`.
 
 ### Verifikasi
-- Static review GitHub: branch 37 commit ahead, 0 behind dari main; diff berisi 10 file.
+- Static review GitHub: branch 42 commit ahead, 0 behind dari main; diff berisi 11 file.
 - GitHub Actions belum dijalankan sampai PR dibuat. **Belum mengklaim** `npm run check`, `npm test`, atau Python test suite sudah lulus.
 - Lingkungan kerja ini tidak dapat mengakses GitHub melalui clone lokal karena kegagalan resolusi DNS; local test belum dilakukan.
 - CI PR wajib memvalidasi syntax, seluruh Node tests, Python 3.11/3.12/3.13 matrix, dan dependency audit sebelum merge.
