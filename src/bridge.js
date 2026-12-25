@@ -80,7 +80,7 @@ export function createNexoraBridge(options = {}) {
     if (typeof callOptions !== 'object' || callOptions === null || Array.isArray(callOptions)) {
       throw new TypeError('callOptions harus berupa object.');
     }
-    const effectiveLogger = callOptions.logger ?? logger;
+    const effectiveLogger = callOptions.logger ?? logger ?? undefined;
     try {
       return await executeNexoraCommand(command, args, {
         configPath: callOptions.configPath ?? configPath,
