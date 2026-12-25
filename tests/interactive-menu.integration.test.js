@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { scheduleNextSlot } from '../src/instagram-scheduler.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'src', 'cli.js');
@@ -169,6 +170,11 @@ test('interactive manual upload accepts the displayed queue number and resolves 
   config.scheduler.manualPublishRequestDir = relative(requestDir);
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
   const jobId = randomUUID();
+  const slot = scheduleNextSlot(Date.now(), [], {
+    timeZone: config.scheduler.timeZone,
+    slots: config.scheduler.slots,
+    windowMinutes: config.scheduler.windowMinutes
+  });
   fs.writeFileSync(queuePath, JSON.stringify({
     schemaVersion: 2,
     jobs: [{
@@ -176,11 +182,10 @@ test('interactive manual upload accepts the displayed queue number and resolves 
       url: 'https://www.instagram.com/reel/NexoraMenuSelectionFixture/',
       title: 'Manual selection fixture',
       status: 'queued',
-      date: '2026-12-30',
-      time: '18:00',
-      timeZone: 'Asia/Jakarta',
-      scheduledAt: Date.now() + 60 * 60_000,
-      attempts: 0
+      rawFile: 'downloads/instagram/manual-selection-raw.mp4',
+      editedFile: 'downloads/instagram/manual-selection-edited.mp4',
+      attempts: 0,
+      ...slot
     }],
     updatedAt: new Date().toISOString()
   }, null, 2));
