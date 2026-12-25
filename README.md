@@ -835,10 +835,18 @@ npm run autopilot
 Perintah tambahan:
 
 ```bash
-npm run autopilot:once      # satu siklus discovery + proses slot yang sudah jatuh tempo
-npm run queue               # tampilkan antrean terjadwal
+npm run autopilot:once                         # satu siklus discovery + proses slot yang sudah jatuh tempo
+npm run queue                                  # tampilkan seluruh antrean
+node src/cli.js queue ready                    # tampilkan job QUEUED yang siap dipilih
+node src/cli.js queue upload-now <FULL_JOB_ID> --confirm
 node src/cli.js autopilot --status
 ```
+
+**Upload manual dari jadwal:** jalankan `queue ready`, salin UUID job berstatus `QUEUED`, lalu gunakan `queue upload-now <FULL_JOB_ID> --confirm`. Perintah ini memajukan satu job terpilih menjadi due sekarang; ia tidak mengganti URL, file, caption, atau jadwal yang tersimpan. `pending_approval`, `needs_review`, `uploading`, dan job yang sudah selesai tidak dapat dipilih.
+
+Permintaan ditulis sebagai file mailbox atomik di `scheduler.manualPublishRequestDir`. Hanya proses Autopilot yang memegang `scheduler.lockFile` yang boleh mengubah publishing queue. Jika worker sudah aktif, permintaan menunggu polling worker berikutnya (default 30 detik, atau setelah operasi aktif selesai). Jika belum ada worker, CLI menjalankan satu siklus queue-only yang dibatasi ke UUID terpilih, sehingga job due lain tidak ikut dipublikasikan oleh perintah tersebut.
+
+Aksi ini tetap menjalankan pemeriksaan Permission Gate, file/path/video, session, upload configuration, dan Instagram session mutex. Konfirmasi `--confirm` atau `PUBLISH NOW` berarti persetujuan eksplisit untuk publikasi nyata saat itu juga. Tidak ada bypass izin otomatis.
 
 ### Konfigurasi jadwal
 
@@ -852,7 +860,8 @@ node src/cli.js autopilot --status
   "pollIntervalSeconds": 30,
   "maxRetries": 5,
   "queueFile": "./data/publishing-queue.json",
-  "lockFile": "./data/autopilot.lock"
+  "lockFile": "./data/autopilot.lock",
+  "manualPublishRequestDir": "./data/manual-publish-requests"
 }
 ```
 
@@ -863,6 +872,7 @@ node src/cli.js autopilot --status
 - Jika proses mati ketika request upload sedang berlangsung, job ditandai `needs_review` saat aplikasi dijalankan kembali. Status Instagram perlu diperiksa sebelum mengulang agar tidak membuat posting duplikat.
 - Jika terminal mati dan kembali aktif saat jendela slot yang sama masih terbuka, job dapat diproses segera. Jika seluruh jendela itu sudah lewat, job dipindahkan ke slot kosong berikutnya. Sistem tidak memborong semua jadwal yang terlewat dalam satu waktu.
 - Lock file mencegah dua instance autopilot berjalan bersamaan. Riwayat URL hanya ditandai selesai setelah upload sukses.
+- Permintaan upload-now tidak menulis queue dari proses CLI kedua. Worker pemegang lock yang menerapkan permintaan, menyimpan UUID request pada job sebelum mengarsipkannya, lalu memprioritaskan job tersebut. Jika upload gagal sebelum request publikasi dimulai, percobaan manual tidak diulang otomatis; job kembali ke jadwal standar. Jika Permission Gate menahan job, request manual dihapus saat job dipindahkan ke `pending_approval` agar approval berikutnya tidak memicu upload diam-diam.
 
 **Verifikasi v1.13.7 sebelum penambahan fallback:** `npm run check` berhasil dan pengguna melaporkan 80/80 unit test Node lulus. Rilis v1.14.0 menambahkan CI Python 3.11/3.12/3.13 untuk tes offline; login dan upload nyata tetap memerlukan pengujian akun secara manual.
 

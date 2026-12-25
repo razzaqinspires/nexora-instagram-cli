@@ -1332,3 +1332,38 @@ npm start
 - **Tertunda:** verifikasi runtime Saved Reels watcher dan integrasi sesi dengan aktivitas Autopilot yang sudah berjalan.
 - **Permintaan fitur berikutnya:** tampilkan daftar job/slot jadwal yang sudah siap di-upload, lalu sediakan aksi manual untuk memilih satu job dan memajukan waktu eksekusinya menjadi sekarang. Aksi ini hanya melewati waktu tunggu jadwal; tidak boleh melewati Permission Gate, validasi media, deduplikasi, pemeriksaan akun/sesi, atau serialisasi mutex. Cegah job yang sama diambil scheduler dan aksi manual secara bersamaan.
 - Tidak ada file backup lokal, data queue, session, kredensial, atau `.env` yang dihapus/diubah.
+
+
+## 25 Desember 2026 — Manual upload terpilih dari Publishing Queue
+
+### Status
+- Branch implementasi: `feature/manual-scheduled-upload`, dibuat dari `main` setelah merge Session Manager + Mutex.
+- **Sedang dikerjakan:** daftar job `QUEUED` yang dapat dipilih dan permintaan upload-now untuk satu UUID.
+- **Tertunda:** CI PR, review runtime, dan pengujian Termux. Belum ada upload Instagram sungguhan yang dijalankan.
+
+### Perilaku yang ditambahkan
+- `node src/cli.js queue ready` menampilkan job berstatus `QUEUED`, jadwal, judul, dan UUID lengkap. Status lain seperti `pending_approval` dan `needs_review` ditampilkan sebagai jumlah yang tidak eligible.
+- `node src/cli.js queue upload-now <full-job-id> --confirm` membuat permintaan manual atomik untuk tepat satu job. Menu Publishing Queue menyediakan pilihan yang meminta konfirmasi teks `PUBLISH NOW`.
+- Jika worker Autopilot aktif, request mailbox menunggu polling worker berikutnya. Jika tidak ada worker aktif, CLI menjalankan queue-only one-shot terbatas ke UUID tersebut, bukan semua job due lain.
+- Mailbox berada pada `data/manual-publish-requests/` (konfigurasi: `scheduler.manualPublishRequestDir`). Proses CLI kedua tidak menulis langsung ke publishing queue; hanya worker pemegang scheduler lock yang menerapkan request dan menyimpannya sebelum mengarsipkan request.
+- Request manual diprioritaskan sebagai due-now tanpa mengubah slot jadwal asli saat menunggu. Request hanya diterima untuk job `QUEUED`; job approval/review/uploading tidak bisa dipilih.
+- Permission Gate, pemeriksaan file/path/video, session, opsi publikasi, dan Instagram Session Mutex tetap berlaku. Jika gate menahan job, request manual dibersihkan ketika status berubah menjadi `pending_approval`; approval berikutnya tidak memicu upload tersembunyi.
+- Jika upload gagal sebelum request publikasi dimulai, percobaan manual tidak diputar ulang terus-menerus. Job kembali ke antrean dengan slot rutin berikutnya dan metadata manual dihapus. Jika kegagalan ambigu, job masuk `needs_review`.
+
+### File berubah
+- Baru: `src/instagram-manual-publish.js`
+- Baru: `tests/instagram-manual-publish.test.js`
+- Baru: `tests/instagram-queue-manual-upload.integration.test.js`
+- Ubah: `src/cli.js`, `src/instagram-scheduler.js`, `tests/instagram-scheduler.test.js`, `config/config.example.json`, `package.json`, `README.md`, `PROJECT_STATE.md`.
+
+### Pengujian dan keselamatan
+- Unit test mailbox meliputi atomic request creation, apply + archive, idempotency, invalid target state, dan persist failure.
+- Scheduler tests mencakup pemilihan queued job yang diminta, prioritas request, validasi metadata, dan perlindungan slot tetap dari missed-slot reconciliation.
+- CLI integration test menggunakan konfigurasi, queue, permission store, history, scheduler lock, request directory, dan file video fixture terisolasi. Session dinonaktifkan untuk memastikan upload function berhenti sebelum request ke Instagram; tidak ada publikasi nyata.
+- **Belum terverifikasi:** eksekusi lokal test/syntax dan GitHub Actions pada branch fitur. CI akan dijalankan melalui pull request.
+- Semua file fixture menggunakan nama acak dan teardown hanya menghapus path fixture tersebut; tidak menyentuh queue, lock, session, backup, atau media produksi pengguna.
+
+### Langkah berikutnya
+1. Jalankan CI PR dan perbaiki setiap kegagalan.
+2. Setelah CI bersih, review perilaku dan merge terpisah ke `main`.
+3. Setelah siklus Autopilot lokal pengguna selesai, sinkronkan branch `main` di Termux dan lakukan smoke test tanpa publikasi nyata terlebih dahulu.

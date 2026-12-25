@@ -153,8 +153,18 @@ export function inspectDailySlots(now = Date.now(), jobs = [], {
 }
 
 export function getDueJobs(jobs = [], now = Date.now()) {
-  return jobs.filter(job => job.status === 'queued' && Number(job.scheduledAt) <= now)
-    .sort((a, b) => Number(a.scheduledAt) - Number(b.scheduledAt));
+  return jobs.filter(job => {
+    if (job.status !== 'queued') return false;
+    const requestedAt = Date.parse(job.manualPublishRequestedAt || '');
+    const manuallyRequested = typeof job.manualPublishRequestId === 'string'
+      && Number.isFinite(requestedAt) && requestedAt <= now;
+    return Number(job.scheduledAt) <= now || manuallyRequested;
+  }).sort((a, b) => {
+    const aManual = Number.isFinite(Date.parse(a.manualPublishRequestedAt || ''));
+    const bManual = Number.isFinite(Date.parse(b.manualPublishRequestedAt || ''));
+    if (aManual !== bManual) return aManual ? -1 : 1;
+    return Number(a.scheduledAt) - Number(b.scheduledAt);
+  });
 }
 
 export function getUpcomingJobs(jobs = []) {
@@ -167,6 +177,10 @@ export function rescheduleMissedJobs(jobs = [], now = Date.now(), options = {}) 
   const window = (options.windowMinutes ?? 120) * 60_000;
   for (const job of updated) {
     if (job.status !== 'queued') continue;
+    const manualRequestAt = Date.parse(job.manualPublishRequestedAt || '');
+    if (typeof job.manualPublishRequestId === 'string' && Number.isFinite(manualRequestAt) && manualRequestAt <= now) {
+      continue; // An explicit manual request takes precedence over routine missed-slot reconciliation.
+    }
     const slotAt = Number.isFinite(Number(job.slotAt))
       ? Number(job.slotAt)
       : (job.date && job.time ? zonedDateTimeToEpoch(job.date, job.time, job.timeZone || options.timeZone || 'Asia/Jakarta') : Number(job.scheduledAt));
@@ -249,6 +263,14 @@ export function validatePublishingQueue(data, { windowMinutes = 120, slots = ['0
     }
     if (job.manualSchedule !== undefined && typeof job.manualSchedule !== 'boolean') throw new Error(`${label} memiliki penanda manualSchedule yang tidak valid.`);
     if (job.preserveFiles !== undefined && typeof job.preserveFiles !== 'boolean') throw new Error(`${label} memiliki penanda preserveFiles yang tidak valid.`);
+    if (job.manualPublishRequestId !== undefined || job.manualPublishRequestedAt !== undefined) {
+      if (typeof job.manualPublishRequestId !== 'string'
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(job.manualPublishRequestId)
+        || typeof job.manualPublishRequestedAt !== 'string'
+        || !Number.isFinite(Date.parse(job.manualPublishRequestedAt))) {
+        throw new Error(`${label} memiliki metadata permintaan upload manual yang tidak valid.`);
+      }
+    }
     if (!isValidDateKey(job.date) || typeof job.time !== 'string' || !SLOT_PATTERN.test(job.time)) throw new Error(`${label} memiliki tanggal atau waktu slot yang tidak valid.`);
     if (job.slotKey !== `${job.date}@${job.time}`) throw new Error(`${label} memiliki slotKey yang tidak cocok dengan tanggal/waktunya.`);
     if (job.manualSchedule !== true && !configuredSlots.includes(job.time)) throw new Error(`${label} menggunakan slot ${job.time} yang tidak ada dalam konfigurasi saat ini.`);
