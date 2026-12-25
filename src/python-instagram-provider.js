@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { withInstagramSessionLock } from './instagram-session-lock.js';
 
 const RESULT_PREFIX = 'NEXORA_RESULT:';
 const UPLOAD_STARTED_MARKER = 'NEXORA_UPLOAD_REQUEST_STARTED';
@@ -20,13 +21,31 @@ function pythonCandidates(root, environment = process.env) {
  * Run one authenticated Instagram operation through the same instagrapi CAA
  * session used for login. Session material is never passed on the command line.
  */
-export async function runPythonInstagram(action, args, {
+export async function runPythonInstagram(action, args, options = {}) {
+  const root = options.root;
+  if (!root) throw new TypeError('Project root is required.');
+  const operation = options.operation || action;
+  const timeoutMs = options.timeoutMs ?? 300_000;
+  return withInstagramSessionLock(
+    root,
+    'Python CAA: ' + operation,
+    () => runPythonInstagramUnlocked(action, args, options),
+    {
+      timeoutMs: options.lockTimeoutMs ?? Math.max(45 * 60 * 1000, timeoutMs + 60_000),
+      onWait: ({ owner, waitedMs }) => console.warn(
+        '[IG SESSION LOCK] Menunggu ' + (owner?.operation || 'operasi lain')
+        + ' · PID ' + (owner?.pid || '?') + ' · ' + Math.ceil(waitedMs / 1000) + ' detik.'
+      )
+    }
+  );
+}
+
+async function runPythonInstagramUnlocked(action, args, {
   root,
   timeoutMs = 300_000,
   env = {},
   operation = action
 } = {}) {
-  if (!root) throw new TypeError('Project root is required.');
   const script = path.join(root, 'python', 'auth_fallback.py');
   if (!fs.existsSync(script)) throw new Error('Python Instagram service entry point is missing.');
   if (!Array.isArray(args) || args.some(value => typeof value !== 'string')) {
@@ -49,15 +68,15 @@ export async function runPythonInstagram(action, args, {
       let stdout = '';
       let stderr = '';
       let settled = false;
+      let timeoutError = null;
+      let forceKillTimer = null;
       const timer = setTimeout(() => {
+        timeoutError = new Error(`${operation} timed out after ${timeoutMs} ms. Check Instagram before retrying if publication may have started.`);
+        timeoutError.code = 'ETIMEDOUT';
+        timeoutError.publishRequestStarted = action === 'upload' && stdout.includes(UPLOAD_STARTED_MARKER);
         child.kill('SIGTERM');
-        const error = new Error(`${operation} timed out after ${timeoutMs} ms. Check Instagram before retrying if publication may have started.`);
-        error.code = 'ETIMEDOUT';
-        error.publishRequestStarted = action === 'upload' && stdout.includes(UPLOAD_STARTED_MARKER);
-        if (!settled) {
-          settled = true;
-          reject(error);
-        }
+        forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+        forceKillTimer.unref?.();
       }, timeoutMs);
       timer.unref?.();
 
@@ -73,6 +92,7 @@ export async function runPythonInstagram(action, args, {
       });
       child.once('error', error => {
         clearTimeout(timer);
+        if (forceKillTimer) clearTimeout(forceKillTimer);
         if (error.code === 'ENOENT') resolve({ missing: true, error });
         else if (!settled) {
           settled = true;
@@ -81,9 +101,11 @@ export async function runPythonInstagram(action, args, {
       });
       child.once('close', code => {
         clearTimeout(timer);
+        if (forceKillTimer) clearTimeout(forceKillTimer);
         if (!settled) {
           settled = true;
-          resolve({ code: Number.isInteger(code) ? code : 1, stdout, stderr });
+          if (timeoutError) reject(timeoutError);
+          else resolve({ code: Number.isInteger(code) ? code : 1, stdout, stderr });
         }
       });
     });
