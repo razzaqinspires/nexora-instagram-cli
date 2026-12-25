@@ -18,7 +18,7 @@ function createBridgeFixture(t) {
   const lockPath = path.join(dataDir, `.embedded-bridge-lock-${suffix}.json`);
   const requestDir = path.join(dataDir, `.embedded-bridge-requests-${suffix}`);
   const historyPath = path.join(dataDir, `.embedded-bridge-history-${suffix}.json`);
-  const permissionPath = path.join(dataDir, `.embedded-bridge-permissions-${suffix}.json');
+  const permissionPath = path.join(dataDir, `.embedded-bridge-permissions-${suffix}.json`);
   const auditPath = path.join(dataDir, `.embedded-bridge-audit-${suffix}.jsonl`);
   const relative = file => path.relative(ROOT, file).split(path.sep).join('/');
   const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'config.example.json'), 'utf8'));
