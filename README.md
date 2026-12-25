@@ -73,7 +73,7 @@ Metode programmatic yang tersedia:
 
 - `nexora.execute(command, args, options)` atau `nexora.run(...)`: dispatcher untuk command NEXORA non-interaktif.
 - `nexora.search(query, { type })`: pencarian mengembalikan data ke host; tidak memunculkan prompt pilih-hasil.
-- `nexora.auth.status()`, `verify()`, `diagnose()`, `pythonStatus()`, `pythonDiagnose()`.
+- `nexora.auth.status()`, `verify()`, `diagnose()`, `pythonStatus()`, `pythonDiagnose()`. `pythonLogin({ username, twoFactor, loadEnvFile })` tersedia untuk setup non-interaktif dengan secret environment; jangan masukkan password ke argumen command.
 - `nexora.permission.status()`, `enable()`, `approve()`, `revoke()`; `disable()` memerlukan `allowPermissionBypass: true`.
 - `nexora.queue.ready()`, `status()`, `add()`, `approve()`, `reject()`, `uploadNow()`.
 - `nexora.media.download()` dan `upload()`.
@@ -96,7 +96,7 @@ await nexora.autopilot.liveOnce({ confirmPublish: true });
 await nexora.media.download(reelUrl);
 ```
 
-Jangan meneruskan `confirmPublish: true` hanya karena request API diterima. Hubungkan flag tersebut dengan otorisasi aplikasi host dan aksi konfirmasi pengguna. Permission Gate, pemeriksaan media, deduplikasi, scheduler lock, dan Instagram Session Mutex tetap berjalan. Bypass Permission Gate juga memerlukan opsi eksplisit dan tetap dicatat ke audit lokal.
+Jangan meneruskan `confirmPublish: true` hanya karena request API diterima. Hubungkan flag tersebut dengan otorisasi aplikasi host dan aksi konfirmasi pengguna. Permission Gate, pemeriksaan media, deduplikasi, scheduler lock, dan Instagram Session Mutex tetap berjalan. Bypass Permission Gate juga memerlukan opsi eksplisit dan tetap dicatat ke audit lokal. Endpoint aplikasi host wajib menerapkan autentikasi dan otorisasi sendiri; bridge bukan middleware keamanan HTTP. Lindungi terutama `permission.approve`, `permission.disable`, `queue.approve`, `queue.uploadNow`, dan seluruh operasi upload.
 
 ### 5. Batas runtime dan penyimpanan
 
@@ -1044,3 +1044,6 @@ API menggunakan bearer token, batas ukuran request, rate limiting, antrean job t
 
 **Peringatan operasi:** tindakan `permission.disable` melewati pemeriksaan izin per-Reel lokal sesuai owner override yang sudah ada, sedangkan `autopilot.live-once` dapat memublikasikan job yang memenuhi syarat. Gunakan hanya untuk konten milik sendiri atau yang sudah memiliki izin publikasi. Menonaktifkan gate bukan bukti persetujuan kreator. Setiap penggunaan bypass tetap dicatat oleh audit lokal NEXORA.
 
+## License
+
+NEXORA source code is licensed under the MIT License. See [LICENSE](./LICENSE). The `private: true` package flag prevents accidental npm publishing; local Git/submodule integration remains supported.
