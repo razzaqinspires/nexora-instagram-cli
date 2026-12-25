@@ -123,11 +123,11 @@ export function createNexoraBridge(options = {}) {
   const permission = Object.freeze({
     status: () => execute('permission', ['status']),
     enable: () => execute('permission', ['enable']),
-    disable: ({ allowPermissionBypass = false } = {}) => {
+    disable: async ({ allowPermissionBypass = false } = {}) => {
       requireConfirmation(allowPermissionBypass, 'menonaktifkan Permission Gate');
       return execute('permission', ['disable'], { allowPublishing: true });
     },
-    approve: (url, { evidence, approvedBy, allowPermissionGrant = false } = {}) => {
+    approve: async (url, { evidence, approvedBy, allowPermissionGrant = false } = {}) => {
       requireConfirmation(allowPermissionGrant, 'memberi izin kepada NEXORA untuk memproses dan memublikasikan Reel ini');
       if (typeof evidence !== 'string' || !evidence.trim() || typeof approvedBy !== 'string' || !approvedBy.trim()) {
         throw new NexoraBridgeError('Permission approval memerlukan evidence dan approvedBy yang tidak kosong.');
@@ -144,7 +144,7 @@ export function createNexoraBridge(options = {}) {
     list: () => execute('queue', []),
     ready: () => execute('queue', ['ready']),
     status: () => execute('queue', ['--status']),
-    add: (job, { confirmPublish = false } = {}) => {
+    add: async (job, { confirmPublish = false } = {}) => {
       requireConfirmation(confirmPublish, 'menambahkan jadwal publikasi');
       if (!job || typeof job !== 'object') throw new TypeError('job harus berupa object.');
       const args = [
@@ -158,12 +158,12 @@ export function createNexoraBridge(options = {}) {
       if (job.keepFiles === true) args.push('--keep-files');
       return execute('queue', args, { allowPublishing: true });
     },
-    approve: (jobId, { confirmPublish = false } = {}) => {
+    approve: async (jobId, { confirmPublish = false } = {}) => {
       requireConfirmation(confirmPublish, 'menyetujui job yang dapat dipublikasikan pada jadwalnya');
       return execute('queue', ['approve', String(jobId || '')], { allowPublishing: true });
     },
     reject: jobId => execute('queue', ['reject', String(jobId || '')]),
-    uploadNow: (jobId, { confirmPublish = false } = {}) => {
+    uploadNow: async (jobId, { confirmPublish = false } = {}) => {
       requireConfirmation(confirmPublish, 'mengunggah job terpilih sekarang');
       if (!UUID_PATTERN.test(String(jobId || ''))) {
         throw new NexoraBridgeError('uploadNow memerlukan UUID job lengkap, bukan nomor urut daftar.');
@@ -173,7 +173,7 @@ export function createNexoraBridge(options = {}) {
   });
 
   const media = Object.freeze({
-    download: (url, { caption, cover, upload = false, confirmPublish = false } = {}) => {
+    download: async (url, { caption, cover, upload = false, confirmPublish = false } = {}) => {
       const args = [String(url || '')];
       if (upload) {
         requireConfirmation(confirmPublish, 'mengunggah hasil download ke Instagram');
@@ -185,7 +185,7 @@ export function createNexoraBridge(options = {}) {
       appendOption(args, '--cover', cover);
       return execute('download', args, { allowPublishing: upload && confirmPublish });
     },
-    upload: (file, { caption, cover, confirmPublish = false } = {}) => {
+    upload: async (file, { caption, cover, confirmPublish = false } = {}) => {
       requireConfirmation(confirmPublish, 'mengunggah media lokal ke Instagram');
       const args = [String(file || ''), '--yes'];
       appendOption(args, '--caption', caption);
@@ -198,11 +198,11 @@ export function createNexoraBridge(options = {}) {
     status: () => execute('autopilot', ['--status']),
     dryRunOnce: () => execute('autopilot', ['--dry-run', '--once']),
     dryRun: () => execute('autopilot', ['--dry-run', '--once']),
-    liveOnce: ({ confirmPublish = false } = {}) => {
+    liveOnce: async ({ confirmPublish = false } = {}) => {
       requireConfirmation(confirmPublish, 'menjalankan Autopilot LIVE satu kali');
       return execute('autopilot', ['--once'], { allowPublishing: true });
     },
-    queueOnce: ({ confirmPublish = false } = {}) => {
+    queueOnce: async ({ confirmPublish = false } = {}) => {
       requireConfirmation(confirmPublish, 'menjalankan worker antrean LIVE satu kali');
       return execute('autopilot', ['--queue-only', '--once'], { allowPublishing: true });
     }
@@ -216,7 +216,7 @@ export function createNexoraBridge(options = {}) {
 
   const config = Object.freeze({
     show: () => execute('config', []),
-    set: (key, value, { allowPublishingChanges = false } = {}) => {
+    set: async (key, value, { allowPublishingChanges = false } = {}) => {
       if (['permission.enabled', 'publish.enabled', 'download.uploadAfterDownload', 'scheduler.enabled'].includes(key)) {
         requireConfirmation(allowPublishingChanges, 'mengubah pengaturan yang memengaruhi publikasi');
       }
