@@ -3366,14 +3366,17 @@ async function dispatchCommand(command, args, config, { interactive = true } = {
       return true;
     });
     if (!urls.length) throw new Error('Gunakan: node src/cli.js download <instagram-url> [--no-upload]');
-    for (const url of urls) await downloadOne(url, config, {
-      requested: uploadAfterDownload,
-      disabled: disableAutoUpload,
-      caption,
-      coverPath,
-      yes
-    });
-    return;
+    const downloaded = [];
+    for (const url of urls) {
+      downloaded.push(await downloadOne(url, config, {
+        requested: uploadAfterDownload,
+        disabled: disableAutoUpload,
+        caption,
+        coverPath,
+        yes
+      }));
+    }
+    return downloaded;
   }
   if (command === 'upload') {
     const yes = args.includes('--yes');
@@ -3385,13 +3388,12 @@ async function dispatchCommand(command, args, config, { interactive = true } = {
       && !(captionIndex >= 0 && index === captionIndex + 1)
       && !(coverIndex >= 0 && index === coverIndex + 1));
     if (!filePath) throw new Error('Gunakan: node src/cli.js upload <file-video> [--caption "teks"] [--cover cover.jpg]');
-    await publishDownloadedFiles([filePath], config, {
+    return publishDownloadedFiles([filePath], config, {
       requested: true,
       caption,
       coverPath,
       yes
     });
-    return;
   }
   if (command === 'search') {
     if (!args.length) throw new Error('Gunakan: node src/cli.js search <keyword>');
