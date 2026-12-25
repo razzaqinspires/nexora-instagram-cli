@@ -1243,7 +1243,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } 
       print(`[MANUAL UPLOAD ${result.outcome.toUpperCase()}] ${subject} · ${safeConsoleText(result.reason, 200)}`);
     }
   });
-  const due = getDueJobs(queue.data.jobs, now).filter(job => !onlyJobId || job.id === onlyJobId);
+  const due = getDueJobs(queue.data.jobs, Date.now()).filter(job => !onlyJobId || job.id === onlyJobId);
   for (const job of due) {
     let rawFile;
     let editedFile;
@@ -1764,7 +1764,7 @@ function printReadyQueue(queue, config) {
     });
   const pending = queue.data.jobs.filter(job => job.status === 'pending_approval').length;
   const review = queue.data.jobs.filter(job => job.status === 'needs_review').length;
-  print(`\\n[READY QUEUE] ${ready.length} job QUEUED dapat dipilih · zona waktu ${config.scheduler.timeZone}.`);
+  print(`\n[READY QUEUE] ${ready.length} job QUEUED dapat dipilih · zona waktu ${config.scheduler.timeZone}.`);
   if (!ready.length) print('Tidak ada job QUEUED yang siap dipilih.');
   ready.forEach((job, index) => {
     const requested = Number.isFinite(Date.parse(job.manualPublishRequestedAt || ''));
@@ -2815,7 +2815,7 @@ async function requestManualQueueUpload(args, config) {
     await runAutopilot(config, ['--queue-only', '--once', '--only-job', job.id]);
     print('[MANUAL UPLOAD] Worker satu-kali selesai. Periksa status queue untuk hasil akhir.');
   } catch (error) {
-    if (/Autopilot sudah berjalan dengan PID \\d+/.test(error.message)) {
+    if (/Autopilot sudah berjalan dengan PID \d+/.test(error.message)) {
       print(`[MANUAL UPLOAD QUEUED] Worker aktif (${safeConsoleText(error.message, 180)}). Job akan diperiksa pada polling worker berikutnya.`);
       return request;
     }
