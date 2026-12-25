@@ -1403,7 +1403,7 @@ npm start
 ### Status
 - Branch: `feature/embedded-nexora-bridge`, dibuat dari branch default `main`.
 - Base main saat branch dibuat: `cc95af1e1f7a6940a613232ce36098f0fdb1274a`.
-- Perbandingan GitHub terakhir: **46 commit ahead, 0 behind**, 11 file berubah.
+- Perbandingan GitHub: branch fitur berada di depan `main` dan tidak tertinggal commit; diff berisi 11 file.
 - **Sedang dikerjakan:** expose command engine sebagai library yang dapat diimpor oleh aplikasi Node.js host.
 - **Belum digabung:** menunggu review, GitHub Actions, dan validasi integrasi pada Termux/host project.
 - Tidak ada checkout atau data lokal Termux pengguna yang diubah.
@@ -1457,7 +1457,7 @@ npm start
 - Contoh penggunaan, method map, TypeScript declarations, batas keamanan, dependencies Python, dan data storage dijelaskan pada bagian Embedded Bridge di `README.md`.
 
 ### Verifikasi
-- Static review GitHub: branch 46 commit ahead, 0 behind dari main; diff berisi 11 file.
+- Static review GitHub: branch fitur berada di depan `main` dan tidak tertinggal commit; diff berisi 11 file.
 - GitHub Actions PR #16, run `51776258727`: **5/5 job sukses** setelah dua perbaikan hasil diagnosis CI awal.
 - Node.js 20 dan 22 masing-masing **201/201 tests**; `npm run check`, offline auth diagnostics, dan dependency audit sukses dengan **0 vulnerability**.
 - Python 3.11, 3.12, dan 3.13 masing-masing **52 tests OK**; `compileall` dan `pip check` sukses.
