@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -210,4 +211,34 @@ test('package root and bridge subpath expose the same SDK entry with TypeScript 
   assert.equal(packageJson.exports['.'].types, './src/bridge.d.ts');
   assert.equal(packageJson.exports['./bridge'].types, './src/bridge.d.ts');
   assert.equal(fs.existsSync(path.join(ROOT, packageJson.exports['.'].types)), true);
+});
+
+
+test('a separate host project can resolve the local NEXORA package root and bridge subpath', () => {
+  const hostRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nexora-sdk-host-consumer-'));
+  const packageLink = path.join(hostRoot, 'node_modules', 'nexora-instagram-cli');
+  fs.mkdirSync(path.dirname(packageLink), { recursive: true });
+
+  try {
+    fs.symlinkSync(ROOT, packageLink, process.platform === 'win32' ? 'junction' : 'dir');
+    const script = `
+      const root = await import('nexora-instagram-cli');
+      const bridge = await import('nexora-instagram-cli/bridge');
+      if (typeof root.createNexoraBridge !== 'function') process.exitCode = 1;
+      if (root.createNexoraBridge !== bridge.createNexoraBridge) process.exitCode = 1;
+      console.log('NEXORA_HOST_CONSUMER_OK:' + root.NEXORA_VERSION);
+    `;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: hostRoot,
+      encoding: 'utf8',
+      timeout: 10000,
+      env: { ...process.env, NO_COLOR: '1' }
+    });
+
+    assert.equal(result.error, undefined, result.error?.message);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /NEXORA_HOST_CONSUMER_OK:1\\.23\\.0/);
+  } finally {
+    fs.rmSync(hostRoot, { recursive: true, force: true });
+  }
 });
