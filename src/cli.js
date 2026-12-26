@@ -1924,36 +1924,33 @@ async function runIdleMode(config) {
   print('[IDLE NOTE] Jadwal upload dan worker antrean juga berhenti selama mode ini aktif.');
 
   const rl = createInterface({ input, output, crlfDelay: Infinity });
+  rl.setPrompt('nexora-idle> ');
   rl.on('SIGINT', () => {
-    print('\n[IDLE] Ctrl+C diterima; keluar dari IDLE MODE.');
+    print('\\n[IDLE] Ctrl+C diterima; keluar dari IDLE MODE.');
     rl.close();
   });
 
   try {
+    rl.prompt();
     for await (const rawLine of rl) {
       const command = rawLine.trim().toLowerCase();
+      if (['exit', 'quit', '0'].includes(command)) break;
       if (!command) {
         print('[IDLE] Menunggu perintah. Ketik help untuk bantuan.');
-        continue;
-      }
-      if (['exit', 'quit', '0'].includes(command)) break;
-      if (command === 'help') {
+      } else if (command === 'help') {
         print('[IDLE COMMANDS] refresh-reels (baca daftar Saved Reels sekarang), status (status antrean lokal), exit (keluar).');
-        continue;
-      }
-      if (command === 'status') {
+      } else if (command === 'status') {
         runAutopilot(config, ['--status']);
-        continue;
-      }
-      if (['refresh-reels', 'refresh reels', 'saved-reels refresh', 'reels refresh', 'check reels'].includes(command)) {
+      } else if (['refresh-reels', 'refresh reels', 'saved-reels refresh', 'reels refresh', 'check reels'].includes(command)) {
         try {
           await refreshSavedReels(config);
         } catch (error) {
           print('[IDLE ERROR] ' + safeConsoleText(error.message || error, 500));
         }
-        continue;
+      } else {
+        print('[IDLE] Perintah tidak dikenal. Ketik help.');
       }
-      print('[IDLE] Perintah tidak dikenal. Ketik help.');
+      if (!rl.closed) rl.prompt();
     }
   } finally {
     rl.close();
