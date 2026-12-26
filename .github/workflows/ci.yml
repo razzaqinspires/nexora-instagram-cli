@@ -28,6 +28,8 @@ jobs:
         run: npm run check
       - name: TypeScript SDK consumer contract
         run: npm run check:types
+      - name: External host submodule/package integration
+        run: npm run test:embedded-host
       - name: Unit tests
         run: npm test
       - name: Offline authentication diagnostics

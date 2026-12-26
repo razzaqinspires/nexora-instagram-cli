@@ -119,6 +119,23 @@ Jangan meneruskan `confirmPublish: true` hanya karena request API diterima. Hubu
 - Proses login awal pada embedded mode tidak membuka prompt TTY. Sediakan secret `IG_USERNAME`, `IG_PASSWORD`, dan opsional `IG_VERIFICATION_CODE` melalui secret manager/environment host; bila `loadEnvFile: true`, bridge juga memuat `.env` lokal di checkout NEXORA dan nilainya menetap pada environment proses host. Login legacy Node yang dapat meminta challenge TTY hanya tersedia dari CLI interaktif. Bridge tidak menyimpan password atau kode 2FA pada argumen command.
 - `nexora.close()` / `dispose()` hanya menonaktifkan instance bridge. Ia tidak menghentikan server host, tidak menghapus data, dan tidak melakukan logout.
 
+## Contoh aplikasi host satu-server
+
+Repository ini sekarang menyertakan contoh host runnable di `examples/embedded-host/`. Contoh menggunakan Node `http` bawaan, mengimpor `createNexoraBridge` melalui package name, dan tetap memakai satu server milik host. Tidak ada `npm start` NEXORA kedua.
+
+Panduan lengkap: [examples/embedded-host/README.md](./examples/embedded-host/README.md).
+
+Pemasangan submodule dari repository aplikasi host:
+
+```bash
+git submodule add https://github.com/razzaqinspires/nexora-instagram-cli.git vendor/nexora-instagram-cli
+git submodule update --init --recursive
+npm pkg set "dependencies.nexora-instagram-cli=file:vendor/nexora-instagram-cli"
+npm install
+```
+
+Smoke test host menguji instalasi dependency lokal `file:vendor/nexora-instagram-cli`, proses server host, bearer authentication, pembacaan queue, dan status auth lokal. Jalankan dari root repository NEXORA dengan `npm run test:embedded-host`. Tes ini tidak menghubungi Instagram untuk login, tidak mengunduh media, dan tidak memublikasikan konten.
+
 ## Interactive Control Center, panduan kontekstual, dan worker
 
 Jalankan `npm start` atau `node src/cli.js` untuk membuka Control Center. Sepuluh kategori utama tetap dipertahankan. Ketik `?` pada prompt utama untuk panduan lengkap, atau ketik `?` pada prompt submenu untuk melihat petunjuk kategori tersebut tanpa meninggalkan submenu. Setiap aksi satu-kali akan mengembalikan proses ke Control Center; pilih `0` untuk keluar dari aplikasi.

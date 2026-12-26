@@ -26,7 +26,8 @@
     "autopilot:dry-run": "node src/cli.js autopilot --dry-run",
     "autopilot:dry-run:once": "node src/cli.js autopilot --dry-run --once",
     "remote-control:server": "node src/cli.js remote-control-server",
-    "check:types": "npx --yes --package typescript@5.9.3 -- tsc --project tests/fixtures/embedded-sdk-consumer/tsconfig.json"
+    "check:types": "npx --yes --package typescript@5.9.3 -- tsc --project tests/fixtures/embedded-sdk-consumer/tsconfig.json",
+    "test:embedded-host": "node examples/embedded-host/smoke.mjs"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

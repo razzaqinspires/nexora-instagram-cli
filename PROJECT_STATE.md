@@ -1578,3 +1578,43 @@ npm start
 - **Tertunda:** validasi runtime di Termux/Android, termasuk penentuan `NEXORA_PYTHON`, Python dependencies, FFmpeg/ffprobe, dan lokasi runtime storage.
 - **Belum dilakukan:** login Instagram, download, atau publikasi nyata melalui embedded bridge.
 - Jangan menjalankan publikasi sungguhan dalam smoke test. Pengujian upload hanya boleh dilakukan atas permintaan eksplisit dan dengan konfirmasi.
+
+## 26 Desember 2026 — Embedded host single-server starter
+
+### Status
+- Branch: `feature/embedded-host-starter`, dibuat dari `main` commit `8b7ba28808d9e9b07ed91fb5de3b4037d2301aba`.
+- GitHub compare saat dicatat: **10 commit ahead, 0 behind**, 8 file berubah sebelum pembaruan state.
+- **Sedang dikerjakan:** contoh aplikasi host runnable untuk integrasi lokal via Git submodule/file dependency.
+- **Belum digabung:** menunggu GitHub Actions dan review.
+- Tidak ada perubahan pada checkout Termux atau data runtime lokal pengguna.
+
+### Implementasi
+- Tambah `examples/embedded-host/server.mjs` sebagai aplikasi host Node.js memakai modul bawaan `node:http`; tidak memakai Express atau server NEXORA kedua.
+- Server host mengimpor `createNexoraBridge` dari nama package `nexora-instagram-cli`.
+- Endpoint read-only: `/health`, `/api/nexora/queue/ready`, `/api/nexora/auth/status`, dan `/api/nexora/doctor`.
+- Endpoint NEXORA memerlukan bearer token host minimal 32 byte; perbandingan memakai SHA-256 hash berukuran tetap dan `timingSafeEqual`.
+- Bind default `127.0.0.1`; response JSON menerapkan `no-store`, `nosniff`, dan request timeout.
+- Starter tidak menyediakan endpoint upload, LIVE Autopilot, permission grant, atau Permission Gate bypass.
+- Tambah contoh package manifest dengan local submodule dependency `file:vendor/nexora-instagram-cli`, contoh environment, dan README instalasi/clone/upgrade.
+- Tambah `npm run test:embedded-host`: smoke test membangun host sementara di luar checkout, memasang symlink pada lokasi submodule, menjalankan `npm install` lokal, menyalakan satu proses server host, menguji health, bearer auth, queue ready, dan status auth lokal.
+- Fixture runtime memakai UUID acak, memeriksa path collision sebelum menulis, memakai config khusus, dan hanya membersihkan file/folder milik fixture. Tidak menghapus config, session, queue, backup, atau data pengguna.
+- CI Node 20/22 menjalankan smoke test host setelah TypeScript contract test.
+- Dokumentasi root README menautkan contoh host satu-server.
+
+### File perubahan
+- `.github/workflows/ci.yml`
+- `README.md`
+- `package.json`
+- `examples/embedded-host/.env.example`
+- `examples/embedded-host/README.md`
+- `examples/embedded-host/package.json`
+- `examples/embedded-host/server.mjs`
+- `examples/embedded-host/smoke.mjs`
+- `PROJECT_STATE.md` (catatan status ini)
+
+### Verifikasi
+- Static GitHub review: 10 commit ahead, 0 behind; seluruh 8 file implementasi sudah tersedia di branch.
+- **Belum diklaim lulus:** `npm run test:embedded-host`; tes akan dijalankan GitHub Actions PR #19.
+- Smoke test tidak login ke Instagram, tidak mengunduh media, dan tidak memublikasikan konten.
+- **Tertunda:** review CI PR, squash-merge jika semua matrix sukses, lalu jalankan `npm run test:embedded-host` pada Termux.
+- **Tertunda:** percobaan integrasi ke repository host pengguna yang sesungguhnya; repo host belum ditentukan.
