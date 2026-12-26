@@ -1,5 +1,6 @@
 export type NexoraCommand =
   | 'help'
+  | 'saved-reels'
   | 'doctor'
   | 'auth'
   | 'permission'
@@ -152,6 +153,11 @@ export interface NexoraBridge {
         confirmPublish?: boolean;
       }
     ): Promise<NexoraCommandResult>;
+  };
+
+  savedReels: {
+    /** Read the current Saved Reels snapshot without queueing or downloading media. */
+    refresh(): Promise<NexoraCommandResult>;
   };
 
   autopilot: {
