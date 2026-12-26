@@ -221,7 +221,7 @@ test('Autopilot IDLE keeps a prompt open without starting Instagram workers or w
 
   const result = spawnSync(process.execPath, [CLI, 'autopilot', '--idle'], {
     cwd: ROOT,
-    input: 'help\\nstatus\\nexit\\n',
+    input: 'help\nstatus\nexit\n',
     encoding: 'utf8',
     timeout: 10000,
     env: { ...process.env, NO_COLOR: '1', NEXORA_CONFIG_PATH: configPath }
@@ -234,7 +234,10 @@ test('Autopilot IDLE keeps a prompt open without starting Instagram workers or w
   assert.ok(result.stdout.includes('[IDLE COMMANDS]'));
   assert.ok(result.stdout.includes('[QUEUE]'));
   assert.ok(result.stdout.includes('Tidak ada pekerjaan background'));
-  assert.doesNotMatch(result.stdout, /\\[PYTHON SPAWN\\]|SAVED REELS WATCH.*AKTIF|\\[POSTING\\]|\\[PUBLISHED\\]/);
+  assert.equal(result.stdout.includes('[PYTHON SPAWN]'), false);
+  assert.equal(result.stdout.includes('[SAVED REELS WATCH] AKTIF'), false);
+  assert.equal(result.stdout.includes('[POSTING]'), false);
+  assert.equal(result.stdout.includes('[PUBLISHED]'), false);
   assert.equal(fs.existsSync(watcherPath), false, 'idle mode must not create watcher state');
   assert.equal(fs.existsSync(lockPath), false, 'idle mode must not acquire the live autopilot lock');
 });
