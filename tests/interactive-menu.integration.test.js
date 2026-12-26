@@ -223,7 +223,7 @@ test('Autopilot IDLE keeps a prompt open without starting Instagram workers or w
 
   const result = spawnSync(process.execPath, [CLI, 'autopilot', '--idle'], {
     cwd: ROOT,
-    input: 'help\nstatus\nexit\n',
+    input: 'help\nrefresh-reels\nstatus\nexit\n',
     encoding: 'utf8',
     timeout: 10000,
     env: { ...process.env, NO_COLOR: '1', NEXORA_CONFIG_PATH: configPath }
@@ -234,6 +234,7 @@ test('Autopilot IDLE keeps a prompt open without starting Instagram workers or w
   assert.match(result.stdout, /NEXORA IDLE MODE.*Tidak ada polling Instagram/s);
   assert.ok(result.stdout.includes('nexora-idle>'));
   assert.ok(result.stdout.includes('[IDLE COMMANDS]'));
+  assert.ok(result.stdout.includes('[IDLE ERROR] Saved Reels belum tersedia'));
   assert.ok(result.stdout.includes('[QUEUE]'));
   assert.ok(result.stdout.includes('Tidak ada pekerjaan background'));
   assert.equal(result.stdout.includes('[PYTHON SPAWN]'), false);
