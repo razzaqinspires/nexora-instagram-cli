@@ -1396,7 +1396,9 @@ function printSavedReelsProgress(progress, timeZone, dryRun = false) {
 async function discoverAndQueue(config, queue, history, {
   dryRun = false,
   savedReelsOnly = false,
-  savedReelsOverride = null
+  savedReelsOverride = null,
+  includeSavedReels = true,
+  onHashtagSearchError = null
 } = {}) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
   if (!dryRun && (config.download.uploadAfterDownload !== true || config.publish.enabled !== true)) {
@@ -1427,6 +1429,7 @@ async function discoverAndQueue(config, queue, history, {
     } catch (error) {
       printAutopilotProgress('SEARCH ERROR', `Pencarian hashtag langsung melalui sesi Instagram gagal: ${error.message}`, config.scheduler.timeZone);
       printAutopilotProgress('DISCOVERY STOP', 'Siklus dihentikan tanpa fallback otomatis setelah error sesi/API Instagram. Periksa status sesi dan jangan mengulang bila Instagram memberi rate limit atau challenge.', config.scheduler.timeZone);
+      if (typeof onHashtagSearchError === 'function') onHashtagSearchError(error);
       return 0;
     }
   }
@@ -1526,7 +1529,7 @@ async function discoverAndQueue(config, queue, history, {
     }
   }
 
-  if (config.discovery.savedReels.enabled === true) {
+  if (includeSavedReels && config.discovery.savedReels.enabled === true) {
     let savedReels = savedReelsOverride;
     if (!savedReels) {
       try {
@@ -1611,6 +1614,8 @@ async function discoverAndQueue(config, queue, history, {
         printAutopilotProgress('SAVED REELS ITEM', 'Kandidat tersimpan ditambahkan: ' + url, config.scheduler.timeZone);
       }
     }
+  } else if (!includeSavedReels) {
+    printAutopilotProgress('SAVED REELS', 'Pemeriksaan ditunda sampai pencarian hashtag selesai.', config.scheduler.timeZone);
   } else {
     printAutopilotProgress('SAVED REELS', 'Sumber Saved Reels dinonaktifkan melalui konfigurasi.', config.scheduler.timeZone);
   }
@@ -1877,7 +1882,92 @@ function recoverInterruptedUploads(queue, config) {
   if (changed) savePublishingQueue(queue, config);
 }
 
+async function refreshSavedReels(config) {
+  if (config.discovery?.savedReels?.enabled !== true) {
+    throw new Error('Saved Reels dinonaktifkan pada discovery.savedReels.enabled.');
+  }
+
+  printAutopilotProgress('SAVED REELS REFRESH', 'Memeriksa daftar Saved Reels sekarang. Operasi read-only: tidak mengubah koleksi, queue, watcher state, atau memublikasikan konten.', config.scheduler.timeZone);
+  const snapshot = await listInstagramSavedReels(config, ROOT);
+  if (!snapshot) {
+    throw new Error('Saved Reels belum tersedia. Pastikan session Python aktif, session.enabled=true, dan session.autoRestore=true.');
+  }
+
+  printAutopilotProgress(
+    'SAVED REELS REFRESH',
+    'Akun @' + (snapshot.authenticatedAs || 'akun aktif')
+      + '; ' + snapshot.collectionCount + ' koleksi; '
+      + snapshot.inspectedCount + ' item diperiksa; '
+      + snapshot.resultCount + ' Reel valid; '
+      + snapshot.skippedCount + ' item dilewati (status ' + snapshot.status + ').',
+    config.scheduler.timeZone
+  );
+
+  if (!snapshot.results.length) print('[SAVED REELS] Tidak ada Reel tersimpan yang dapat ditampilkan.');
+  snapshot.results.forEach((item, index) => {
+    const username = item.username ? '@' + safeConsoleText(item.username, 30) : '@unknown';
+    const title = safeConsoleText(item.title || item.caption || item.url, 140);
+    const date = Number.isFinite(Number(item.timestamp))
+      ? new Date(Number(item.timestamp) * 1000).toLocaleString('id-ID', { timeZone: config.scheduler.timeZone })
+      : 'tanggal tidak tersedia';
+    print(String(index + 1).padStart(2, '0') + '. ' + username + ' · ' + date + ' · ' + title);
+    print('    ' + safeConsoleText(item.url, 220));
+  });
+
+  print('[SAVED REELS REFRESH] Selesai. Tidak ada item yang diunduh, dimasukkan ke antrean, atau dipublikasikan.');
+  return snapshot;
+}
+
+async function runIdleMode(config) {
+  print('\n[NEXORA IDLE MODE] Aktif. Tidak ada polling Instagram, discovery, watcher, download, atau upload.');
+  print('[IDLE COMMANDS] refresh-reels | status | help | exit');
+  print('[IDLE NOTE] Jadwal upload dan worker antrean juga berhenti selama mode ini aktif.');
+
+  const rl = createInterface({ input, output, crlfDelay: Infinity });
+  rl.on('SIGINT', () => {
+    print('\n[IDLE] Ctrl+C diterima; keluar dari IDLE MODE.');
+    rl.close();
+  });
+
+  try {
+    for await (const rawLine of rl) {
+      const command = rawLine.trim().toLowerCase();
+      if (!command) {
+        print('[IDLE] Menunggu perintah. Ketik help untuk bantuan.');
+        continue;
+      }
+      if (['exit', 'quit', '0'].includes(command)) break;
+      if (command === 'help') {
+        print('[IDLE COMMANDS] refresh-reels (baca daftar Saved Reels sekarang), status (status antrean lokal), exit (keluar).');
+        continue;
+      }
+      if (command === 'status') {
+        runAutopilot(config, ['--status']);
+        continue;
+      }
+      if (['refresh-reels', 'refresh reels', 'saved-reels refresh', 'reels refresh', 'check reels'].includes(command)) {
+        try {
+          await refreshSavedReels(config);
+        } catch (error) {
+          print('[IDLE ERROR] ' + safeConsoleText(error.message || error, 500));
+        }
+        continue;
+      }
+      print('[IDLE] Perintah tidak dikenal. Ketik help.');
+    }
+  } finally {
+    rl.close();
+    print('[NEXORA IDLE MODE] Berhenti. Tidak ada pekerjaan background yang perlu dihentikan.');
+  }
+}
+
 async function runAutopilot(config, args = []) {
+  if (args.includes('--idle')) {
+    if (args.some(argument => argument !== '--idle')) {
+      throw new Error('--idle tidak dapat digabung dengan mode Autopilot lain.');
+    }
+    return runIdleMode(config);
+  }
   if (args.includes('--status')) {
     const queue = loadPublishingQueue(config);
     printQueue(queue, config);
@@ -1962,7 +2052,7 @@ async function runAutopilot(config, args = []) {
     let savedReelsWatchNextAt = 0;
     print(`\n[AUTOPILOT] Berjalan terus-menerus. ${dryRun ? 'Mode DRY RUN: upload dimatikan.' : queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan hashtag setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
     if (savedWatchEnabled) {
-      print(`[SAVED REELS WATCH] AKTIF · pemeriksaan setiap ${config.discovery.savedReels.watchIntervalSeconds} detik · baseline disimpan di ${path.relative(ROOT, savedReelsWatcher.file)}.`);
+      print(`[SAVED REELS WATCH] AKTIF · hanya setelah hashtag scan berhasil; cooldown minimum ${config.discovery.savedReels.watchIntervalSeconds} detik · baseline di ${path.relative(ROOT, savedReelsWatcher.file)}.`);
     }
     print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} posting per hari.`);
     print(`[WINDOW] Setiap slot aktif ${config.scheduler.windowMinutes} menit sejak jam slot; slot yang jendelanya tutup tidak akan dipakai ulang hari itu.`);
@@ -1981,23 +2071,43 @@ async function runAutopilot(config, args = []) {
       if (stopping) break;
       const now = Date.now();
       const shouldScan = !queueOnly && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000;
-      const shouldWatchSavedReels = savedWatchEnabled && now >= savedReelsWatchNextAt;
-      const iterationDiscovery = shouldScan || shouldWatchSavedReels
+      const shouldWatchSavedReels = savedWatchEnabled
+        && shouldRunSavedReelsAfterHashtagScan({
+          watchEnabled: savedWatchEnabled,
+          hashtagScanDue: shouldScan,
+          now,
+          nextAllowedAt: savedReelsWatchNextAt
+        });
+      const iterationDiscovery = shouldScan
         ? async options => {
-            if (shouldWatchSavedReels) {
-              try {
-                await pollSavedReelsWatch(config, queue, history, savedReelsWatcher);
-                savedReelsWatchNextAt = Date.now() + savedWatchIntervalMs;
-              } catch (error) {
-                const retryDelayMs = getSavedReelsWatchDelayMs(error, config.discovery.savedReels.watchIntervalSeconds);
-                savedReelsWatchNextAt = Date.now() + retryDelayMs;
-                printAutopilotProgress('SAVED REELS WATCH ERROR', `${error.message}; state tidak diakui; pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
-              }
+            let hashtagScanError = null;
+            try {
+              await discoverAndQueue(config, queue, history, {
+                ...options,
+                includeSavedReels: false,
+                onHashtagSearchError: error => { hashtagScanError = error; }
+              });
+            } catch (error) {
+              hashtagScanError = error;
+              print(`[WARN] Siklus discovery gagal: ${error.message}`);
             }
-            if (shouldScan) {
-              try { await discoverAndQueue(config, queue, history, options); }
-              catch (error) { print(`[WARN] Siklus discovery gagal: ${error.message}`); }
-              lastScan = Date.now();
+            lastScan = Date.now();
+
+            if (shouldWatchSavedReels) {
+              if (hashtagScanError) {
+                const retryDelayMs = getSavedReelsWatchDelayMs(hashtagScanError, config.discovery.savedReels.watchIntervalSeconds);
+                savedReelsWatchNextAt = Date.now() + retryDelayMs;
+                printAutopilotProgress('SAVED REELS WATCH SKIP', `Pemeriksaan Saved Reels dilewati karena hashtag discovery gagal; mencoba kembali setelah ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
+              } else {
+                try {
+                  await pollSavedReelsWatch(config, queue, history, savedReelsWatcher);
+                  savedReelsWatchNextAt = Date.now() + savedWatchIntervalMs;
+                } catch (error) {
+                  const retryDelayMs = getSavedReelsWatchDelayMs(error, config.discovery.savedReels.watchIntervalSeconds);
+                  savedReelsWatchNextAt = Date.now() + retryDelayMs;
+                  printAutopilotProgress('SAVED REELS WATCH ERROR', `${error.message}; state tidak diakui; pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
+                }
+              }
             }
           }
         : null;
@@ -2418,6 +2528,12 @@ Perintah:
       Cari hashtag, periksa izin, download, pasang watermark, dan siapkan antrean.
       Upload dimatikan; job baru berstatus pending_approval. Tanpa --once, terminal tetap aktif.
 
+  node src/cli.js autopilot --idle
+      Pertahankan terminal aktif tanpa background request Instagram atau worker. Ketik refresh-reels untuk pemeriksaan manual.
+
+  node src/cli.js saved-reels refresh
+      Baca dan tampilkan daftar Saved Reels saat ini; read-only, tanpa download atau queue.
+
   node src/cli.js autopilot --status
       Lihat antrean posting dan kapasitas slot harian.
 
@@ -2464,6 +2580,9 @@ Panduan mode Autopilot dan worker:
 
   npm run autopilot
       Jalankan discovery berkala dan worker upload terjadwal sampai Ctrl+C.
+
+  npm run autopilot:idle
+      Biarkan Control Center tetap hidup tanpa aktivitas background. Perintah manual: refresh-reels, status, help, exit.
 
   node src/cli.js autopilot --queue-only
       Jalankan worker LIVE untuk antrean yang sudah ada saja; tidak melakukan discovery.
@@ -2948,8 +3067,11 @@ function printMenuGuide(title) {
       'Autopilot LIVE satu siklus menjalankan satu iterasi: memproses job due, discovery, persiapan kandidat, lalu memeriksa job due lagi. Sesudah selesai, menu kembali.',
       'Kandidat selalu dideduplikasi dan metadata videonya divalidasi. Hashtag discovery melewati filter relevansi/usia; Saved Reels mengikuti kebijakan khusus yang saat ini melewati filter relevansi/usia. Pemeriksaan izin per-Reel adalah tahap terpisah.',
       'Saat job jatuh tempo, worker memeriksa izin per-Reel lagi. Jika Gate aktif dan izin tidak valid, job ditahan ke PENDING_APPROVAL; jika Gate DISABLED, bypass dicatat di audit lokal.',
-      'Autopilot LIVE berkelanjutan menjalankan discovery hashtag berkala, watcher Saved Reels setiap 60 detik secara default, dan pemeriksaan jadwal upload hingga Ctrl+C.',
-      'Saat watcher mulai, daftar simpan yang sudah ada menjadi baseline. Reel baru yang terdeteksi diproses melalui pipeline Saved Reels; Permission Gate dan deduplikasi tetap berlaku. Interval dapat diubah pada discovery.savedReels.watchIntervalSeconds (30–900 detik).',
+      'Autopilot LIVE berkelanjutan memeriksa antrean dan menjalankan hashtag discovery berkala; setelah hashtag scan berhasil, barulah Saved Reels diperiksa. Jika hashtag scan gagal, Saved Reels dilewati pada siklus itu.',
+      'Saved Reels watcher memakai cooldown minimum discovery.savedReels.watchIntervalSeconds (30–900 detik), tetapi tidak berjalan terpisah dari hashtag scan. Efektifnya pemeriksaan mengikuti jadwal yang lebih jarang antara scan hashtag dan cooldown watcher.',
+      'Saat watcher mulai, daftar simpan yang sudah ada menjadi baseline. Reel baru yang terdeteksi diproses melalui pipeline Saved Reels; Permission Gate dan deduplikasi tetap berlaku.',
+      'IDLE MODE mempertahankan terminal dan prompt manual, tetapi tidak menjalankan scheduler, upload, discovery, atau watcher. Jadwal upload berhenti selama IDLE MODE aktif.',
+      'Perintah saved-reels refresh membaca daftar Saved Reels saat ini tanpa mengubah watcher baseline, queue, mengunduh, atau memublikasikan konten.',
       'Watcher memakai polling sesi Instagram, bukan webhook push. Ia hanya aktif pada Autopilot LIVE berkelanjutan; tidak aktif pada once, dry-run, atau queue-only.',
       'Perintah terminal: npm run autopilot:once (satu siklus), npm run autopilot (LIVE berkelanjutan), node src/cli.js autopilot --queue-only (worker queue-only), dan node src/cli.js autopilot --queue-only --once (queue-only satu kali).',
       'Slot default WIB: 09:00, 12:00, dan 18:00. Waktu upload tetap bergantung pada worker lokal, sesi aktif, koneksi, validasi job, dan kebijakan izin.',
@@ -3212,7 +3334,9 @@ async function interactiveMenu(config) {
           '4. Queue-only LIVE satu siklus (proses antrean; tanpa discovery)',
           '5. Queue-only LIVE berkelanjutan (worker antrean; tanpa discovery)',
           '6. Autopilot LIVE satu siklus (discovery + worker)',
-          '7. Autopilot LIVE berkelanjutan (discovery + Saved Reels watcher; Ctrl+C untuk berhenti)',
+          '7. Autopilot LIVE berkelanjutan (hashtag dahulu, Saved Reels setelahnya)',
+          '8. IDLE MODE (terminal aktif; tanpa background request)',
+          '9. Refresh Saved Reels sekarang (read-only)',
           '0. Kembali'
         ]);
         if (sub === '1') {
@@ -3221,6 +3345,10 @@ async function interactiveMenu(config) {
           action = async () => runAutopilot(config, ['--dry-run', '--once']);
         } else if (sub === '3') {
           action = async () => runAutopilot(config, ['--dry-run']);
+        } else if (sub === '8') {
+          action = async () => runIdleMode(config);
+        } else if (sub === '9') {
+          action = async () => refreshSavedReels(config);
         } else if (['4', '5', '6', '7'].includes(sub)) {
           const confirmation = (await rl.question('Mode LIVE dapat memublikasikan video ke Instagram. Ketik PUBLISH: ')).trim();
           if (confirmation === 'PUBLISH') {
@@ -3387,6 +3515,12 @@ async function dispatchCommand(command, args, config, { interactive = true } = {
   if (command === 'target') return runConfiguredTarget(config, { interactive });
   if (command === 'pipeline') return runPipeline(args, config);
   if (command === 'autopilot') return runAutopilot(config, args);
+  if (command === 'saved-reels') {
+    if (!['refresh', 'check', 'list'].includes(String(args[0] || 'refresh').toLowerCase())) {
+      throw new Error('Gunakan: node src/cli.js saved-reels refresh');
+    }
+    return refreshSavedReels(config);
+  }
   if (command === 'queue') return handleQueueCommand(args, config);
   if (command === 'download') {
     if (args.includes('--no-upload') && args.includes('--upload')) {
