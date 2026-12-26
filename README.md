@@ -89,6 +89,7 @@ Metode programmatic yang tersedia:
 - `nexora.queue.ready()`, `status()`, `add()`, `approve()`, `reject()`, `uploadNow()`.
 - `nexora.media.download()` dan `upload()`.
 - `nexora.autopilot.status()`, `dryRunOnce()`, `liveOnce()`, `queueOnce()`.
+- `nexora.savedReels.refresh()` membaca snapshot Saved Reels tanpa memasukkannya ke queue atau mengunduh media.
 - `nexora.config.show()` dan `config.set()`; perubahan setting yang memengaruhi publikasi memerlukan konfirmasi khusus.
 - `nexora.doctor()` dan `nexora.help()`.
 
@@ -1075,3 +1076,34 @@ API menggunakan bearer token, batas ukuran request, rate limiting, antrean job t
 ## License
 
 NEXORA source code is licensed under the MIT License. See [LICENSE](./LICENSE). The `private: true` package flag prevents accidental npm publishing; local Git/submodule integration remains supported.
+
+
+## IDLE MODE dan pemeriksaan Saved Reels manual
+
+### IDLE MODE
+Jalankan terminal tetap terbuka tanpa menjalankan polling Instagram, hashtag discovery, Saved Reels watcher, queue worker, atau upload:
+
+```bash
+npm run autopilot:idle
+# atau
+node src/cli.js autopilot --idle
+```
+
+Prompt IDLE menerima:
+- `refresh-reels` — membaca daftar Saved Reels sekarang (read-only).
+- `status` — melihat queue dan slot lokal tanpa request Instagram.
+- `help` — melihat perintah.
+- `exit` — keluar dari IDLE MODE.
+
+IDLE MODE tidak menjalankan scheduler. Job yang sudah dijadwalkan tidak akan dipublikasikan sampai worker LIVE dijalankan lagi. Gunakan Ctrl+C atau `exit` untuk keluar.
+
+### Refresh Saved Reels satu kali
+
+```bash
+node src/cli.js saved-reels refresh
+```
+
+Perintah ini mengambil snapshot daftar Saved Reels akun yang sedang terautentikasi, menampilkan username kreator, tanggal, caption/judul, dan URL. Ini hanya pembacaan metadata: tidak mengubah baseline watcher, tidak mengubah queue, tidak mengunduh media, dan tidak mengunggah konten. Alias subcommand: `check` dan `list`.
+
+### Urutan watcher berkelanjutan
+Autopilot LIVE berkelanjutan menjalankan hashtag discovery lebih dahulu. Saved Reels watcher hanya dijalankan setelah hashtag scan berhasil dan cooldown minimum tercapai. Jika hashtag scan mengalami error, pemeriksaan Saved Reels dilewati pada siklus tersebut; error rate-limit/challenge menerapkan backoff. Default cooldown Saved Reels pada template config adalah 900 detik. Pemeriksaan tetap merupakan polling, bukan webhook real-time.

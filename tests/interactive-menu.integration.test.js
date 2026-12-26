@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { scheduleNextSlot } from '../src/instagram-scheduler.js';
@@ -134,6 +134,8 @@ test('interactive Autopilot requires typed confirmation and cancels LIVE before 
   assert.ok(result.stdout.includes('AUTOPILOT & SCHEDULER'));
   assert.ok(result.stdout.includes('Dry-run satu siklus'));
   assert.ok(result.stdout.includes('Queue-only LIVE'));
+  assert.ok(result.stdout.includes('IDLE MODE (terminal aktif; tanpa background request)'));
+  assert.ok(result.stdout.includes('Refresh Saved Reels sekarang (read-only)'));
   assert.ok(result.stdout.includes('Mode LIVE dapat memublikasikan video ke Instagram.'));
   assert.ok(result.stdout.includes('Autopilot LIVE dibatalkan'));
   assert.ok(!result.stdout.includes('[MODE] LIVE aktif'));
@@ -207,4 +209,59 @@ test('interactive manual upload accepts the displayed queue number and resolves 
   const persisted = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
   assert.equal(persisted.jobs[0].status, 'queued');
   assert.equal(persisted.jobs[0].manualPublishRequestId, undefined);
+});
+
+
+test('Autopilot IDLE keeps a prompt open without starting Instagram workers or watcher', async t => {
+  const configPath = createConfigFixture(t);
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const watcherPath = path.join(ROOT, 'data', '.idle-mode-watcher-' + randomUUID() + '.json');
+  const lockPath = path.resolve(ROOT, config.scheduler.lockFile);
+  config.session.enabled = false;
+  config.discovery.savedReels.watchStateFile = path.relative(ROOT, watcherPath).split(path.sep).join('/');
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+
+  const result = spawnSync(process.execPath, [CLI, 'autopilot', '--idle'], {
+    cwd: ROOT,
+    input: 'help\nrefresh-reels\nstatus\nexit\n',
+    encoding: 'utf8',
+    timeout: 10000,
+    env: { ...process.env, NO_COLOR: '1', NEXORA_CONFIG_PATH: configPath }
+  });
+
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /NEXORA IDLE MODE.*Tidak ada polling Instagram/s);
+  assert.ok(result.stdout.includes('nexora-idle>'));
+  assert.ok(result.stdout.includes('[IDLE COMMANDS]'));
+  assert.ok(result.stdout.includes('[IDLE ERROR] Saved Reels belum tersedia'));
+  assert.ok(result.stdout.includes('[QUEUE]'));
+  assert.ok(result.stdout.includes('Tidak ada pekerjaan background'));
+  assert.equal(result.stdout.includes('[PYTHON SPAWN]'), false);
+  assert.equal(result.stdout.includes('[SAVED REELS WATCH] AKTIF'), false);
+  assert.equal(result.stdout.includes('[POSTING]'), false);
+  assert.equal(result.stdout.includes('[PUBLISHED]'), false);
+  assert.equal(fs.existsSync(watcherPath), false, 'idle mode must not create watcher state');
+  assert.equal(fs.existsSync(lockPath), false, 'idle mode must not acquire the live autopilot lock');
+});
+
+test('manual Saved Reels refresh fails safely without a local Python session', async t => {
+  const configPath = createConfigFixture(t);
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const watcherPath = path.join(ROOT, 'data', '.manual-refresh-watcher-' + randomUUID() + '.json');
+  config.session.enabled = false;
+  config.discovery.savedReels.watchStateFile = path.relative(ROOT, watcherPath).split(path.sep).join('/');
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+
+  const result = spawnSync(process.execPath, [CLI, 'saved-reels', 'refresh'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 10000,
+    env: { ...process.env, NO_COLOR: '1', NEXORA_CONFIG_PATH: configPath }
+  });
+
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr + result.stdout, /Saved Reels belum tersedia/);
+  assert.equal(fs.existsSync(watcherPath), false, 'manual refresh must not mutate watcher baseline');
 });

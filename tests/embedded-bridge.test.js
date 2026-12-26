@@ -82,6 +82,7 @@ test('embedded bridge returns queue data and forwards logs without starting a se
   assert.equal(result.ok, true);
   assert.equal(result.command, 'queue');
   assert.ok(result.logs.some(line => line.includes('[READY QUEUE]')));
+  assert.equal(typeof bridge.savedReels.refresh, 'function');
   assert.ok(captured.some(item => item.line.includes('[BRIDGE RUN START]')));
   assert.ok(captured.every(item => item.context?.runId === result.runId));
   assert.equal(typeof bridge.close, 'function');

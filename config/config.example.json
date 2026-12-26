@@ -103,7 +103,7 @@
       "enabled": true,
       "limit": 20,
       "watchEnabled": true,
-      "watchIntervalSeconds": 60,
+      "watchIntervalSeconds": 900,
       "watchStateFile": "./data/saved-reels-watch.json"
     },
     "relevance": {

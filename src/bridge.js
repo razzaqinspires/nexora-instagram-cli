@@ -10,6 +10,7 @@ export const NEXORA_VERSION = PACKAGE.version;
 
 export const NEXORA_COMMANDS = Object.freeze([
   'help',
+  'saved-reels',
   'doctor',
   'auth',
   'permission',
@@ -194,6 +195,10 @@ export function createNexoraBridge(options = {}) {
     }
   });
 
+  const savedReels = Object.freeze({
+    refresh: () => execute('saved-reels', ['refresh'])
+  });
+
   const autopilot = Object.freeze({
     status: () => execute('autopilot', ['--status']),
     dryRunOnce: () => execute('autopilot', ['--dry-run', '--once']),
@@ -239,6 +244,7 @@ export function createNexoraBridge(options = {}) {
     permission,
     queue,
     media,
+    savedReels,
     autopilot,
     config,
     doctor: () => execute('doctor', []),

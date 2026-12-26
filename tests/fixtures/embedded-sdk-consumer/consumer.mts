@@ -28,6 +28,7 @@ const command: NexoraCommand = NEXORA_COMMANDS[0];
 const queueResult: Promise<NexoraCommandResult<unknown[]>> = rootBridge.queue.ready();
 const genericResult: Promise<NexoraCommandResult<string>> = rootBridge.execute<string>('help', []);
 const searchResult: Promise<NexoraCommandResult> = rootBridge.search('cats', { type: 'reel' });
+const savedReelsResult: Promise<NexoraCommandResult> = rootBridge.savedReels.refresh();
 const guardedUpload: Promise<NexoraCommandResult> = rootBridge.queue.uploadNow(
   '00000000-0000-4000-8000-000000000000',
   { confirmPublish: true }
