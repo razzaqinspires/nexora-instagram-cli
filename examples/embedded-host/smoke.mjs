@@ -57,8 +57,15 @@ const token = randomBytes(32).toString('hex');
 let hostProcess = null;
 let stdout = '';
 let stderr = '';
+const fixturePaths = [configFile, queueFile, lockFile, historyFile, permissionFile, auditFile, requestDir];
+let ownsFixturePaths = false;
 
 try {
+  const collisions = fixturePaths.filter(file => fs.existsSync(file));
+  if (collisions.length) {
+    throw new Error('Refusing to overwrite an existing smoke-test fixture path: ' + collisions.join(', '));
+  }
+  ownsFixturePaths = true;
   const config = JSON.parse(fs.readFileSync(path.join(NEXORA_ROOT, 'config', 'config.example.json'), 'utf8'));
   config.scheduler.queueFile = relativeToNexora(queueFile);
   config.scheduler.lockFile = relativeToNexora(lockFile);
@@ -71,7 +78,7 @@ try {
 
   fs.mkdirSync(path.dirname(configFile), { recursive: true });
   fs.mkdirSync(path.dirname(queueFile), { recursive: true });
-  fs.writeFileSync(configFile, JSON.stringify(config, null, 2), { mode: 0o600 });
+  fs.writeFileSync(configFile, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
 
   fs.mkdirSync(path.join(hostRoot, 'vendor'), { recursive: true });
   fs.symlinkSync(NEXORA_ROOT, path.join(hostRoot, 'vendor', 'nexora-instagram-cli'), 'dir');
@@ -177,9 +184,11 @@ try {
       hostProcess.kill('SIGKILL');
     }
   }
-  for (const file of [configFile, queueFile, lockFile, historyFile, permissionFile, auditFile]) {
-    fs.rmSync(file, { force: true });
+  if (ownsFixturePaths) {
+    for (const file of [configFile, queueFile, lockFile, historyFile, permissionFile, auditFile]) {
+      fs.rmSync(file, { force: true });
+    }
+    fs.rmSync(requestDir, { recursive: true, force: true });
   }
-  fs.rmSync(requestDir, { recursive: true, force: true });
   fs.rmSync(hostRoot, { recursive: true, force: true });
 }
