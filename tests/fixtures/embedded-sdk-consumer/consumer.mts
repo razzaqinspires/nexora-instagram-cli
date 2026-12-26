@@ -7,7 +7,8 @@ import {
   type NexoraCommandResult
 } from 'nexora-instagram-cli';
 import {
-  createNexoraBridge as createBridgeSubpath
+  createNexoraBridge as createBridgeSubpath,
+  type NexoraBridge as SubpathNexoraBridge
 } from 'nexora-instagram-cli/bridge';
 
 const options: NexoraBridgeOptions = {
@@ -21,7 +22,7 @@ const options: NexoraBridgeOptions = {
 };
 
 const rootBridge: NexoraBridge = createNexoraBridge(options);
-const subpathBridge: NexoraBridge = createBridgeSubpath(options);
+const subpathBridge: SubpathNexoraBridge = createBridgeSubpath(options);
 const command: NexoraCommand = NEXORA_COMMANDS[0];
 
 const queueResult: Promise<NexoraCommandResult<unknown[]>> = rootBridge.queue.ready();
