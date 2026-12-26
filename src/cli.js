@@ -32,7 +32,7 @@ import { shouldUsePublicHashtagFallback } from './instagram-discovery-fallback.j
 import { classifySearchError, summarizeSearchAttempts } from './search-diagnostics.js';
 import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
 import { findVideoPermission, isPermissionGateEnabled, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
-import { runAutopilotIteration, getDiscoveryQueueStatus } from './instagram-autopilot-mode.js';
+import { runAutopilotIteration, getDiscoveryQueueStatus, shouldRunSavedReelsAfterHashtagScan } from './instagram-autopilot-mode.js';
 import { createSavedReelsWatchState, getSavedReelsWatchDelayMs, runSavedReelsWatchCycle, validateSavedReelsWatchState } from './instagram-saved-reels-watcher.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue, getQueueAttribution, getQueueAttributionLabel } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
