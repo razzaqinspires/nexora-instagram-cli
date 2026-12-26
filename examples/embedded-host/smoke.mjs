@@ -31,10 +31,17 @@ function delay(ms) {
 
 async function waitForExit(child, timeoutMs = 5000) {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  await Promise.race([
-    new Promise(resolve => child.once('exit', resolve)),
-    delay(timeoutMs).then(() => { throw new Error('Host server did not shut down within the expected time.'); })
-  ]);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.off('exit', onExit);
+      reject(new Error('Host server did not shut down within the expected time.'));
+    }, timeoutMs);
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    child.once('exit', onExit);
+  });
 }
 
 const id = randomUUID();
