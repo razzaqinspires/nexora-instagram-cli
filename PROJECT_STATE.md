@@ -1618,3 +1618,43 @@ npm start
 - Smoke test tidak login ke Instagram, tidak mengunduh media, dan tidak memublikasikan konten.
 - **Tertunda:** review CI PR, squash-merge jika semua matrix sukses, lalu jalankan `npm run test:embedded-host` pada Termux.
 - **Tertunda:** percobaan integrasi ke repository host pengguna yang sesungguhnya; repo host belum ditentukan.
+
+## 26 Desember 2026 — Embedded host starter merged
+
+### Status
+- PR #19 `feat(example): add a single-server embedded NEXORA host starter` berhasil di-squash-merge ke `main`.
+- Merge commit: `c224d6e9e862daf85b903166314d1ee8f53096ad`.
+- PR: https://github.com/razzaqinspires/nexora-instagram-cli/pull/19.
+- Branch kerja: `feature/embedded-host-starter`.
+- PR CI run `51946454955`: **5/5 job sukses**.
+- Main post-merge CI run `51946599163`: **5/5 job sukses**.
+- Tidak ada upload atau download Instagram nyata.
+
+### Perubahan yang tersedia di main
+- Contoh runnable `examples/embedded-host/server.mjs` memakai Node `http` bawaan dan satu server milik aplikasi host.
+- Aplikasi host mengimpor package `nexora-instagram-cli` melalui local submodule dependency `file:vendor/nexora-instagram-cli`.
+- Endpoint contoh read-only: health, queue ready, auth status, diagnostics.
+- Endpoint API memakai bearer token minimum 32 byte, membandingkan hash dengan `timingSafeEqual`, dan default bind ke `127.0.0.1`.
+- Tidak ada route upload/LIVE/permission bypass pada starter.
+- Tambah `npm run test:embedded-host` untuk membangun host sementara di luar repository, memasang local dependency, menjalankan satu host server, menguji autentikasi request, queue read, dan local auth status, lalu membersihkan fixture unik.
+- Tambah panduan submodule, package dependency, host environment, endpoint, dan smoke test pada `examples/embedded-host/README.md` dan root `README.md`.
+- CI Node 20/22 menjalankan smoke test host.
+
+### Verifikasi CI
+- PR run `51946454955`: Node 20/22 masing-masing **203/203 tests**, smoke test host lulus, dependency audit **0 vulnerability**; Python 3.11/3.12/3.13 masing-masing **52 tests OK**, compileall dan pip check sukses.
+- Post-merge run `51946599163`: hasil sama, **5/5 job sukses**.
+- Smoke log mengonfirmasi local dependency berhasil dipasang, satu host HTTP server melayani health dan Bridge routes, request tanpa token ditolak, queue dan status auth lokal dikembalikan, serta tidak ada login/download/publikasi Instagram.
+
+### Verifikasi lokal pengguna
+- Pengguna telah menjalankan `git pull --ff-only origin main` dan update menerima 14 file implementasi embedded SDK.
+- `npm ci`: sukses, 0 vulnerability.
+- `npm run check`: sukses.
+- `npm run check:types`: sukses.
+- `npm test`: **203/203 tests sukses**.
+- Pengujian lokal `npm run test:embedded-host` pada commit PR #19 masih tertunda karena dilakukan setelah rangkaian verifikasi tersebut.
+- Tiga backup untracked milik pengguna tetap dipertahankan; tidak ada perintah pembersihan data dijalankan.
+
+### Langkah berikutnya
+- **Tertunda:** tarik `main` terbaru ke Termux dan jalankan `npm run test:embedded-host` bersama full test suite.
+- **Tertunda:** pasang Git submodule ke repository host yang akan menggunakan NEXORA; repo host spesifik belum dipilih.
+- **Belum dilakukan:** login Instagram, download media, atau publikasi nyata dari host.
