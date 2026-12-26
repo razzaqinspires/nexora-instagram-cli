@@ -89,6 +89,7 @@ Metode programmatic yang tersedia:
 - `nexora.queue.ready()`, `status()`, `add()`, `approve()`, `reject()`, `uploadNow()`.
 - `nexora.media.download()` dan `upload()`.
 - `nexora.autopilot.status()`, `dryRunOnce()`, `liveOnce()`, `queueOnce()`.
+- `nexora.savedReels.refresh()` membaca snapshot Saved Reels tanpa memasukkannya ke queue atau mengunduh media.
 - `nexora.config.show()` dan `config.set()`; perubahan setting yang memengaruhi publikasi memerlukan konfirmasi khusus.
 - `nexora.doctor()` dan `nexora.help()`.
 
