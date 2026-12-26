@@ -1556,7 +1556,7 @@ npm start
 - PR: https://github.com/razzaqinspires/nexora-instagram-cli/pull/18.
 - Branch kerja: `feature/embedded-sdk-consumer-validation`.
 - PR CI run `51943373804`: **5/5 job sukses** sebelum merge.
-- Main post-merge CI run `51943488057`: queued ketika state ini diperbarui; hasil wajib diverifikasi setelah run selesai.
+- Main post-merge CI run `51943539216`: **5/5 job sukses** pada commit `812af6a1a6d061c1b0a82a043e4693b82500407f` (Node.js 20/22 dan Python 3.11/3.12/3.13).
 
 ### Perubahan yang sekarang tersedia di main
 - TypeScript consumer fixture menguji root package dan subpath `nexora-instagram-cli/bridge` dengan strict NodeNext module resolution dan `skipLibCheck: false`.
