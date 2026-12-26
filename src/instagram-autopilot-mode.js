@@ -1,3 +1,22 @@
+/**
+ * Saved Reels checks are gated by a completed/due hashtag scan. The cooldown
+ * is a minimum delay, not an independent polling schedule.
+ */
+export function shouldRunSavedReelsAfterHashtagScan({
+  watchEnabled = false,
+  hashtagScanDue = false,
+  now = Date.now(),
+  nextAllowedAt = 0
+} = {}) {
+  if (typeof watchEnabled !== 'boolean' || typeof hashtagScanDue !== 'boolean') {
+    throw new TypeError('watchEnabled and hashtagScanDue must be booleans.');
+  }
+  if (!Number.isFinite(now) || !Number.isFinite(nextAllowedAt)) {
+    throw new TypeError('now and nextAllowedAt must be finite numbers.');
+  }
+  return watchEnabled && hashtagScanDue && now >= nextAllowedAt;
+}
+
 export function getDiscoveryQueueStatus({ dryRun = false } = {}) {
   return dryRun ? 'pending_approval' : 'queued';
 }
