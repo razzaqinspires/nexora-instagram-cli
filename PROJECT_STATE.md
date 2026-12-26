@@ -1666,8 +1666,10 @@ npm start
 - Branch: `feature/idle-mode-saved-reels-refresh`, dibuat dari `main` terbaru pada saat branch dibuat.
 - Base `main` saat branch dibuat: commit dokumentasi `a0c101fc6a3595f8e28156e6365e382553ae91b9`.
 - GitHub compare sebelum pembaruan state: **21 commit ahead, 0 behind**, 11 file berubah.
-- **Sedang dikerjakan:** IDLE MODE terminal, pemeriksaan Saved Reels setelah hashtag scan, dan perintah refresh manual.
-- Belum digabung ke `main`; CI PR masih menunggu.
+- **Selesai:** PR #20 berhasil di-squash-merge ke `main`.
+- Merge commit: `e4e5cc3c88cf0e36a958826a5958f4fd6169fc06`.
+- PR: https://github.com/razzaqinspires/nexora-instagram-cli/pull/20.
+- CI PR run `52027254715`: **5/5 job sukses**.
 - Checkout Termux pengguna tidak diubah oleh pekerjaan remote ini. Status Git lokal setelah pull terakhir belum dikirim ulang; tiga backup untracked yang sebelumnya dilaporkan tetap harus dipertahankan.
 
 ### Implementasi
@@ -1701,11 +1703,12 @@ npm start
 - Ditambahkan integration test IDLE MODE: input prompt, local queue status, tidak membuat watcher state, tidak mengambil Autopilot lock, dan tidak menjalankan Python worker.
 - Ditambahkan integration test refresh manual saat session Python dinonaktifkan: perintah gagal aman tanpa mengubah watcher state.
 - Ditambahkan menu assertion dan TypeScript consumer call untuk `bridge.savedReels.refresh()`.
-- **Belum diklaim lulus:** `npm run check`, `npm run check:types`, `npm test`, dan GitHub Actions; jalankan pada PR sebelum merge.
+- GitHub Actions PR run `52027254715`: Node.js 20 dan 22 masing-masing menjalankan `npm run check`, `npm run check:types`, `npm run test:embedded-host`, dan **206/206 Node tests**; dependency audit menemukan **0 vulnerability**.
+- Python 3.11, 3.12, dan 3.13 masing-masing **52 tests OK**, `compileall` dan `pip check` sukses.
+- Seluruh lima job CI selesai dengan status sukses sebelum merge.
 - Tidak ada login Instagram, download media, atau publikasi nyata selama perubahan ini.
 
 ### Pekerjaan berikutnya
-- Buka PR ke `main`, periksa CI Node 20/22 dan Python 3.11/3.12/3.13.
-- Perbaiki setiap kegagalan test/CI sebelum merge.
-- Setelah CI lulus, minta pengguna fast-forward pull `main` dan jalankan verifikasi Termux.
-- Verifikasi live Saved Reels hanya setelah pengguna meminta; mulai dari `saved-reels refresh` yang read-only.
+- **Berikutnya:** pengguna fast-forward pull `main` ke Termux, lalu menjalankan `npm ci`, `npm run check`, `npm run check:types`, `npm test`, dan `npm run test:embedded-host`.
+- **Tertunda:** uji runtime Termux dengan perintah `node src/cli.js saved-reels refresh` setelah memastikan session Python tersedia.
+- Tidak ada publikasi Instagram nyata yang dilakukan atau diperlukan untuk verifikasi fitur ini.
