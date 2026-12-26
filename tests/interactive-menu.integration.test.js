@@ -134,6 +134,8 @@ test('interactive Autopilot requires typed confirmation and cancels LIVE before 
   assert.ok(result.stdout.includes('AUTOPILOT & SCHEDULER'));
   assert.ok(result.stdout.includes('Dry-run satu siklus'));
   assert.ok(result.stdout.includes('Queue-only LIVE'));
+  assert.ok(result.stdout.includes('IDLE MODE (terminal aktif; tanpa background request)'));
+  assert.ok(result.stdout.includes('Refresh Saved Reels sekarang (read-only)'));
   assert.ok(result.stdout.includes('Mode LIVE dapat memublikasikan video ke Instagram.'));
   assert.ok(result.stdout.includes('Autopilot LIVE dibatalkan'));
   assert.ok(!result.stdout.includes('[MODE] LIVE aktif'));
