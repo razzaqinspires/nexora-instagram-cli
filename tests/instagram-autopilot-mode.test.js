@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getDiscoveryQueueStatus, runAutopilotIteration } from '../src/instagram-autopilot-mode.js';
+import { getDiscoveryQueueStatus, runAutopilotIteration, shouldRunSavedReelsAfterHashtagScan } from '../src/instagram-autopilot-mode.js';
 
 test('dry-run discovers and prepares but never invokes publication worker', async () => {
   let publishCalls = 0;
@@ -63,7 +63,6 @@ test('dry-run queue-only iteration leaves publication and discovery untouched', 
   assert.equal(result.discovered, null);
 });
 
-import { shouldRunSavedReelsAfterHashtagScan } from '../src/instagram-autopilot-mode.js';
 
 test('Saved Reels watcher runs only after a due hashtag scan and its cooldown', () => {
   assert.equal(shouldRunSavedReelsAfterHashtagScan({
