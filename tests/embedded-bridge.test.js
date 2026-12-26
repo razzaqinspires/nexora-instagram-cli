@@ -237,7 +237,7 @@ test('a separate host project can resolve the local NEXORA package root and brid
 
     assert.equal(result.error, undefined, result.error?.message);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /NEXORA_HOST_CONSUMER_OK:1\\.23\\.0/);
+    assert.ok(result.stdout.includes('NEXORA_HOST_CONSUMER_OK:1.23.0'), result.stdout);
   } finally {
     fs.rmSync(hostRoot, { recursive: true, force: true });
   }
