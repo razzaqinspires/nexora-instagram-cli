@@ -1658,3 +1658,54 @@ npm start
 - **Tertunda:** tarik `main` terbaru ke Termux dan jalankan `npm run test:embedded-host` bersama full test suite.
 - **Tertunda:** pasang Git submodule ke repository host yang akan menggunakan NEXORA; repo host spesifik belum dipilih.
 - **Belum dilakukan:** login Instagram, download media, atau publikasi nyata dari host.
+
+
+## 27 Desember 2026 — IDLE MODE dan urutan Saved Reels
+
+### Status
+- Branch: `feature/idle-mode-saved-reels-refresh`, dibuat dari `main` terbaru pada saat branch dibuat.
+- Base `main` saat branch dibuat: commit dokumentasi `a0c101fc6a3595f8e28156e6365e382553ae91b9`.
+- GitHub compare sebelum pembaruan state: **21 commit ahead, 0 behind**, 11 file berubah.
+- **Sedang dikerjakan:** IDLE MODE terminal, pemeriksaan Saved Reels setelah hashtag scan, dan perintah refresh manual.
+- Belum digabung ke `main`; CI PR masih menunggu.
+- Checkout Termux pengguna tidak diubah oleh pekerjaan remote ini. Status Git lokal setelah pull terakhir belum dikirim ulang; tiga backup untracked yang sebelumnya dilaporkan tetap harus dipertahankan.
+
+### Implementasi
+- Tambah `autopilot --idle` dan `npm run autopilot:idle`.
+- IDLE MODE menahan terminal pada prompt `nexora-idle>` dan menerima `refresh-reels`, `status`, `help`, serta `exit`.
+- IDLE MODE tidak mengakuisisi scheduler lock, tidak memulai watcher/discovery/queue worker, dan tidak membuat request Instagram. Jadwal upload tidak berjalan selama IDLE MODE aktif.
+- Tambah `saved-reels refresh` (alias action `check`/`list`) untuk membaca dan menampilkan snapshot Saved Reels saat ini; tidak mengubah watcher baseline atau queue, tidak mengunduh, dan tidak memublikasikan.
+- Tambah `bridge.savedReels.refresh()` dan deklarasi TypeScript untuk aplikasi host.
+- Continuous LIVE Autopilot kini menjalankan hashtag discovery dahulu. Saved Reels watcher hanya berjalan sesudah scan hashtag berhasil dan cooldown minimum terpenuhi.
+- Periodic hashtag discovery tidak lagi membaca Saved Reels sendiri; watcher membaca daftar sesudahnya agar tidak melakukan pembacaan Saved Reels ganda pada scan yang sama.
+- Jika hashtag search mengalami error sesi/API, pemeriksaan Saved Reels pada siklus itu dilewati; delay error mengikuti backoff yang sudah ada.
+- Default cooldown pada `config/config.example.json` dinaikkan menjadi 900 detik. Pada loop continuous, Saved Reels tetap terikat pada waktu scan hashtag, sehingga tidak lagi polling mandiri setiap 60 detik.
+- Autopilot one-shot tetap mempertahankan urutan hashtag lalu Saved Reels dalam satu fungsi discovery.
+
+### File perubahan
+- `src/cli.js`
+- `src/instagram-autopilot-mode.js`
+- `src/bridge.js`
+- `src/bridge.d.ts`
+- `config/config.example.json`
+- `package.json`
+- `README.md`
+- `tests/instagram-autopilot-mode.test.js`
+- `tests/interactive-menu.integration.test.js`
+- `tests/embedded-bridge.test.js`
+- `tests/fixtures/embedded-sdk-consumer/consumer.mts`
+- `PROJECT_STATE.md`
+
+### Verifikasi dan batas
+- Ditambahkan unit test untuk memastikan Saved Reels hanya eligible setelah hashtag scan due dan cooldown terpenuhi.
+- Ditambahkan integration test IDLE MODE: input prompt, local queue status, tidak membuat watcher state, tidak mengambil Autopilot lock, dan tidak menjalankan Python worker.
+- Ditambahkan integration test refresh manual saat session Python dinonaktifkan: perintah gagal aman tanpa mengubah watcher state.
+- Ditambahkan menu assertion dan TypeScript consumer call untuk `bridge.savedReels.refresh()`.
+- **Belum diklaim lulus:** `npm run check`, `npm run check:types`, `npm test`, dan GitHub Actions; jalankan pada PR sebelum merge.
+- Tidak ada login Instagram, download media, atau publikasi nyata selama perubahan ini.
+
+### Pekerjaan berikutnya
+- Buka PR ke `main`, periksa CI Node 20/22 dan Python 3.11/3.12/3.13.
+- Perbaiki setiap kegagalan test/CI sebelum merge.
+- Setelah CI lulus, minta pengguna fast-forward pull `main` dan jalankan verifikasi Termux.
+- Verifikasi live Saved Reels hanya setelah pengguna meminta; mulai dari `saved-reels refresh` yang read-only.
