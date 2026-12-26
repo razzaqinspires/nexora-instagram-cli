@@ -1540,8 +1540,10 @@ npm start
 - `PROJECT_STATE.md` (catatan status ini)
 
 ### Verifikasi
-- GitHub source comparison sebelum pembaruan state: 8 commit ahead, 0 behind dari main.
-- File fixture, package script, CI step, dan host smoke test sudah diperiksa melalui GitHub API.
-- **Belum dijalankan:** `npm run check`, `npm run check:types`, `npm test`, dan dependency audit pada branch ini; menunggu CI PR.
-- **Tertunda:** review hasil CI, buat PR jika semua job sukses, lalu verifikasi instalasi Git submodule/local dependency pada Termux dan repository host nyata.
+- GitHub Actions PR #18, run `51943214612`: **5/5 job sukses**.
+- Node.js 20 dan 22: `npm run check` sukses, `npm run check:types` sukses, **203/203 Node tests** masing-masing, offline auth diagnostics sukses, dan dependency audit **0 vulnerability**.
+- Python 3.11, 3.12, dan 3.13: masing-masing **52 tests OK**, `compileall` dan `pip check` sukses.
+- Host package smoke test sukses dari working directory terpisah; root export dan `./bridge` menghasilkan fungsi publik yang sama.
+- PR #18 dibuat dan GitHub melaporkan mergeable; CI sudah hijau. Menunggu satu CI ulang setelah pencatatan state ini, lalu squash-merge ke `main` sesuai arahan integrasi ke branch default.
+- **Tertunda:** verifikasi instalasi Git submodule/local dependency pada Termux dan repository host nyata.
 - Tidak mengubah konfigurasi atau data akun Instagram.
