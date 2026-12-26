@@ -46,6 +46,17 @@ Atau tanpa package alias, import file langsung dari folder vendor:
 import { createNexoraBridge } from './vendor/nexora-instagram-cli/src/bridge.js';
 ```
 
+### Verifikasi integrasi package dari sisi host
+
+Repository ini menyediakan fixture TypeScript yang mengimpor kedua entry publik (`nexora-instagram-cli` dan `nexora-instagram-cli/bridge`) dengan strict type checking:
+
+```bash
+npm run check:types
+npm test
+```
+
+`npm run check:types` menggunakan TypeScript 5.9.3 secara pinned melalui `npx`. Unit test juga membuat proyek host sementara di luar direktori repository, memasang symlink lokal pada `node_modules/nexora-instagram-cli`, lalu memverifikasi kedua entry dapat diimpor dari working directory host yang terpisah. Tes ini tidak menghubungi Instagram dan tidak melakukan publikasi.
+
 ### 3. Panggil kemampuan NEXORA dari handler aplikasi host
 
 ```js

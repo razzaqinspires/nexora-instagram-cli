@@ -1510,3 +1510,40 @@ npm start
 - **Tertunda:** verifikasi TypeScript consumer dengan compiler pada proyek host terpisah.
 - **Tertunda:** smoke test install Git submodule/local package pada repository host sungguhan dan Termux.
 - **Belum dilakukan:** login Instagram, download, atau publikasi nyata melalui bridge.
+
+## 26 Desember 2026 — Embedded SDK consumer validation
+
+### Status
+- Branch aktif di GitHub: `feature/embedded-sdk-consumer-validation`.
+- Base branch: `main`, commit saat branch dibuat: `ec72aa4d681326c0e56b697fd8135c34bd3ca975`.
+- Pemeriksaan compare GitHub: **8 commit ahead, 0 behind**, 6 file perubahan fitur sebelum pembaruan state ini.
+- `main` tetap menjadi branch default; branch kerja ini belum digabung.
+- Tidak ada perubahan pada checkout Termux atau data lokal pengguna.
+- **Sedang dikerjakan:** validasi package dari perspektif aplikasi host terpisah dan strict TypeScript consumer.
+
+### Perubahan
+- Tambah `tests/fixtures/embedded-sdk-consumer/consumer.mts` untuk mengimpor root package dan subpath `nexora-instagram-cli/bridge`, memvalidasi tipe bridge, options, log context, command result, auth, queue, dan search.
+- Tambah `tests/fixtures/embedded-sdk-consumer/tsconfig.json` dengan `strict: true`, NodeNext resolution, dan `skipLibCheck: false`.
+- Tambah script `npm run check:types` yang memakai TypeScript 5.9.3 secara pinned melalui npx; tidak menambah dependency runtime atau mengubah package lock.
+- CI Node matrix menjalankan TypeScript consumer check setelah syntax check.
+- Tambah integration smoke test yang membuat host project sementara di luar repository, memasang symlink package lokal di `node_modules`, lalu mengimpor kedua entry dari working directory host terpisah.
+- README menjelaskan perintah validasi TypeScript dan host package import.
+- Tes ini tidak menjalankan login Instagram, download, atau publikasi nyata.
+
+### File perubahan
+- `.github/workflows/ci.yml`
+- `README.md`
+- `package.json`
+- `tests/embedded-bridge.test.js`
+- `tests/fixtures/embedded-sdk-consumer/consumer.mts`
+- `tests/fixtures/embedded-sdk-consumer/tsconfig.json`
+- `PROJECT_STATE.md` (catatan status ini)
+
+### Verifikasi
+- GitHub Actions PR #18, run `51943214612`: **5/5 job sukses**.
+- Node.js 20 dan 22: `npm run check` sukses, `npm run check:types` sukses, **203/203 Node tests** masing-masing, offline auth diagnostics sukses, dan dependency audit **0 vulnerability**.
+- Python 3.11, 3.12, dan 3.13: masing-masing **52 tests OK**, `compileall` dan `pip check` sukses.
+- Host package smoke test sukses dari working directory terpisah; root export dan `./bridge` menghasilkan fungsi publik yang sama.
+- PR #18 dibuat dan GitHub melaporkan mergeable; CI sudah hijau. Menunggu satu CI ulang setelah pencatatan state ini, lalu squash-merge ke `main` sesuai arahan integrasi ke branch default.
+- **Tertunda:** verifikasi instalasi Git submodule/local dependency pada Termux dan repository host nyata.
+- Tidak mengubah konfigurasi atau data akun Instagram.
