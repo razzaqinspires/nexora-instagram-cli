@@ -1926,7 +1926,7 @@ async function runIdleMode(config) {
   const rl = createInterface({ input, output, crlfDelay: Infinity });
   rl.setPrompt('nexora-idle> ');
   rl.on('SIGINT', () => {
-    print('\\n[IDLE] Ctrl+C diterima; keluar dari IDLE MODE.');
+    print('\n[IDLE] Ctrl+C diterima; keluar dari IDLE MODE.');
     rl.close();
   });
 
