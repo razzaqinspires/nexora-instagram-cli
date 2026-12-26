@@ -1547,3 +1547,34 @@ npm start
 - PR #18 dibuat dan GitHub melaporkan mergeable; CI sudah hijau. Menunggu satu CI ulang setelah pencatatan state ini, lalu squash-merge ke `main` sesuai arahan integrasi ke branch default.
 - **Tertunda:** verifikasi instalasi Git submodule/local dependency pada Termux dan repository host nyata.
 - Tidak mengubah konfigurasi atau data akun Instagram.
+
+## 26 Desember 2026 — Embedded SDK consumer validation merged
+
+### Status
+- PR #18 `test(sdk): validate external Node and TypeScript consumers` berhasil di-squash-merge ke `main`.
+- Merge commit: `f46315a4ba308b7027608503bdca0e7e98121e51`.
+- PR: https://github.com/razzaqinspires/nexora-instagram-cli/pull/18.
+- Branch kerja: `feature/embedded-sdk-consumer-validation`.
+- PR CI run `51943373804`: **5/5 job sukses** sebelum merge.
+- Main post-merge CI run `51943488057`: queued ketika state ini diperbarui; hasil wajib diverifikasi setelah run selesai.
+
+### Perubahan yang sekarang tersedia di main
+- TypeScript consumer fixture menguji root package dan subpath `nexora-instagram-cli/bridge` dengan strict NodeNext module resolution dan `skipLibCheck: false`.
+- Tambah perintah `npm run check:types`, TypeScript 5.9.3 pinned melalui npx.
+- CI Node.js 20/22 menjalankan type contract check sebelum unit tests.
+- Host smoke test membuat project sementara di luar repository, menautkan package lokal pada `node_modules/nexora-instagram-cli`, lalu mengimpor root dan bridge subpath dari cwd host.
+- README menjelaskan validasi host consumer.
+- Tidak ada dependency runtime baru, perubahan package lock, akses akun Instagram, download, atau publikasi nyata.
+
+### Verifikasi PR #18
+- Node.js 20: syntax check, TypeScript consumer check, offline auth diagnostics, **203/203 tests**, dan npm audit **0 vulnerability**.
+- Node.js 22: syntax check, TypeScript consumer check, offline auth diagnostics, **203/203 tests**, dan npm audit **0 vulnerability**.
+- Python 3.11, 3.12, dan 3.13: masing-masing **52 tests OK**, compileall dan pip check sukses.
+- Host package import smoke test sukses untuk root export dan `./bridge`.
+- PR merge dilakukan setelah semua 5 job CI sukses dan GitHub menyatakan PR mergeable.
+
+### Pekerjaan berikutnya
+- **Tertunda:** install Git submodule dan local package dependency pada repository host terpisah sungguhan.
+- **Tertunda:** validasi runtime di Termux/Android, termasuk penentuan `NEXORA_PYTHON`, Python dependencies, FFmpeg/ffprobe, dan lokasi runtime storage.
+- **Belum dilakukan:** login Instagram, download, atau publikasi nyata melalui embedded bridge.
+- Jangan menjalankan publikasi sungguhan dalam smoke test. Pengujian upload hanya boleh dilakukan atas permintaan eksplisit dan dengan konfirmasi.
