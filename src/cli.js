@@ -1940,7 +1940,7 @@ async function runIdleMode(config) {
       } else if (command === 'help') {
         print('[IDLE COMMANDS] refresh-reels (baca daftar Saved Reels sekarang), status (status antrean lokal), exit (keluar).');
       } else if (command === 'status') {
-        runAutopilot(config, ['--status']);
+        await runAutopilot(config, ['--status']);
       } else if (['refresh-reels', 'refresh reels', 'saved-reels refresh', 'reels refresh', 'check reels'].includes(command)) {
         try {
           await refreshSavedReels(config);
