@@ -3606,7 +3606,7 @@ function isPublishingCommand(command, args = [], config = {}) {
 
 const EMBEDDED_COMMANDS = Object.freeze([
   'help', 'doctor', 'auth', 'permission', 'target', 'pipeline', 'autopilot',
-  'queue', 'download', 'upload', 'search', 'config', 'config:set'
+  'saved-reels', 'queue', 'download', 'upload', 'search', 'config', 'config:set'
 ]);
 
 /**
