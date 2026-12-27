@@ -41,11 +41,13 @@ export async function runAutopilotIteration({
 
   if (!dryRun) await publishDueJobs();
   const discovered = discover ? await discover({ dryRun }) : null;
-  if (!dryRun && discover) await publishDueJobs();
+  const accountSafetyStop = discovered?.accountSafetyStop === true;
+  if (!dryRun && discover && !accountSafetyStop) await publishDueJobs();
 
   return {
     dryRun,
     publicationSkipped: dryRun,
+    accountSafetyStop,
     discovered
   };
 }
