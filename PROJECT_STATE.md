@@ -1773,3 +1773,38 @@ npm start
 - Perbaiki kegagalan test/CI sebelum merge.
 - Setelah CI lulus, squash-merge ke `main`, verifikasi CI post-merge, lalu berikan perintah `git pull` untuk Termux.
 - Pengujian runtime Saved Reels menggunakan sesi Instagram tetap harus diminta/ditangani terpisah; tidak dilakukan selama pengembangan ini.
+
+
+## 27 Desember 2026 — Independent Discovery Safety Guard PR #21 verification
+
+### Status
+- PR #21: https://github.com/razzaqinspires/nexora-instagram-cli/pull/21
+- Branch: `fix/independent-discovery-safety-guard`, base `main` commit `e5243d4b36b586e4815feead36fb97b7794a65b0`.
+- Branch compare sebelum pembaruan state ini: **36 commit ahead, 0 behind**, 8 file berubah.
+- **CI run 1 `52051310706`: gagal** pada Node 20/22 karena test fixture menghitung semua langkah alih-alih jumlah pemanggilan Publisher (219/220).
+- Fixture diperbaiki dengan counter khusus Publisher; tidak ada perubahan kode produksi untuk kegagalan test tersebut.
+- **CI run 2 `52051394739`: 5/5 job sukses**.
+- Belum digabung ke `main`; satu pembaruan state ini akan memicu CI ulang sebelum merge.
+- Tidak ada perubahan pada checkout Termux, kredensial, session, atau runtime data pengguna.
+
+### Hasil CI run 2
+- Node.js 20: `npm run check` sukses, `npm run check:types` sukses, `npm run test:embedded-host` sukses, **220/220 tests**, dependency audit **0 vulnerabilities**.
+- Node.js 22: `npm run check` sukses, `npm run check:types` sukses, `npm run test:embedded-host` sukses, **220/220 tests**, dependency audit **0 vulnerabilities**.
+- Python 3.11, 3.12, dan 3.13: masing-masing **52 tests OK**, compileall dan `pip check` sukses.
+- Tidak ada Instagram login, download media, atau publikasi nyata di dalam CI.
+
+### Ringkasan implementasi yang telah diuji
+- Kegagalan source-local Hashtag (endpoint/metode tidak tersedia, format respons/parser, konfigurasi hashtag/search, error operasi lokal/generic network/5xx) tidak otomatis memblokir Saved Reels pada siklus yang sama.
+- Kegagalan source-local Saved Reels tidak menghentikan Hashtag Discovery di siklus selanjutnya; state watcher tidak diakui ketika proses item gagal.
+- Sinyal global 429/rate limit, challenge/checkpoint/2FA/consent, login/session invalidation, dan Session Mutex integrity membuka jeda minimal 15 menit.
+- Pause disimpan atomik di `data/instagram-account-safety.json`, dengan metadata terbatas tanpa token/cookie/session. File corrupt, oversized, symlink, atau schema invalid menyebabkan Autopilot fail-closed tanpa penghapusan data.
+- Selama pause, Autopilot menahan kedua discovery source dan scheduled publishing, tetapi tetap melakukan queue polling lokal. Manual Saved Reels refresh menghormati pause.
+- Error global pada Publisher memindahkan job yang terdampak ke `needs_review`, menyimpan pause, dan menghentikan job due berikutnya.
+- Error rate-limit/challenge yang muncul saat metadata/download kandidat juga memicu Global Safety Guard, tidak hanya error pada list request.
+- `runAutopilotIteration` tidak menjalankan discovery jika Publisher awal memicu pause dan tidak menjalankan Publisher kedua jika discovery memicu pause.
+
+### Pekerjaan berikutnya
+- Verifikasi ulang CI setelah pembaruan state ini.
+- Setelah seluruh job kembali sukses, squash-merge PR #21 ke `main` dan periksa CI post-merge.
+- Setelah merge, berikan perintah `git pull --ff-only origin main` untuk Termux. Pengguna harus memeriksa `git status` terlebih dahulu dan mempertahankan tiga backup untracked yang pernah dilaporkan.
+- Runtime Termux dan operasi Instagram live tetap belum diuji; tidak diperlukan untuk merge karena seluruh test bersifat offline/synthetic.
