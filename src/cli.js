@@ -1252,7 +1252,7 @@ function releasePendingApprovalJobsForBypass(queue, config) {
   return released;
 }
 
-async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } = {}) {
+async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, onAccountSafetyStop = null } = {}) {
   const manualRequestDirectory = assertProjectStoragePath(
     resolveFromRoot(config.scheduler.manualPublishRequestDir || './data/manual-publish-requests'),
     'scheduler.manualPublishRequestDir'
@@ -1274,6 +1274,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } 
   });
   savePublishingQueue(queue, config);
   const due = getDueJobs(queue.data.jobs, Date.now()).filter(job => !onlyJobId || job.id === onlyJobId);
+  let accountSafetyStop = null;
   for (const job of due) {
     let rawFile;
     let editedFile;
@@ -1335,6 +1336,21 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } 
       });
       uploadConfirmed = true;
     } catch (error) {
+      const safety = classifyInstagramAccountSafetyError(error);
+      if (safety.scope !== 'source') {
+        job.attempts = Number(job.attempts || 0) + 1;
+        job.status = 'needs_review';
+        job.failedAt = new Date().toISOString();
+        job.lastError = `Global Account Safety Guard aktif (${safety.category}); retry publikasi ditahan sampai akun diperiksa dan jeda keselamatan selesai.`;
+        delete job.manualPublishRequestId;
+        delete job.manualPublishRequestedAt;
+        savePublishingQueue(queue, config);
+        onAccountSafetyStop?.(safety, 'publisher');
+        accountSafetyStop = safety;
+        print(`[GLOBAL ACCOUNT SAFETY STOP] ${job.id.slice(0, 8)} ditahan sebagai needs_review; job due lainnya tidak dipublikasikan pada siklus ini.`);
+        break;
+      }
+
       job.attempts = Number(job.attempts || 0) + 1;
       job.lastError = error.message;
       job.failedAt = new Date().toISOString();
@@ -1388,6 +1404,9 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } 
       if (job.status === 'needs_review') savePublishingQueue(queue, config);
     }
   }
+  return accountSafetyStop
+    ? { accountSafetyStop: true, source: 'publisher', safety: accountSafetyStop }
+    : { accountSafetyStop: false };
 }
 
 function printSavedReelsProgress(progress, timeZone, dryRun = false) {
@@ -2122,7 +2141,7 @@ async function runAutopilot(config, args = []) {
     const remainingMs = accountSafetyState.pausedUntil - Date.now();
     if (safetyStatePersistenceFailed) {
       printAutopilotProgress('PUBLISH HOLD', 'Global Account Safety state gagal disimpan; publikasi ditahan.', config.scheduler.timeZone);
-      return { skipped: true, reason: 'account_safety_state_persistence_failed' };
+      return { accountSafetyStop: true, skipped: true, reason: 'account_safety_state_persistence_failed' };
     }
     if (remainingMs > 0) {
       printAutopilotProgress(
@@ -2130,9 +2149,12 @@ async function runAutopilot(config, args = []) {
         `Upload ditahan oleh Global Account Safety Guard selama ${Math.ceil(remainingMs / 1000)} detik lagi. Antrean lokal tetap dibaca.`,
         config.scheduler.timeZone
       );
-      return { skipped: true, reason: 'account_safety_pause' };
+      return { accountSafetyStop: true, skipped: true, reason: 'account_safety_pause' };
     }
-    return publishDueQueueJobs(config, queue, history, { onlyJobId });
+    return publishDueQueueJobs(config, queue, history, {
+      onlyJobId,
+      onAccountSafetyStop: applyAccountSafetyStop
+    });
   };
   const discover = ({ dryRun: prepareOnly }) => {
     if (safetyStatePersistenceFailed) {
