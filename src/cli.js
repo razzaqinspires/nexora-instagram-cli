@@ -2244,10 +2244,26 @@ async function runAutopilot(config, args = []) {
               if (sharedPipelineError) {
                 printAutopilotProgress('SAVED REELS WATCH SKIP', 'Prasyarat pipeline bersama belum terpenuhi; ini bukan error akun Instagram. Pemeriksaan akan dicoba lagi pada siklus hashtag berikutnya.', config.scheduler.timeZone);
               } else {
-                try {
-                  const watcherResult = await pollSavedReelsWatch(config, queue, history, savedReelsWatcher, {
+                const watchCycle = await runIndependentInstagramSource(
+                  'saved_reels_cycle',
+                  () => pollSavedReelsWatch(config, queue, history, savedReelsWatcher, {
                     onAccountSafetyStop: applyAccountSafetyStop
-                  });
+                  }),
+                  { onAccountSafetyStop: applyAccountSafetyStop }
+                );
+
+                if (watchCycle.status === 'account_safety_stop') {
+                  savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
+                  printAutopilotProgress('GLOBAL ACCOUNT SAFETY PAUSE', `Saved Reels cycle memicu ${watchCycle.safety.category}; hashtag dan publisher ditahan.`, config.scheduler.timeZone);
+                  return { accountSafetyStop: true, source: 'saved_reels_cycle', safety: watchCycle.safety };
+                }
+
+                if (watchCycle.status === 'source_error') {
+                  const retryDelayMs = getSavedReelsWatchDelayMs(watchCycle.error, config.discovery.savedReels.watchIntervalSeconds);
+                  savedReelsWatchNextAt = Date.now() + retryDelayMs;
+                  printAutopilotProgress('SAVED REELS WATCH RETRY', `Kegagalan lokal pada pemrosesan Saved Reels; Hashtag Discovery tetap aktif dan item belum diakui. Pemeriksaan Saved Reels berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik: ${safeConsoleText(watchCycle.error.message, 400)}`, config.scheduler.timeZone);
+                } else {
+                  const watcherResult = watchCycle.value;
                   if (watcherResult.accountSafetyStop || Date.now() < accountSafetyState.pausedUntil) {
                     savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
                     return watcherResult;
@@ -2255,14 +2271,10 @@ async function runAutopilot(config, args = []) {
                   if (watcherResult.sourceError) {
                     const retryDelayMs = getSavedReelsWatchDelayMs(watcherResult.error, config.discovery.savedReels.watchIntervalSeconds);
                     savedReelsWatchNextAt = Date.now() + retryDelayMs;
-                    printAutopilotProgress('SAVED REELS WATCH RETRY', `Kegagalan lokal pada Saved Reels; sumber hashtag tetap aktif. Pemeriksaan Saved Reels berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
+                    printAutopilotProgress('SAVED REELS WATCH RETRY', `Kegagalan lokal pada daftar Saved Reels; sumber hashtag tetap aktif. Pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
                   } else {
                     savedReelsWatchNextAt = Date.now() + savedWatchIntervalMs;
                   }
-                } catch (error) {
-                  const retryDelayMs = getSavedReelsWatchDelayMs(error, config.discovery.savedReels.watchIntervalSeconds);
-                  savedReelsWatchNextAt = Date.now() + retryDelayMs;
-                  printAutopilotProgress('SAVED REELS WATCH ERROR', `Pemrosesan kandidat Saved Reels gagal; watcher tidak mengakui item yang belum selesai. Hashtag Discovery tetap aktif. ${safeConsoleText(error.message, 400)}; pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
                 }
               }
             }
