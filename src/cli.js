@@ -50,6 +50,7 @@ import {
   loadAccountSafetyState,
   saveAccountSafetyState,
   runIndependentInstagramSource,
+  classifyInstagramAccountSafetyError,
   getAccountSafetyPauseUntil
 } from './instagram-account-safety.js';
 
@@ -1545,8 +1546,19 @@ async function discoverAndQueue(config, queue, history, {
         printAutopilotProgress('METADATA', `Metadata Reel diterima dari Instagram: ${url}`, config.scheduler.timeZone);
       } else {
         printAutopilotProgress('METADATA', `Memeriksa video ${candidateIndex + 1}/${reelItems.length}: ${url}`, config.scheduler.timeZone);
-        const metadata = await inspectCandidateVideo(url, hashtag, config);
-        if (metadata) candidates.push(metadata);
+        try {
+          const metadata = await inspectCandidateVideo(url, hashtag, config);
+          if (metadata) candidates.push(metadata);
+        } catch (error) {
+          const safety = classifyInstagramAccountSafetyError(error);
+          if (safety.scope !== 'source') {
+            if (savedReelsOnly) throw error;
+            onAccountSafetyStop?.(safety, 'hashtag_metadata');
+            printAutopilotProgress('ACCOUNT SAFETY STOP', `Metadata Hashtag Discovery menerima sinyal ${safety.category}; pipeline Instagram dihentikan.`, config.scheduler.timeZone);
+            return { accountSafetyStop: true, source: 'hashtag_metadata', safety };
+          }
+          printAutopilotProgress('HASHTAG METADATA ERROR', `Pemeriksaan metadata kandidat gagal secara lokal: ${safeConsoleText(error.message, 400)}. Kandidat dilewati; Saved Reels tetap dapat diperiksa.`, config.scheduler.timeZone);
+        }
       }
     }
   }
@@ -1758,7 +1770,14 @@ async function discoverAndQueue(config, queue, history, {
         if (savedItemQueued) savedReelsProgress.queued += 1;
         else savedReelsProgress.failed += 1;
       }
-      printAutopilotProgress('PREPARE ERROR', `Persiapan kandidat gagal; file yang telah dibuat dipertahankan. ${error.message}`, config.scheduler.timeZone);
+      const safety = classifyInstagramAccountSafetyError(error);
+      if (safety.scope !== 'source') {
+        if (savedReelsOnly) throw error;
+        onAccountSafetyStop?.(safety, item.source === 'saved_reels' ? 'saved_reels_processing' : 'hashtag_processing');
+        printAutopilotProgress('ACCOUNT SAFETY STOP', `Pemrosesan kandidat ${item.source || 'Instagram'} menerima sinyal ${safety.category}; sumber lain dan publisher dihentikan sementara.`, config.scheduler.timeZone);
+        return { accountSafetyStop: true, source: item.source || 'candidate_processing', safety };
+      }
+      printAutopilotProgress('PREPARE ERROR', `Persiapan kandidat gagal; file yang telah dibuat dipertahankan. ${safeConsoleText(error.message, 500)}`, config.scheduler.timeZone);
     }
   }
   printAutopilotProgress('SUMMARY', `${queuedCount} job baru masuk antrean.`, config.scheduler.timeZone);
