@@ -216,6 +216,7 @@ export function saveAccountSafetyState(filePath, state) {
   }
   const directory = path.dirname(resolved);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  try { fs.chmodSync(directory, 0o700); } catch { /* Best-effort POSIX storage hardening. */ }
   const temporary = path.join(directory, '.' + path.basename(resolved) + '.tmp-' + process.pid + '-' + randomUUID());
   let descriptor;
 
@@ -227,6 +228,11 @@ export function saveAccountSafetyState(filePath, state) {
     descriptor = undefined;
     fs.renameSync(temporary, resolved);
     try { fs.chmodSync(resolved, 0o600); } catch { /* Best-effort permission hardening. */ }
+    try {
+      const directoryDescriptor = fs.openSync(directory, 'r');
+      fs.fsyncSync(directoryDescriptor);
+      fs.closeSync(directoryDescriptor);
+    } catch { /* Directory fsync is unavailable on some supported filesystems. */ }
     return validated;
   } catch (error) {
     if (descriptor !== undefined) {
