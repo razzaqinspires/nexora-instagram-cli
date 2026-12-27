@@ -216,7 +216,6 @@ export function saveAccountSafetyState(filePath, state) {
   }
   const directory = path.dirname(resolved);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  try { fs.chmodSync(directory, 0o700); } catch { /* Best-effort POSIX storage hardening. */ }
   const temporary = path.join(directory, '.' + path.basename(resolved) + '.tmp-' + process.pid + '-' + randomUUID());
   let descriptor;
 
