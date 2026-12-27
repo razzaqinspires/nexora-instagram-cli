@@ -124,11 +124,13 @@ test('publisher account safety stop prevents discovery from starting in the same
 
 test('publisher account safety stop after discovery is returned to the scheduler', async () => {
   const sequence = [];
+  let publishCalls = 0;
   const result = await runAutopilotIteration({
     dryRun: false,
     publishDueJobs: async () => {
       sequence.push('publish');
-      return sequence.length === 2
+      publishCalls += 1;
+      return publishCalls === 2
         ? { accountSafetyStop: true, source: 'publisher' }
         : { accountSafetyStop: false };
     },
