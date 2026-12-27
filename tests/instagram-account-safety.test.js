@@ -1,11 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   DEFAULT_ACCOUNT_SAFETY_PAUSE_MS,
   classifyInstagramAccountSafetyError,
   getAccountSafetyPauseUntil,
   isGlobalInstagramSafetyFailure,
-  runIndependentInstagramSource
+  runIndependentInstagramSource,
+  createAccountSafetyState,
+  loadAccountSafetyState,
+  saveAccountSafetyState,
+  validateAccountSafetyState
 } from '../src/instagram-account-safety.js';
 
 test('hashtag endpoint and implementation errors remain source-local', () => {
@@ -135,4 +142,58 @@ test('Saved Reels local failure does not rewrite the completed hashtag result', 
   assert.equal(hashtag.status, 'ok');
   assert.equal(saved.status, 'source_error');
   assert.equal(hashtag.value.hashtags[0], '#robotics');
+});
+
+
+test('global account pause state is atomically saved and survives process restart', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexora-account-safety-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'instagram-account-safety.json');
+  const initial = createAccountSafetyState();
+  assert.deepEqual(loadAccountSafetyState(file), initial);
+
+  const saved = saveAccountSafetyState(file, {
+    schemaVersion: 1,
+    pausedUntil: 1766800000000,
+    source: 'hashtag',
+    category: 'rate_limit',
+    triggeredAt: '2026-12-26T08:00:00.000Z'
+  });
+  assert.deepEqual(loadAccountSafetyState(file), saved);
+  assert.equal(fs.statSync(file).isFile(), true);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(directory), ['instagram-account-safety.json']);
+});
+
+test('corrupt or unsafe global account pause state fails closed without deletion', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexora-account-safety-invalid-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'instagram-account-safety.json');
+  fs.writeFileSync(file, '{"schemaVersion":99}');
+  assert.throws(() => loadAccountSafetyState(file), /state is invalid/i);
+  assert.equal(fs.existsSync(file), true, 'invalid user state must be preserved for inspection');
+
+  const target = path.join(directory, 'target.json');
+  fs.writeFileSync(target, JSON.stringify(createAccountSafetyState()));
+  const link = path.join(directory, 'safety-link.json');
+  fs.symlinkSync(target, link);
+  assert.throws(() => loadAccountSafetyState(link), /regular file/i);
+  assert.equal(fs.existsSync(target), true, 'symlink target must not be changed');
+});
+
+test('account pause validation rejects unsupported categories and unsafe timestamps', () => {
+  assert.throws(() => validateAccountSafetyState({
+    schemaVersion: 1,
+    pausedUntil: 10,
+    source: 'hashtag',
+    category: 'unknown',
+    triggeredAt: null
+  }), /state is invalid/i);
+  assert.throws(() => validateAccountSafetyState({
+    schemaVersion: 1,
+    pausedUntil: Number.NaN,
+    source: 'saved_reels',
+    category: 'challenge',
+    triggeredAt: null
+  }), /state is invalid/i);
 });
