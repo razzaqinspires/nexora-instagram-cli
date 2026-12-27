@@ -81,3 +81,23 @@ test('Saved Reels watcher runs only after a due hashtag scan and its cooldown', 
     watchEnabled: 'yes', hashtagScanDue: true
   }), /booleans/);
 });
+
+
+test('live iteration skips its post-discovery publisher when a shared account safety stop is returned', async () => {
+  const sequence = [];
+  const result = await runAutopilotIteration({
+    dryRun: false,
+    publishDueJobs: async () => { sequence.push('publish'); },
+    discover: async () => {
+      sequence.push('hashtag-scan');
+      return {
+        accountSafetyStop: true,
+        safety: { scope: 'account', category: 'rate_limit' }
+      };
+    }
+  });
+
+  assert.deepEqual(sequence, ['publish', 'hashtag-scan']);
+  assert.equal(result.accountSafetyStop, true);
+  assert.equal(result.discovered.accountSafetyStop, true);
+});
