@@ -1925,3 +1925,31 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - **Perlu konfirmasi runtime:** apakah LIVE Autopilot sudah dihentikan; periksa queue dan hasil akhir file watermark melalui perangkat. Jangan mengasumsikan tidak ada publikasi hanya karena bagian log terakhir tidak menampilkan `[PUBLISHED]`.
 - **Tertunda — TLS fallback:** diagnosis CA bundle/waktu/perangkat/network untuk `CERT_HAS_EXPIRED`; jangan menonaktifkan TLS certificate verification.
 - **Tertunda — API host aktual:** belum ada repository host aplikasi pengguna yang ditentukan; embedded-host contoh tetap hanya read-only.
+
+
+## 27 Desember 2026 — Konfirmasi penghentian LIVE dan audit antrean
+
+### Hasil terminal Termux setelah Ctrl+C
+- Pengguna mengirimkan output `^C` dengan pesan `[STOP] Menyelesaikan langkah aktif. Antrean tersimpan.`; tiga proses pemeriksaan berikutnya (Autopilot status, queue, permission status) menyelesaikan `RUN END`. Ini mengonfirmasi proses LIVE interaktif yang sebelumnya berjalan telah dihentikan. Tidak ada bukti dari output ini bahwa publikasi dari langkah sebelumnya berhasil atau gagal.
+- `autopilot --status` dan `queue` sama-sama menampilkan **19 pekerjaan aktif**: 1 `NEEDS_REVIEW` dan 18 `QUEUED`.
+- Job `NEEDS_REVIEW` memiliki error HTTP 400 dari percobaan upload pada 25 Desember 2026. Status upload tetap ambigu; periksa profil Instagram secara manual sebelum mempertimbangkan retry. Jangan retry otomatis.
+- Job lain tetap terjadwal pada 28 Desember 2026 sampai 3 Januari 2027, zona waktu Asia/Jakarta. Queue tidak dibatalkan atau diubah oleh perintah pemeriksaan.
+- `permission status` masih menunjukkan **DISABLED — DEBUG BYPASS**, dengan 2 catatan izin: 1 revoked dan 1 approved. Catatan ini tidak membuktikan bahwa job antrean yang ada memiliki izin repost yang sesuai.
+- `git status -sb` melaporkan `main...origin/main`; tiga backup lokal yang sebelumnya dicatat tetap untracked dan tidak dihapus:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- Tidak ada source code, antrean, media, session, atau konfigurasi lokal yang diubah dalam pemeriksaan ini.
+
+### Tindakan keselamatan sebelum Autopilot dijalankan kembali
+- Aktifkan Permission Gate dengan `node src/cli.js permission enable`.
+- Tahan publikasi terjadwal dengan `node src/cli.js config set scheduler.enabled false`.
+- Matikan jalur publikasi dan auto-upload sementara dengan `node src/cli.js config set publish.enabled false` dan `node src/cli.js config set download.uploadAfterDownload false`.
+- Verifikasi nilai konfigurasi setelah perubahan. Ketiga switch konfigurasi tersebut bersifat lokal dan tidak menghapus/mengubah job maupun file media. Jangan jalankan Autopilot atau upload manual sampai setiap job diperiksa satu per satu dan izin publikasi terkonfirmasi.
+- Job `NEEDS_REVIEW` tetap tidak boleh dicoba ulang sebelum status publikasinya diverifikasi pada profil Instagram.
+
+### Status saat handoff
+- **Selesai:** proses LIVE interaktif dihentikan; jumlah dan status queue berhasil dibaca; Gate DISABLED dan daftar izin tercatat; backup lokal tetap utuh.
+- **Tertunda:** pengguna mengaktifkan Gate dan mematikan scheduler/publish switches, lalu mengirim output verifikasi konfigurasi dan queue.
+- **Tertunda:** klasifikasikan 18 job QUEUED berdasarkan kepemilikan/izin sumber; putuskan secara eksplisit apakah akan dipertahankan atau ditolak. Reject job tidak menghapus file persiapannya.
+- **Tertunda:** periksa status publikasi job NEEDS_REVIEW secara manual; jangan retry sebelum hasilnya jelas.
