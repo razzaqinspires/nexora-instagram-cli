@@ -53,7 +53,10 @@ test('challenge, checkpoint, and login-required responses are shared account fai
   const cases = [
     ['[CHALLENGE] ChallengeRequired', 'challenge'],
     ['checkpoint_required', 'challenge'],
+    ['Instagram checkpoint verification is required', 'challenge'],
     ['401 LoginRequired', 'authentication'],
+    ['ClientSessionExpired', 'authentication'],
+    ['user_has_logged_out', 'authentication'],
     ['login_required', 'authentication']
   ];
 
