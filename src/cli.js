@@ -1757,8 +1757,21 @@ async function discoverAndQueue(config, queue, history, {
 }
 
 
-async function pollSavedReelsWatch(config, queue, history, watcher) {
-  const snapshot = await listInstagramSavedReels(config, ROOT);
+async function pollSavedReelsWatch(config, queue, history, watcher, { onAccountSafetyStop = null } = {}) {
+  let snapshot;
+  try {
+    snapshot = await listInstagramSavedReels(config, ROOT);
+  } catch (error) {
+    const safety = classifyInstagramAccountSafetyError(error);
+    if (safety.scope !== 'source') {
+      printAutopilotProgress('ACCOUNT SAFETY STOP', `Saved Reels menerima sinyal ${safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+      if (typeof onAccountSafetyStop === 'function') onAccountSafetyStop(safety, 'saved_reels');
+      return { watcher, initialized: false, accountSafetyStop: true, safety, detectedCount: 0, processedCount: 0, deferredCount: 0 };
+    }
+    printAutopilotProgress('SAVED REELS SOURCE ERROR', `Pembacaan Saved Reels gagal pada sumber ini: ${safeConsoleText(error.message, 500)}. Status watcher tidak diubah; sumber lain tetap berjalan.`, config.scheduler.timeZone);
+    return { watcher, initialized: false, sourceError: true, error, detectedCount: 0, processedCount: 0, deferredCount: 0 };
+  }
+
   if (!snapshot) {
     printAutopilotProgress('SAVED REELS WATCH', 'Watcher aktif tetapi sesi Python/Saved Reels belum tersedia; pemeriksaan akan dicoba lagi.', config.scheduler.timeZone);
     return { watcher, initialized: false, detectedCount: 0, processedCount: 0, deferredCount: 0 };
