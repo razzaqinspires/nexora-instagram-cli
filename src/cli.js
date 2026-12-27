@@ -45,7 +45,7 @@ import { getPythonSessionPath } from './python-instagram-provider.js';
 import { withInstagramSessionLock } from './instagram-session-lock.js';
 import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
-import { classifyInstagramAccountSafetyError, getAccountSafetyPauseUntil } from './instagram-account-safety.js';
+import { runIndependentInstagramSource, getAccountSafetyPauseUntil } from './instagram-account-safety.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -1431,18 +1431,20 @@ async function discoverAndQueue(config, queue, history, {
 
   let authenticatedSearch = null;
   if (!savedReelsOnly && !skipHashtagSource) {
-    try {
-      authenticatedSearch = await searchInstagramHashtagReels(hashtags, config, ROOT);
-    } catch (error) {
-      const safety = classifyInstagramAccountSafetyError(error);
-      if (safety.scope !== 'source') {
-        printAutopilotProgress('ACCOUNT SAFETY STOP', `Hashtag Discovery menerima sinyal ${safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
-        if (typeof onAccountSafetyStop === 'function') onAccountSafetyStop(safety, 'hashtag');
-        return { accountSafetyStop: true, source: 'hashtag', safety };
-      }
-
+    const hashtagResult = await runIndependentInstagramSource(
+      'hashtag',
+      () => searchInstagramHashtagReels(hashtags, config, ROOT),
+      { onAccountSafetyStop }
+    );
+    if (hashtagResult.status === 'account_safety_stop') {
+      printAutopilotProgress('ACCOUNT SAFETY STOP', `Hashtag Discovery menerima sinyal ${hashtagResult.safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+      return { accountSafetyStop: true, source: 'hashtag', safety: hashtagResult.safety };
+    }
+    if (hashtagResult.status === 'source_error') {
       skipHashtagSource = true;
-      printAutopilotProgress('HASHTAG SOURCE ERROR', `Implementasi pencarian hashtag gagal secara lokal: ${safeConsoleText(error.message, 500)}. Tidak ada retry/fallback hashtag pada siklus ini; Saved Reels tetap dilanjutkan.`, config.scheduler.timeZone);
+      printAutopilotProgress('HASHTAG SOURCE ERROR', `Implementasi pencarian hashtag gagal secara lokal: ${safeConsoleText(hashtagResult.error.message, 500)}. Tidak ada retry/fallback hashtag pada siklus ini; Saved Reels tetap dilanjutkan.`, config.scheduler.timeZone);
+    } else {
+      authenticatedSearch = hashtagResult.value;
     }
   }
 
@@ -1546,16 +1548,19 @@ async function discoverAndQueue(config, queue, history, {
   if (includeSavedReels && config.discovery.savedReels.enabled === true) {
     let savedReels = savedReelsOverride;
     if (!savedReels) {
-      try {
-        savedReels = await listInstagramSavedReels(config, ROOT);
-      } catch (error) {
-        const safety = classifyInstagramAccountSafetyError(error);
-        if (safety.scope !== 'source') {
-          printAutopilotProgress('ACCOUNT SAFETY STOP', `Saved Reels menerima sinyal ${safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
-          if (typeof onAccountSafetyStop === 'function') onAccountSafetyStop(safety, 'saved_reels');
-          return { accountSafetyStop: true, source: 'saved_reels', safety };
-        }
-        printAutopilotProgress('SAVED REELS SOURCE ERROR', `Implementasi Saved Reels gagal secara lokal: ${safeConsoleText(error.message, 500)}. Hashtag Discovery tidak terpengaruh.`, config.scheduler.timeZone);
+      const savedResult = await runIndependentInstagramSource(
+        'saved_reels',
+        () => listInstagramSavedReels(config, ROOT),
+        { onAccountSafetyStop }
+      );
+      if (savedResult.status === 'account_safety_stop') {
+        printAutopilotProgress('ACCOUNT SAFETY STOP', `Saved Reels menerima sinyal ${savedResult.safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+        return { accountSafetyStop: true, source: 'saved_reels', safety: savedResult.safety };
+      }
+      if (savedResult.status === 'source_error') {
+        printAutopilotProgress('SAVED REELS SOURCE ERROR', `Implementasi Saved Reels gagal secara lokal: ${safeConsoleText(savedResult.error.message, 500)}. Hashtag Discovery tidak terpengaruh.`, config.scheduler.timeZone);
+      } else {
+        savedReels = savedResult.value;
       }
     }
 
@@ -1758,19 +1763,20 @@ async function discoverAndQueue(config, queue, history, {
 
 
 async function pollSavedReelsWatch(config, queue, history, watcher, { onAccountSafetyStop = null } = {}) {
-  let snapshot;
-  try {
-    snapshot = await listInstagramSavedReels(config, ROOT);
-  } catch (error) {
-    const safety = classifyInstagramAccountSafetyError(error);
-    if (safety.scope !== 'source') {
-      printAutopilotProgress('ACCOUNT SAFETY STOP', `Saved Reels menerima sinyal ${safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
-      if (typeof onAccountSafetyStop === 'function') onAccountSafetyStop(safety, 'saved_reels');
-      return { watcher, initialized: false, accountSafetyStop: true, safety, detectedCount: 0, processedCount: 0, deferredCount: 0 };
-    }
-    printAutopilotProgress('SAVED REELS SOURCE ERROR', `Pembacaan Saved Reels gagal pada sumber ini: ${safeConsoleText(error.message, 500)}. Status watcher tidak diubah; sumber lain tetap berjalan.`, config.scheduler.timeZone);
-    return { watcher, initialized: false, sourceError: true, error, detectedCount: 0, processedCount: 0, deferredCount: 0 };
+  const savedResult = await runIndependentInstagramSource(
+    'saved_reels',
+    () => listInstagramSavedReels(config, ROOT),
+    { onAccountSafetyStop }
+  );
+  if (savedResult.status === 'account_safety_stop') {
+    printAutopilotProgress('ACCOUNT SAFETY STOP', `Saved Reels menerima sinyal ${savedResult.safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+    return { watcher, initialized: false, accountSafetyStop: true, safety: savedResult.safety, detectedCount: 0, processedCount: 0, deferredCount: 0 };
   }
+  if (savedResult.status === 'source_error') {
+    printAutopilotProgress('SAVED REELS SOURCE ERROR', `Pembacaan Saved Reels gagal pada sumber ini: ${safeConsoleText(savedResult.error.message, 500)}. Status watcher tidak diubah; sumber hashtag tetap berjalan.`, config.scheduler.timeZone);
+    return { watcher, initialized: false, sourceError: true, error: savedResult.error, detectedCount: 0, processedCount: 0, deferredCount: 0 };
+  }
+  const snapshot = savedResult.value;
 
   if (!snapshot) {
     printAutopilotProgress('SAVED REELS WATCH', 'Watcher aktif tetapi sesi Python/Saved Reels belum tersedia; pemeriksaan akan dicoba lagi.', config.scheduler.timeZone);
