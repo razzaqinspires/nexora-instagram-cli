@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+
 const DEFAULT_ACCOUNT_SAFETY_PAUSE_MS = 15 * 60 * 1000;
 
 function collectErrorSignals(error) {
@@ -136,6 +140,93 @@ export function getAccountSafetyPauseUntil(classification, now = Date.now(), cur
     throw new TypeError('Safety pause timestamps must be finite numbers.');
   }
   return Math.max(currentUntil, now + classification.pauseMs);
+}
+
+
+const ACCOUNT_SAFETY_STATE_SCHEMA = 1;
+const ACCOUNT_SAFETY_CATEGORIES = new Set([
+  'rate_limit',
+  'challenge',
+  'authentication',
+  'session_integrity'
+]);
+
+export function createAccountSafetyState() {
+  return {
+    schemaVersion: ACCOUNT_SAFETY_STATE_SCHEMA,
+    pausedUntil: 0,
+    source: '',
+    category: '',
+    triggeredAt: null
+  };
+}
+
+export function validateAccountSafetyState(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || value.schemaVersion !== ACCOUNT_SAFETY_STATE_SCHEMA
+    || !Number.isFinite(value.pausedUntil) || value.pausedUntil < 0
+    || typeof value.source !== 'string' || value.source.length > 40
+    || typeof value.category !== 'string'
+    || !(value.category === '' || ACCOUNT_SAFETY_CATEGORIES.has(value.category))
+    || !(value.triggeredAt === null || (typeof value.triggeredAt === 'string' && Number.isFinite(Date.parse(value.triggeredAt))))) {
+    throw new Error('Global Instagram account safety state is invalid. Autopilot is blocked until the state file is inspected.');
+  }
+
+  return {
+    schemaVersion: ACCOUNT_SAFETY_STATE_SCHEMA,
+    pausedUntil: value.pausedUntil,
+    source: value.source,
+    category: value.category,
+    triggeredAt: value.triggeredAt
+  };
+}
+
+export function loadAccountSafetyState(filePath) {
+  const resolved = path.resolve(filePath);
+  let stat;
+  try {
+    stat = fs.lstatSync(resolved);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return createAccountSafetyState();
+    throw error;
+  }
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 8192) {
+    throw new Error('Global Instagram account safety state must be a regular file under 8 KB. Autopilot is blocked.');
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+  } catch {
+    throw new Error('Global Instagram account safety state is unreadable. Autopilot is blocked; do not delete the file without inspection.');
+  }
+  return validateAccountSafetyState(parsed);
+}
+
+export function saveAccountSafetyState(filePath, state) {
+  const resolved = path.resolve(filePath);
+  const validated = validateAccountSafetyState(state);
+  const directory = path.dirname(resolved);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const temporary = path.join(directory, '.' + path.basename(resolved) + '.tmp-' + process.pid + '-' + randomUUID());
+  let descriptor;
+
+  try {
+    descriptor = fs.openSync(temporary, 'wx', 0o600);
+    fs.writeFileSync(descriptor, JSON.stringify(validated, null, 2) + '\\n');
+    fs.fsyncSync(descriptor);
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    fs.renameSync(temporary, resolved);
+    try { fs.chmodSync(resolved, 0o600); } catch { /* Best-effort permission hardening. */ }
+    return validated;
+  } catch (error) {
+    if (descriptor !== undefined) {
+      try { fs.closeSync(descriptor); } catch { /* Keep the original write error. */ }
+    }
+    try { fs.rmSync(temporary, { force: true }); } catch { /* Only remove the temporary file created above. */ }
+    throw error;
+  }
 }
 
 export { DEFAULT_ACCOUNT_SAFETY_PAUSE_MS };
