@@ -1344,8 +1344,8 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         job.lastError = `Global Account Safety Guard aktif (${safety.category}); retry publikasi ditahan sampai akun diperiksa dan jeda keselamatan selesai.`;
         delete job.manualPublishRequestId;
         delete job.manualPublishRequestedAt;
-        savePublishingQueue(queue, config);
         onAccountSafetyStop?.(safety, 'publisher');
+        savePublishingQueue(queue, config);
         accountSafetyStop = safety;
         print(`[GLOBAL ACCOUNT SAFETY STOP] ${job.id.slice(0, 8)} ditahan sebagai needs_review; job due lainnya tidak dipublikasikan pada siklus ini.`);
         break;
