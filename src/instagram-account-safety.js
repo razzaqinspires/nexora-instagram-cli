@@ -206,6 +206,14 @@ export function loadAccountSafetyState(filePath) {
 export function saveAccountSafetyState(filePath, state) {
   const resolved = path.resolve(filePath);
   const validated = validateAccountSafetyState(state);
+  try {
+    const existing = fs.lstatSync(resolved);
+    if (!existing.isFile() || existing.isSymbolicLink()) {
+      throw new Error('Global Instagram account safety state must be a regular file, not a symlink or special file.');
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
   const directory = path.dirname(resolved);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const temporary = path.join(directory, '.' + path.basename(resolved) + '.tmp-' + process.pid + '-' + randomUUID());
