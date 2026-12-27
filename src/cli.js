@@ -45,6 +45,14 @@ import { getPythonSessionPath } from './python-instagram-provider.js';
 import { withInstagramSessionLock } from './instagram-session-lock.js';
 import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
+import {
+  createAccountSafetyState,
+  loadAccountSafetyState,
+  saveAccountSafetyState,
+  runIndependentInstagramSource,
+  classifyInstagramAccountSafetyError,
+  getAccountSafetyPauseUntil
+} from './instagram-account-safety.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -1244,7 +1252,7 @@ function releasePendingApprovalJobsForBypass(queue, config) {
   return released;
 }
 
-async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } = {}) {
+async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, onAccountSafetyStop = null } = {}) {
   const manualRequestDirectory = assertProjectStoragePath(
     resolveFromRoot(config.scheduler.manualPublishRequestDir || './data/manual-publish-requests'),
     'scheduler.manualPublishRequestDir'
@@ -1266,6 +1274,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } 
   });
   savePublishingQueue(queue, config);
   const due = getDueJobs(queue.data.jobs, Date.now()).filter(job => !onlyJobId || job.id === onlyJobId);
+  let accountSafetyStop = null;
   for (const job of due) {
     let rawFile;
     let editedFile;
@@ -1327,6 +1336,21 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } 
       });
       uploadConfirmed = true;
     } catch (error) {
+      const safety = classifyInstagramAccountSafetyError(error);
+      if (safety.scope !== 'source') {
+        job.attempts = Number(job.attempts || 0) + 1;
+        job.status = 'needs_review';
+        job.failedAt = new Date().toISOString();
+        job.lastError = `Global Account Safety Guard aktif (${safety.category}); retry publikasi ditahan sampai akun diperiksa dan jeda keselamatan selesai.`;
+        delete job.manualPublishRequestId;
+        delete job.manualPublishRequestedAt;
+        onAccountSafetyStop?.(safety, 'publisher');
+        savePublishingQueue(queue, config);
+        accountSafetyStop = safety;
+        print(`[GLOBAL ACCOUNT SAFETY STOP] ${job.id.slice(0, 8)} ditahan sebagai needs_review; job due lainnya tidak dipublikasikan pada siklus ini.`);
+        break;
+      }
+
       job.attempts = Number(job.attempts || 0) + 1;
       job.lastError = error.message;
       job.failedAt = new Date().toISOString();
@@ -1380,6 +1404,9 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null } 
       if (job.status === 'needs_review') savePublishingQueue(queue, config);
     }
   }
+  return accountSafetyStop
+    ? { accountSafetyStop: true, source: 'publisher', safety: accountSafetyStop }
+    : { accountSafetyStop: false };
 }
 
 function printSavedReelsProgress(progress, timeZone, dryRun = false) {
@@ -1398,16 +1425,22 @@ async function discoverAndQueue(config, queue, history, {
   savedReelsOnly = false,
   savedReelsOverride = null,
   includeSavedReels = true,
-  onHashtagSearchError = null
+  onAccountSafetyStop = null
 } = {}) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
   if (!dryRun && (config.download.uploadAfterDownload !== true || config.publish.enabled !== true)) {
     throw new Error('Autopilot live membutuhkan download.uploadAfterDownload=true dan publish.enabled=true.');
   }
   if (config.publish?.branding?.enabled !== true) throw new Error('Watermark XARVIONEX harus aktif sebelum discovery diproses.');
-  if (!savedReelsOnly && !['duckduckgo', 'bing', 'google'].includes(config.search.engine)) throw new Error('Autopilot membutuhkan search.engine duckduckgo, bing, atau google (bukan links).');
   const hashtags = normalizeHashtags(config.discovery.hashtags);
-  if (!savedReelsOnly && !hashtags.length) throw new Error('Tidak ada hashtag valid di discovery.hashtags.');
+  let skipHashtagSource = false;
+  if (!savedReelsOnly && !['duckduckgo', 'bing', 'google'].includes(config.search.engine)) {
+    skipHashtagSource = true;
+    printAutopilotProgress('HASHTAG SOURCE CONFIG', 'search.engine tidak mendukung discovery hashtag; sumber hashtag dilewati, Saved Reels tetap diperiksa.', config.scheduler.timeZone);
+  } else if (!savedReelsOnly && !hashtags.length) {
+    skipHashtagSource = true;
+    printAutopilotProgress('HASHTAG SOURCE CONFIG', 'Tidak ada hashtag valid di discovery.hashtags; sumber hashtag dilewati, Saved Reels tetap diperiksa.', config.scheduler.timeZone);
+  }
   const uploaded = new Set(history.data.uploaded || []);
   const permissionGateEnabled = refreshPermissionGateState(config);
   const permissions = permissionGateEnabled ? loadPermissionStore(config) : { data: { schemaVersion: 1, records: [] } };
@@ -1423,26 +1456,35 @@ async function discoverAndQueue(config, queue, history, {
     : 'LIVE: pekerjaan yang sudah disetujui dan jatuh tempo dapat dipublikasikan.', config.scheduler.timeZone);
 
   let authenticatedSearch = null;
-  if (!savedReelsOnly) {
-    try {
-      authenticatedSearch = await searchInstagramHashtagReels(hashtags, config, ROOT);
-    } catch (error) {
-      printAutopilotProgress('SEARCH ERROR', `Pencarian hashtag langsung melalui sesi Instagram gagal: ${error.message}`, config.scheduler.timeZone);
-      printAutopilotProgress('DISCOVERY STOP', 'Siklus dihentikan tanpa fallback otomatis setelah error sesi/API Instagram. Periksa status sesi dan jangan mengulang bila Instagram memberi rate limit atau challenge.', config.scheduler.timeZone);
-      if (typeof onHashtagSearchError === 'function') onHashtagSearchError(error);
-      return 0;
+  if (!savedReelsOnly && !skipHashtagSource) {
+    const hashtagResult = await runIndependentInstagramSource(
+      'hashtag',
+      () => searchInstagramHashtagReels(hashtags, config, ROOT),
+      { onAccountSafetyStop }
+    );
+    if (hashtagResult.status === 'account_safety_stop') {
+      printAutopilotProgress('ACCOUNT SAFETY STOP', `Hashtag Discovery menerima sinyal ${hashtagResult.safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+      return { accountSafetyStop: true, source: 'hashtag', safety: hashtagResult.safety };
+    }
+    if (hashtagResult.status === 'source_error') {
+      skipHashtagSource = true;
+      printAutopilotProgress('HASHTAG SOURCE ERROR', `Implementasi pencarian hashtag gagal secara lokal: ${safeConsoleText(hashtagResult.error.message, 500)}. Tidak ada retry/fallback hashtag pada siklus ini; Saved Reels tetap dilanjutkan.`, config.scheduler.timeZone);
+    } else {
+      authenticatedSearch = hashtagResult.value;
     }
   }
 
   if (savedReelsOnly) {
     printAutopilotProgress('SEARCH MODE', 'Event watcher: pencarian hashtag dilewati; hanya Saved Reels baru yang diproses.', config.scheduler.timeZone);
+  } else if (skipHashtagSource) {
+    printAutopilotProgress('SEARCH MODE', 'Hashtag Discovery tidak tersedia pada siklus ini; pemeriksaan Saved Reels tetap independen.', config.scheduler.timeZone);
   } else if (authenticatedSearch) {
     printAutopilotProgress('SEARCH MODE', `Instagram Reels SERP melalui sesi @${authenticatedSearch.authenticatedAs || 'akun aktif'}; ${hashtags.length} query hashtag; cooldown ${config.search.authenticatedHashtagDelayMs} ms.`, config.scheduler.timeZone);
   } else {
     printAutopilotProgress('SEARCH MODE', 'Sesi Python tidak tersedia atau pencarian autentikasi dinonaktifkan; memakai fallback mesin pencari publik.', config.scheduler.timeZone);
   }
 
-  for (const [index, hashtag] of (savedReelsOnly ? [] : hashtags).entries()) {
+  for (const [index, hashtag] of (savedReelsOnly || skipHashtagSource ? [] : hashtags).entries()) {
     printAutopilotProgress('SEARCH', `Hashtag ${index + 1}/${hashtags.length}: ${hashtag}; memulai pencarian.`, config.scheduler.timeZone);
     let reelItems = [];
     let useAuthenticatedMetadata = Boolean(authenticatedSearch);
@@ -1523,8 +1565,19 @@ async function discoverAndQueue(config, queue, history, {
         printAutopilotProgress('METADATA', `Metadata Reel diterima dari Instagram: ${url}`, config.scheduler.timeZone);
       } else {
         printAutopilotProgress('METADATA', `Memeriksa video ${candidateIndex + 1}/${reelItems.length}: ${url}`, config.scheduler.timeZone);
-        const metadata = await inspectCandidateVideo(url, hashtag, config);
-        if (metadata) candidates.push(metadata);
+        try {
+          const metadata = await inspectCandidateVideo(url, hashtag, config);
+          if (metadata) candidates.push(metadata);
+        } catch (error) {
+          const safety = classifyInstagramAccountSafetyError(error);
+          if (safety.scope !== 'source') {
+            if (savedReelsOnly) throw error;
+            onAccountSafetyStop?.(safety, 'hashtag_metadata');
+            printAutopilotProgress('ACCOUNT SAFETY STOP', `Metadata Hashtag Discovery menerima sinyal ${safety.category}; pipeline Instagram dihentikan.`, config.scheduler.timeZone);
+            return { accountSafetyStop: true, source: 'hashtag_metadata', safety };
+          }
+          printAutopilotProgress('HASHTAG METADATA ERROR', `Pemeriksaan metadata kandidat gagal secara lokal: ${safeConsoleText(error.message, 400)}. Kandidat dilewati; Saved Reels tetap dapat diperiksa.`, config.scheduler.timeZone);
+        }
       }
     }
   }
@@ -1532,10 +1585,19 @@ async function discoverAndQueue(config, queue, history, {
   if (includeSavedReels && config.discovery.savedReels.enabled === true) {
     let savedReels = savedReelsOverride;
     if (!savedReels) {
-      try {
-        savedReels = await listInstagramSavedReels(config, ROOT);
-      } catch (error) {
-        printAutopilotProgress('SAVED REELS ERROR', 'Pembacaan Saved Reels gagal: ' + error.message, config.scheduler.timeZone);
+      const savedResult = await runIndependentInstagramSource(
+        'saved_reels',
+        () => listInstagramSavedReels(config, ROOT),
+        { onAccountSafetyStop }
+      );
+      if (savedResult.status === 'account_safety_stop') {
+        printAutopilotProgress('ACCOUNT SAFETY STOP', `Saved Reels menerima sinyal ${savedResult.safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+        return { accountSafetyStop: true, source: 'saved_reels', safety: savedResult.safety };
+      }
+      if (savedResult.status === 'source_error') {
+        printAutopilotProgress('SAVED REELS SOURCE ERROR', `Implementasi Saved Reels gagal secara lokal: ${safeConsoleText(savedResult.error.message, 500)}. Hashtag Discovery tidak terpengaruh.`, config.scheduler.timeZone);
+      } else {
+        savedReels = savedResult.value;
       }
     }
 
@@ -1727,7 +1789,14 @@ async function discoverAndQueue(config, queue, history, {
         if (savedItemQueued) savedReelsProgress.queued += 1;
         else savedReelsProgress.failed += 1;
       }
-      printAutopilotProgress('PREPARE ERROR', `Persiapan kandidat gagal; file yang telah dibuat dipertahankan. ${error.message}`, config.scheduler.timeZone);
+      const safety = classifyInstagramAccountSafetyError(error);
+      if (safety.scope !== 'source') {
+        if (savedReelsOnly) throw error;
+        onAccountSafetyStop?.(safety, item.source === 'saved_reels' ? 'saved_reels_processing' : 'hashtag_processing');
+        printAutopilotProgress('ACCOUNT SAFETY STOP', `Pemrosesan kandidat ${item.source || 'Instagram'} menerima sinyal ${safety.category}; sumber lain dan publisher dihentikan sementara.`, config.scheduler.timeZone);
+        return { accountSafetyStop: true, source: item.source || 'candidate_processing', safety };
+      }
+      printAutopilotProgress('PREPARE ERROR', `Persiapan kandidat gagal; file yang telah dibuat dipertahankan. ${safeConsoleText(error.message, 500)}`, config.scheduler.timeZone);
     }
   }
   printAutopilotProgress('SUMMARY', `${queuedCount} job baru masuk antrean.`, config.scheduler.timeZone);
@@ -1737,8 +1806,22 @@ async function discoverAndQueue(config, queue, history, {
 }
 
 
-async function pollSavedReelsWatch(config, queue, history, watcher) {
-  const snapshot = await listInstagramSavedReels(config, ROOT);
+async function pollSavedReelsWatch(config, queue, history, watcher, { onAccountSafetyStop = null } = {}) {
+  const savedResult = await runIndependentInstagramSource(
+    'saved_reels',
+    () => listInstagramSavedReels(config, ROOT),
+    { onAccountSafetyStop }
+  );
+  if (savedResult.status === 'account_safety_stop') {
+    printAutopilotProgress('ACCOUNT SAFETY STOP', `Saved Reels menerima sinyal ${savedResult.safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+    return { watcher, initialized: false, accountSafetyStop: true, safety: savedResult.safety, detectedCount: 0, processedCount: 0, deferredCount: 0 };
+  }
+  if (savedResult.status === 'source_error') {
+    printAutopilotProgress('SAVED REELS SOURCE ERROR', `Pembacaan Saved Reels gagal pada sumber ini: ${safeConsoleText(savedResult.error.message, 500)}. Status watcher tidak diubah; sumber hashtag tetap berjalan.`, config.scheduler.timeZone);
+    return { watcher, initialized: false, sourceError: true, error: savedResult.error, detectedCount: 0, processedCount: 0, deferredCount: 0 };
+  }
+  const snapshot = savedResult.value;
+
   if (!snapshot) {
     printAutopilotProgress('SAVED REELS WATCH', 'Watcher aktif tetapi sesi Python/Saved Reels belum tersedia; pemeriksaan akan dicoba lagi.', config.scheduler.timeZone);
     return { watcher, initialized: false, detectedCount: 0, processedCount: 0, deferredCount: 0 };
@@ -1886,6 +1969,12 @@ async function refreshSavedReels(config) {
   if (config.discovery?.savedReels?.enabled !== true) {
     throw new Error('Saved Reels dinonaktifkan pada discovery.savedReels.enabled.');
   }
+  const accountSafetyPath = assertProjectStoragePath(path.join(ROOT, 'data', 'instagram-account-safety.json'), 'accountSafetyState');
+  const accountSafety = loadAccountSafetyState(accountSafetyPath);
+  const safetyRemainingMs = accountSafety.pausedUntil - Date.now();
+  if (safetyRemainingMs > 0) {
+    throw new Error(`Global Account Safety Guard aktif untuk ${accountSafety.category || 'account/session safety'}; pemeriksaan Saved Reels manual ditahan ${Math.ceil(safetyRemainingMs / 1000)} detik lagi.`);
+  }
 
   printAutopilotProgress('SAVED REELS REFRESH', 'Memeriksa daftar Saved Reels sekarang. Operasi read-only: tidak mengubah koleksi, queue, watcher state, atau memublikasikan konten.', config.scheduler.timeZone);
   const snapshot = await listInstagramSavedReels(config, ROOT);
@@ -1987,7 +2076,13 @@ async function runAutopilot(config, args = []) {
   let queue;
   let history;
   let savedReelsWatcher = null;
+  const accountSafetyStatePath = assertProjectStoragePath(path.join(ROOT, 'data', 'instagram-account-safety.json'), 'accountSafetyState');
+  let accountSafetyState = createAccountSafetyState();
+  let savedReelsWatchNextAt = 0;
+  let stopping = false;
+  let safetyStatePersistenceFailed = false;
   try {
+    accountSafetyState = loadAccountSafetyState(accountSafetyStatePath);
     queue = loadPublishingQueue(config);
     history = loadDiscoveryHistory(config);
     if (!once && !dryRun && !queueOnly
@@ -2002,8 +2097,78 @@ async function runAutopilot(config, args = []) {
     throw error;
   }
 
-  const publishDue = () => publishDueQueueJobs(config, queue, history, { onlyJobId });
-  const discover = ({ dryRun: prepareOnly }) => discoverAndQueue(config, queue, history, { dryRun: prepareOnly });
+  const applyAccountSafetyStop = (classification, source) => {
+    accountSafetyState = {
+      schemaVersion: 1,
+      pausedUntil: getAccountSafetyPauseUntil(
+        classification,
+        Date.now(),
+        accountSafetyState.pausedUntil
+      ),
+      source,
+      category: classification.category,
+      triggeredAt: new Date().toISOString()
+    };
+    savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
+
+    try {
+      saveAccountSafetyState(accountSafetyStatePath, accountSafetyState);
+    } catch (error) {
+      safetyStatePersistenceFailed = true;
+      stopping = true;
+      printAutopilotProgress(
+        'ACCOUNT SAFETY STATE ERROR',
+        'Jeda keselamatan tidak dapat disimpan. Autopilot dihentikan dan tidak akan melanjutkan request Instagram: ' + safeConsoleText(error.message, 400),
+        config.scheduler.timeZone
+      );
+    }
+
+    const waitMinutes = Math.ceil((accountSafetyState.pausedUntil - Date.now()) / 60_000);
+    printAutopilotProgress(
+      'GLOBAL ACCOUNT SAFETY PAUSE',
+      `${source} memicu ${classification.category}. Request Instagram dan upload Autopilot dijeda minimal ${waitMinutes} menit; polling antrean lokal tetap berjalan.`,
+      config.scheduler.timeZone
+    );
+  };
+  if (accountSafetyState.pausedUntil > Date.now()) {
+    savedReelsWatchNextAt = accountSafetyState.pausedUntil;
+    printAutopilotProgress(
+      'GLOBAL ACCOUNT SAFETY PAUSE',
+      `Jeda tersimpan dari ${accountSafetyState.source || 'sumber tidak diketahui'} (${accountSafetyState.category}) masih aktif selama ${Math.ceil((accountSafetyState.pausedUntil - Date.now()) / 1000)} detik. Request Instagram dan upload ditahan; antrean lokal tetap diperiksa.`,
+      config.scheduler.timeZone
+    );
+  }
+  const publishDue = () => {
+    const remainingMs = accountSafetyState.pausedUntil - Date.now();
+    if (safetyStatePersistenceFailed) {
+      printAutopilotProgress('PUBLISH HOLD', 'Global Account Safety state gagal disimpan; publikasi ditahan.', config.scheduler.timeZone);
+      return { accountSafetyStop: true, skipped: true, reason: 'account_safety_state_persistence_failed' };
+    }
+    if (remainingMs > 0) {
+      printAutopilotProgress(
+        'PUBLISH HOLD',
+        `Upload ditahan oleh Global Account Safety Guard selama ${Math.ceil(remainingMs / 1000)} detik lagi. Antrean lokal tetap dibaca.`,
+        config.scheduler.timeZone
+      );
+      return { accountSafetyStop: true, skipped: true, reason: 'account_safety_pause' };
+    }
+    return publishDueQueueJobs(config, queue, history, {
+      onlyJobId,
+      onAccountSafetyStop: applyAccountSafetyStop
+    });
+  };
+  const discover = ({ dryRun: prepareOnly }) => {
+    if (safetyStatePersistenceFailed) {
+      return { accountSafetyStop: true, source: 'safety_state_persistence_failed' };
+    }
+    if (accountSafetyState.pausedUntil > Date.now()) {
+      return { accountSafetyStop: true, source: 'persisted_account_safety_pause' };
+    }
+    return discoverAndQueue(config, queue, history, {
+      dryRun: prepareOnly,
+      onAccountSafetyStop: applyAccountSafetyStop
+    });
+  };
 
   if (dryRun) {
     printAutopilotProgress('MODE', 'DRY RUN aktif: pencarian, pemeriksaan izin, download, watermark, dan antrean persiapan berjalan; upload Instagram dimatikan.', config.scheduler.timeZone);
@@ -2028,7 +2193,6 @@ async function runAutopilot(config, args = []) {
     return;
   }
 
-  let stopping = false;
   const stop = () => { stopping = true; print('\n[STOP] Menyelesaikan langkah aktif. Antrean tersimpan.'); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
@@ -2046,7 +2210,6 @@ async function runAutopilot(config, args = []) {
     }
     const savedWatchEnabled = Boolean(savedReelsWatcher);
     const savedWatchIntervalMs = config.discovery.savedReels.watchIntervalSeconds * 1000;
-    let savedReelsWatchNextAt = 0;
     print(`\n[AUTOPILOT] Berjalan terus-menerus. ${dryRun ? 'Mode DRY RUN: upload dimatikan.' : queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan hashtag setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
     if (savedWatchEnabled) {
       print(`[SAVED REELS WATCH] AKTIF · hanya setelah hashtag scan berhasil; cooldown minimum ${config.discovery.savedReels.watchIntervalSeconds} detik · baseline di ${path.relative(ROOT, savedReelsWatcher.file)}.`);
@@ -2062,12 +2225,16 @@ async function runAutopilot(config, args = []) {
       const detail = slot.status === 'expired' ? 'lewat — dilewati' : slot.status === 'reserved' ? 'sudah terisi — tidak dipakai ulang' : slot.status === 'active' ? `aktif sampai ${end} — dapat dipakai sekarang` : 'belum tiba — menunggu';
       print(`[SLOT CHECK] ${slot.time}: ${detail}.`);
     }
-    while (!stopping) {
+    while (!stopping && !safetyStatePersistenceFailed) {
       queue = loadPublishingQueue(config);
       history = loadDiscoveryHistory(config);
       if (stopping) break;
       const now = Date.now();
-      const shouldScan = !queueOnly && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000;
+      const safetyRemainingMs = Math.max(0, accountSafetyState.pausedUntil - now);
+      const shouldScan = !queueOnly
+        && !safetyStatePersistenceFailed
+        && safetyRemainingMs === 0
+        && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000;
       const shouldWatchSavedReels = savedWatchEnabled
         && shouldRunSavedReelsAfterHashtagScan({
           watchEnabled: savedWatchEnabled,
@@ -2077,35 +2244,64 @@ async function runAutopilot(config, args = []) {
         });
       const iterationDiscovery = shouldScan
         ? async options => {
-            let hashtagScanError = null;
+            let discoveryResult = null;
+            let sharedPipelineError = null;
             try {
-              await discoverAndQueue(config, queue, history, {
+              discoveryResult = await discoverAndQueue(config, queue, history, {
                 ...options,
                 includeSavedReels: false,
-                onHashtagSearchError: error => { hashtagScanError = error; }
+                onAccountSafetyStop: applyAccountSafetyStop
               });
             } catch (error) {
-              hashtagScanError = error;
-              print(`[WARN] Siklus discovery gagal: ${error.message}`);
+              sharedPipelineError = error;
+              print(`[WARN] Prasyarat discovery bersama gagal; tidak ada sumber yang diproses pada siklus ini: ${safeConsoleText(error.message, 500)}`);
             }
             lastScan = Date.now();
 
+            if (discoveryResult?.accountSafetyStop || Date.now() < accountSafetyState.pausedUntil) {
+              savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
+              return discoveryResult || { accountSafetyStop: true, source: 'shared_account_guard' };
+            }
+
             if (shouldWatchSavedReels) {
-              if (hashtagScanError) {
-                const retryDelayMs = getSavedReelsWatchDelayMs(hashtagScanError, config.discovery.savedReels.watchIntervalSeconds);
-                savedReelsWatchNextAt = Date.now() + retryDelayMs;
-                printAutopilotProgress('SAVED REELS WATCH SKIP', `Pemeriksaan Saved Reels dilewati karena hashtag discovery gagal; mencoba kembali setelah ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
+              if (sharedPipelineError) {
+                printAutopilotProgress('SAVED REELS WATCH SKIP', 'Prasyarat pipeline bersama belum terpenuhi; ini bukan error akun Instagram. Pemeriksaan akan dicoba lagi pada siklus hashtag berikutnya.', config.scheduler.timeZone);
               } else {
-                try {
-                  await pollSavedReelsWatch(config, queue, history, savedReelsWatcher);
-                  savedReelsWatchNextAt = Date.now() + savedWatchIntervalMs;
-                } catch (error) {
-                  const retryDelayMs = getSavedReelsWatchDelayMs(error, config.discovery.savedReels.watchIntervalSeconds);
+                const watchCycle = await runIndependentInstagramSource(
+                  'saved_reels_cycle',
+                  () => pollSavedReelsWatch(config, queue, history, savedReelsWatcher, {
+                    onAccountSafetyStop: applyAccountSafetyStop
+                  }),
+                  { onAccountSafetyStop: applyAccountSafetyStop }
+                );
+
+                if (watchCycle.status === 'account_safety_stop') {
+                  savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
+                  printAutopilotProgress('GLOBAL ACCOUNT SAFETY PAUSE', `Saved Reels cycle memicu ${watchCycle.safety.category}; hashtag dan publisher ditahan.`, config.scheduler.timeZone);
+                  return { accountSafetyStop: true, source: 'saved_reels_cycle', safety: watchCycle.safety };
+                }
+
+                if (watchCycle.status === 'source_error') {
+                  const retryDelayMs = getSavedReelsWatchDelayMs(watchCycle.error, config.discovery.savedReels.watchIntervalSeconds);
                   savedReelsWatchNextAt = Date.now() + retryDelayMs;
-                  printAutopilotProgress('SAVED REELS WATCH ERROR', `${error.message}; state tidak diakui; pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
+                  printAutopilotProgress('SAVED REELS WATCH RETRY', `Kegagalan lokal pada pemrosesan Saved Reels; Hashtag Discovery tetap aktif dan item belum diakui. Pemeriksaan Saved Reels berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik: ${safeConsoleText(watchCycle.error.message, 400)}`, config.scheduler.timeZone);
+                } else {
+                  const watcherResult = watchCycle.value;
+                  if (watcherResult.accountSafetyStop || Date.now() < accountSafetyState.pausedUntil) {
+                    savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
+                    return watcherResult;
+                  }
+                  if (watcherResult.sourceError) {
+                    const retryDelayMs = getSavedReelsWatchDelayMs(watcherResult.error, config.discovery.savedReels.watchIntervalSeconds);
+                    savedReelsWatchNextAt = Date.now() + retryDelayMs;
+                    printAutopilotProgress('SAVED REELS WATCH RETRY', `Kegagalan lokal pada daftar Saved Reels; sumber hashtag tetap aktif. Pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
+                  } else {
+                    savedReelsWatchNextAt = Date.now() + savedWatchIntervalMs;
+                  }
                 }
               }
             }
+            return discoveryResult;
           }
         : null;
       await runAutopilotIteration({
@@ -2114,8 +2310,13 @@ async function runAutopilot(config, args = []) {
         discover: iterationDiscovery
       });
       if (!stopping) {
+        const remainingSafetyMs = Math.max(0, accountSafetyState.pausedUntil - Date.now());
         const scanRemainingMs = Math.max(0, config.scheduler.scanIntervalMinutes * 60_000 - (Date.now() - lastScan));
-        const scanWait = queueOnly ? 'nonaktif' : `sekitar ${Math.ceil(scanRemainingMs / 60_000)} menit lagi`;
+        const scanWait = queueOnly
+          ? 'nonaktif'
+          : remainingSafetyMs > 0
+            ? `ditahan Global Safety Guard ${Math.ceil(remainingSafetyMs / 1000)} detik lagi`
+            : `sekitar ${Math.ceil(scanRemainingMs / 60_000)} menit lagi`;
         const watchRemainingMs = Math.max(0, savedReelsWatchNextAt - Date.now());
         const watchWait = savedWatchEnabled ? `Saved Reels ${Math.ceil(watchRemainingMs / 1000)} detik lagi` : 'Saved Reels watcher nonaktif';
         printAutopilotProgress('HEARTBEAT', `Proses aktif; polling antrean berikutnya ${pollSeconds} detik; discovery hashtag ${scanWait}; ${watchWait}.`, config.scheduler.timeZone);

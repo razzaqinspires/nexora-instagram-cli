@@ -39,13 +39,31 @@ export async function runAutopilotIteration({
     throw new TypeError('discover must be a function or null.');
   }
 
-  if (!dryRun) await publishDueJobs();
-  const discovered = discover ? await discover({ dryRun }) : null;
-  if (!dryRun && discover) await publishDueJobs();
+  const initialPublication = !dryRun ? await publishDueJobs() : null;
+  if (initialPublication?.accountSafetyStop === true) {
+    return {
+      dryRun,
+      publicationSkipped: dryRun,
+      accountSafetyStop: true,
+      discovered: null
+    };
+  }
 
+  const discovered = discover ? await discover({ dryRun }) : null;
+  if (discovered?.accountSafetyStop === true) {
+    return {
+      dryRun,
+      publicationSkipped: dryRun,
+      accountSafetyStop: true,
+      discovered
+    };
+  }
+
+  const finalPublication = !dryRun && discover ? await publishDueJobs() : null;
   return {
     dryRun,
     publicationSkipped: dryRun,
+    accountSafetyStop: finalPublication?.accountSafetyStop === true,
     discovered
   };
 }

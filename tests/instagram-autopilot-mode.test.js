@@ -81,3 +81,66 @@ test('Saved Reels watcher runs only after a due hashtag scan and its cooldown', 
     watchEnabled: 'yes', hashtagScanDue: true
   }), /booleans/);
 });
+
+
+test('live iteration skips its post-discovery publisher when a shared account safety stop is returned', async () => {
+  const sequence = [];
+  const result = await runAutopilotIteration({
+    dryRun: false,
+    publishDueJobs: async () => { sequence.push('publish'); },
+    discover: async () => {
+      sequence.push('hashtag-scan');
+      return {
+        accountSafetyStop: true,
+        safety: { scope: 'account', category: 'rate_limit' }
+      };
+    }
+  });
+
+  assert.deepEqual(sequence, ['publish', 'hashtag-scan']);
+  assert.equal(result.accountSafetyStop, true);
+  assert.equal(result.discovered.accountSafetyStop, true);
+});
+
+
+test('publisher account safety stop prevents discovery from starting in the same iteration', async () => {
+  const sequence = [];
+  const result = await runAutopilotIteration({
+    dryRun: false,
+    publishDueJobs: async () => {
+      sequence.push('publish');
+      return { accountSafetyStop: true, source: 'publisher' };
+    },
+    discover: async () => {
+      sequence.push('discovery');
+      return 1;
+    }
+  });
+
+  assert.deepEqual(sequence, ['publish']);
+  assert.equal(result.accountSafetyStop, true);
+  assert.equal(result.discovered, null);
+});
+
+test('publisher account safety stop after discovery is returned to the scheduler', async () => {
+  const sequence = [];
+  let publishCalls = 0;
+  const result = await runAutopilotIteration({
+    dryRun: false,
+    publishDueJobs: async () => {
+      sequence.push('publish');
+      publishCalls += 1;
+      return publishCalls === 2
+        ? { accountSafetyStop: true, source: 'publisher' }
+        : { accountSafetyStop: false };
+    },
+    discover: async () => {
+      sequence.push('discovery');
+      return 2;
+    }
+  });
+
+  assert.deepEqual(sequence, ['publish', 'discovery', 'publish']);
+  assert.equal(result.accountSafetyStop, true);
+  assert.equal(result.discovered, 2);
+});
