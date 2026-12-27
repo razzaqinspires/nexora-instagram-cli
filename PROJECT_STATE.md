@@ -1877,3 +1877,51 @@ node src/cli.js permission status
 ```
 
 Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan satu pembacaan Saved Reels secara read-only. Jangan jalankan Autopilot LIVE atau upload sebagai bagian dari smoke test.
+
+
+## 27 Desember 2026 — Hasil verifikasi Termux pengguna setelah fast-forward main
+
+### Git dan sinkronisasi lokal
+- Pengguna menjalankan `git status -sb` sebelum pull: branch `main...origin/main`, tidak ada tracked modification; tiga backup berikut tetap untracked dan dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- `git fetch origin` mengambil pembaruan sampai `origin/main` pada `94da76f95e2989eb1a4117f6c5340f7c4b7d7353`.
+- `git pull --ff-only origin main` berhasil fast-forward dari `2797f9b` ke `94da76f`; hanya `PROJECT_STATE.md` berubah (70 baris ditambahkan).
+- `npm ci` sukses; audit melaporkan **0 vulnerabilities**.
+- `npm run check`: sukses.
+- `npm run check:types`: sukses.
+- `npm test`: **220/220 lulus**, 0 gagal, 0 skipped.
+- `npm run test:embedded-host`: sukses; package dependency host lokal terpasang, satu host server melayani Bridge routes, bearer auth menolak request tanpa token, queue/auth status read-only berhasil.
+- `python -m unittest discover -s python/tests -v`: **52/52 lulus**.
+- `node src/cli.js permission status`: Permission Gate saat ini **DISABLED — DEBUG BYPASS**; terdapat 2 record izin (1 revoked, 1 approved). Ini adalah konfigurasi/runtime pengguna, bukan kegagalan test.
+- Tidak ada perubahan terhadap tiga backup untracked pada output yang dilaporkan.
+
+### Smoke test runtime read-only yang berhasil
+- `node src/cli.js saved-reels refresh` sukses dengan session akun `@xarvionex`.
+- Membaca 1 koleksi, 20 item diperiksa, 20 Reel valid, 0 dilewati.
+- Perintah menegaskan tidak mengubah koleksi, queue, watcher state, mengunduh, atau memublikasikan.
+- URL, akun, caption, dan metadata hasil adalah data runtime privat; jangan menyalin daftar Saved Reels ke log publik atau commit Git.
+
+### Temuan discovery hashtag
+- Pengguna kemudian memilih Autopilot LIVE berkelanjutan dari menu `npm start` dan memasukkan konfirmasi `PUBLISH`.
+- Kelima hashtag konfigurasi (`#mechine`, `#robotic`, `#engine`, `#ai`, `#coding`) mengembalikan 0 item pada Instagram Reels SERP dalam siklus itu.
+- Public fallback: ketiga endpoint DuckDuckGo gagal dengan `CERT_HAS_EXPIRED`; Bing dan Google menghasilkan `NO_EXTRACTABLE_RESULTS`. Status fallback dilaporkan `PARTIAL_UNAVAILABLE`, bukan keberhasilan pencarian kosong.
+- Ini merupakan indikasi masalah validasi rantai sertifikat TLS dari jaringan/runtime Termux menuju endpoint DuckDuckGo. Belum dapat disimpulkan apakah penyebabnya CA bundle perangkat, waktu sistem, inspeksi TLS jaringan, atau sertifikat endpoint. Jangan menonaktifkan verifikasi TLS (`NODE_TLS_REJECT_UNAUTHORIZED=0`) sebagai perbaikan.
+
+### Temuan Autopilot LIVE dan status yang belum diketahui
+- Log menunjukkan Autopilot LIVE aktif, dengan jadwal 09:00, 12:00, 18:00 Asia/Jakarta dan pemeriksaan antrean setiap 30 detik.
+- Permission Gate tercatat DISABLED sehingga log menampilkan owner DEBUG BYPASS dan melewati validasi izin serta konfirmasi queue untuk jalur Autopilot tersebut.
+- Saved Reels watcher mendeteksi satu item baru: `https://www.instagram.com/reel/DhPSunOipak/` dari `@flyingkyxz`.
+- NEXORA berhasil mengunduh file `flyingkyxz_4057544157337130660.mp4`, mengambil caption/hashtags dan metadata, lalu mulai merender watermark XARVIONEX Space Grotesk.
+- Log pengguna terpotong saat tahap `[EDIT]` watermark; **belum ada bukti hasil watermark selesai, job masuk queue, atau publikasi berlangsung/tidak berlangsung**. Status akhir wajib diperiksa di perangkat setelah proses LIVE dihentikan.
+- Pada waktu log sekitar 20:47 WIB tanggal 27 Desember 2026, semua slot hari itu sudah lewat. Slot rutin berikutnya adalah 28 Desember 2026 pukul 09:00 Asia/Jakarta. Bila job terjadwal berstatus eligible dan Autopilot dibiarkan aktif, ada risiko publikasi otomatis pada slot berikutnya.
+- Tindakan keselamatan yang diminta: hentikan proses LIVE dengan Ctrl+C. Sesudah proses berhenti, periksa `node src/cli.js autopilot --status`, `node src/cli.js queue`, `node src/cli.js permission status`, dan `git status -sb`. Jangan lanjutkan LIVE sebelum status job dipahami dan Permission Gate diaktifkan kembali. Jangan hapus file download/watermark atau data runtime sebelum pengguna memutuskan.
+- Pengunduhan Saved Reel tidak membuktikan hak untuk repost. Permission Gate bypass hanya melewati pemeriksaan internal; bukan bukti persetujuan kreator.
+- Tidak ada perubahan kode runtime pada sesi verifikasi Termux ini. Perintah LIVE dijalankan secara interaktif oleh pengguna, bukan oleh CI.
+
+### Status pekerjaan berikutnya
+- **Selesai:** fast-forward Termux ke `main` commit `94da76f`; npm, Node tests, TypeScript contract, embedded-host smoke test, dan Python tests lulus; Saved Reels read-only refresh berhasil.
+- **Perlu konfirmasi runtime:** apakah LIVE Autopilot sudah dihentikan; periksa queue dan hasil akhir file watermark melalui perangkat. Jangan mengasumsikan tidak ada publikasi hanya karena bagian log terakhir tidak menampilkan `[PUBLISHED]`.
+- **Tertunda — TLS fallback:** diagnosis CA bundle/waktu/perangkat/network untuk `CERT_HAS_EXPIRED`; jangan menonaktifkan TLS certificate verification.
+- **Tertunda — API host aktual:** belum ada repository host aplikasi pengguna yang ditentukan; embedded-host contoh tetap hanya read-only.
