@@ -227,11 +227,17 @@ export function saveAccountSafetyState(filePath, state) {
     descriptor = undefined;
     fs.renameSync(temporary, resolved);
     try { fs.chmodSync(resolved, 0o600); } catch { /* Best-effort permission hardening. */ }
+    let directoryDescriptor;
     try {
-      const directoryDescriptor = fs.openSync(directory, 'r');
+      directoryDescriptor = fs.openSync(directory, 'r');
       fs.fsyncSync(directoryDescriptor);
-      fs.closeSync(directoryDescriptor);
-    } catch { /* Directory fsync is unavailable on some supported filesystems. */ }
+    } catch {
+      // Directory fsync is unavailable on some supported filesystems.
+    } finally {
+      if (directoryDescriptor !== undefined) {
+        try { fs.closeSync(directoryDescriptor); } catch { /* Ignore close errors after the atomic rename. */ }
+      }
+    }
     return validated;
   } catch (error) {
     if (descriptor !== undefined) {
