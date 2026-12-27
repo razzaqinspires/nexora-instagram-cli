@@ -1717,10 +1717,11 @@ npm start
 ## 27 Desember 2026 — Independent Discovery Failure Isolation and Account Safety Guard
 
 ### Status
-- Branch kerja: `fix/independent-discovery-safety-guard`, dibuat dari `main` commit `e5243d4b36b586e4815feead36fb97b7794a65b0`.
-- GitHub compare terakhir sebelum state update: **34 commit ahead, 0 behind**, 7 file berubah.
-- **Sedang dikerjakan:** memisahkan error sumber Hashtag Discovery dan Saved Reels, dengan Global Account Safety Guard untuk sinyal akun/sesi bersama.
-- Belum digabung ke `main`; menunggu review dan GitHub Actions.
+- PR #21 telah di-squash-merge ke `main`.
+- Merge commit: `23dc62b3b314e7e4ccddead13538f171a2eab264`.
+- PR: https://github.com/razzaqinspires/nexora-instagram-cli/pull/21.
+- PR CI run `52051540922`: **5/5 job sukses**; Node.js 20/22 masing-masing 220/220 tes.
+- Main post-merge CI run `52051650785`: **5/5 job sukses**.
 - Tidak ada perubahan pada checkout Termux atau runtime/data pengguna.
 
 ### Perilaku baru
@@ -1763,34 +1764,33 @@ npm start
 - Tidak ada Instagram login, download, atau publikasi nyata di dalam tes.
 
 ### Verifikasi
-- GitHub source compare: 34 commit ahead, 0 behind dari `main` sebelum pembaruan state ini.
-- Static review pada jalur Hashtag Discovery, Saved Reels watcher, metadata/download candidate handling, Publisher, session lock, dan persistent safety-state helper sudah dilakukan.
-- **Belum diklaim lulus:** `npm run check`, `npm test`, dependency audit, atau CI. Semua harus diverifikasi pada PR sebelum merge.
+- PR run `52051540922`: Node.js 20 dan 22 masing-masing `npm run check`, `npm run check:types`, `npm run test:embedded-host`, **220/220 tes**, audit dependency **0 vulnerabilities**.
+- Python 3.11, 3.12, dan 3.13 masing-masing **52 tests OK**, compileall dan `pip check` sukses.
+- Post-merge run `52051650785`: **5/5 job sukses** dengan hasil matrix yang sama.
+- Static review meliputi jalur Hashtag Discovery, Saved Reels watcher, metadata/download candidate handling, Publisher, Session Mutex, dan persistent safety-state helper.
 - Lingkungan kerja ini tidak menjalankan clone lokal/Termux. Tidak ada file backup atau user runtime yang disentuh.
 
 ### Pekerjaan berikutnya
-- Buka PR ke `main` dan jalankan Node 20/22 serta Python 3.11/3.12/3.13 CI.
-- Perbaiki kegagalan test/CI sebelum merge.
-- Setelah CI lulus, squash-merge ke `main`, verifikasi CI post-merge, lalu berikan perintah `git pull` untuk Termux.
-- Pengujian runtime Saved Reels menggunakan sesi Instagram tetap harus diminta/ditangani terpisah; tidak dilakukan selama pengembangan ini.
+- **Tertunda:** pengguna fast-forward pull `main` terbaru ke Termux dan menjalankan pemeriksaan lokal.
+- **Tertunda:** verifikasi runtime Saved Reels pada Termux menggunakan sesi yang sudah tersedia. Tidak dijalankan selama implementasi/CI.
+- Tidak ada login, download, atau publikasi Instagram nyata yang dilakukan selama pengujian ini.
 
 
 ## 27 Desember 2026 — Independent Discovery Safety Guard PR #21 verification
 
 ### Status
-- PR #21: https://github.com/razzaqinspires/nexora-instagram-cli/pull/21
-- Branch: `fix/independent-discovery-safety-guard`, base `main` commit `e5243d4b36b586e4815feead36fb97b7794a65b0`.
-- Branch compare sebelum pembaruan state ini: **36 commit ahead, 0 behind**, 8 file berubah.
-- **CI run 1 `52051310706`: gagal** pada Node 20/22 karena test fixture menghitung semua langkah alih-alih jumlah pemanggilan Publisher (219/220).
-- Fixture diperbaiki dengan counter khusus Publisher; tidak ada perubahan kode produksi untuk kegagalan test tersebut.
-- **CI run 2 `52051394739`: 5/5 job sukses**.
-- Belum digabung ke `main`; satu pembaruan state ini akan memicu CI ulang sebelum merge.
+- PR #21: https://github.com/razzaqinspires/nexora-instagram-cli/pull/21 — **merged**.
+- Merge commit: `23dc62b3b314e7e4ccddead13538f171a2eab264`.
+- Branch kerja: `fix/independent-discovery-safety-guard`, base `main` commit `e5243d4b36b586e4815feead36fb97b7794a65b0`.
+- PR CI run `52051540922`: **5/5 job sukses**.
+- Main post-merge CI run `52051650785`: **5/5 job sukses**.
+- CI run 1 `52051310706` menemukan satu kegagalan test fixture (219/220); diperbaiki dengan counter Publisher khusus, lalu run 2 lulus.
 - Tidak ada perubahan pada checkout Termux, kredensial, session, atau runtime data pengguna.
 
-### Hasil CI run 2
-- Node.js 20: `npm run check` sukses, `npm run check:types` sukses, `npm run test:embedded-host` sukses, **220/220 tests**, dependency audit **0 vulnerabilities**.
-- Node.js 22: `npm run check` sukses, `npm run check:types` sukses, `npm run test:embedded-host` sukses, **220/220 tests**, dependency audit **0 vulnerabilities**.
+### Hasil CI PR dan post-merge
+- PR run `52051540922`: Node.js 20 dan 22 masing-masing `npm run check`, `npm run check:types`, `npm run test:embedded-host` sukses, **220/220 tests**, dependency audit **0 vulnerabilities**.
 - Python 3.11, 3.12, dan 3.13: masing-masing **52 tests OK**, compileall dan `pip check` sukses.
+- Main post-merge run `52051650785`: **5/5 job sukses**; Node.js 20/22 kembali 220/220 dan audit 0 vulnerabilities.
 - Tidak ada Instagram login, download media, atau publikasi nyata di dalam CI.
 
 ### Ringkasan implementasi yang telah diuji
@@ -1804,7 +1804,6 @@ npm start
 - `runAutopilotIteration` tidak menjalankan discovery jika Publisher awal memicu pause dan tidak menjalankan Publisher kedua jika discovery memicu pause.
 
 ### Pekerjaan berikutnya
-- Verifikasi ulang CI setelah pembaruan state ini.
-- Setelah seluruh job kembali sukses, squash-merge PR #21 ke `main` dan periksa CI post-merge.
-- Setelah merge, berikan perintah `git pull --ff-only origin main` untuk Termux. Pengguna harus memeriksa `git status` terlebih dahulu dan mempertahankan tiga backup untracked yang pernah dilaporkan.
-- Runtime Termux dan operasi Instagram live tetap belum diuji; tidak diperlukan untuk merge karena seluruh test bersifat offline/synthetic.
+- **Tertunda:** pengguna menarik `main` terbaru ke Termux setelah memeriksa `git status`.
+- Pertahankan tiga backup untracked yang pernah dilaporkan; jangan menghapus file backup.
+- **Tertunda:** verifikasi runtime Termux menggunakan sesi Instagram yang sudah tersedia. Tidak ada operasi Instagram live yang diperlukan untuk CI.
