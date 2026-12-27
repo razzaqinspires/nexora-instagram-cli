@@ -4,7 +4,8 @@ import {
   DEFAULT_ACCOUNT_SAFETY_PAUSE_MS,
   classifyInstagramAccountSafetyError,
   getAccountSafetyPauseUntil,
-  isGlobalInstagramSafetyFailure
+  isGlobalInstagramSafetyFailure,
+  runIndependentInstagramSource
 } from '../src/instagram-account-safety.js';
 
 test('hashtag endpoint and implementation errors remain source-local', () => {
@@ -82,4 +83,56 @@ test('global safety pause only extends the existing pause window', () => {
   );
   assert.equal(getAccountSafetyPauseUntil(classifyInstagramAccountSafetyError(new Error('local parse error')), 1000, 2000), 2000);
   assert.throws(() => getAccountSafetyPauseUntil(classification, Number.NaN, 0), /finite numbers/);
+});
+
+
+test('a source-local hashtag failure does not block the independent Saved Reels operation', async () => {
+  const calls = [];
+  const hashtag = await runIndependentInstagramSource('hashtag', async () => {
+    calls.push('hashtag');
+    throw new Error('Installed instagrapi does not provide fbsearch_reels_v2.');
+  });
+  assert.equal(hashtag.status, 'source_error');
+
+  const saved = await runIndependentInstagramSource('saved_reels', async () => {
+    calls.push('saved_reels');
+    return { results: [], status: 'empty' };
+  });
+
+  assert.deepEqual(calls, ['hashtag', 'saved_reels']);
+  assert.equal(saved.status, 'ok');
+  assert.deepEqual(saved.value, { results: [], status: 'empty' });
+});
+
+test('an account-wide failure blocks the second source and notifies the global safety guard', async () => {
+  const calls = [];
+  const safetyEvents = [];
+  const hashtag = await runIndependentInstagramSource('hashtag', async () => {
+    calls.push('hashtag');
+    throw new Error('[RATE LIMIT] HTTP 429 PleaseWaitFewMinutes');
+  }, {
+    onAccountSafetyStop: (safety, source) => safetyEvents.push({ category: safety.category, source })
+  });
+
+  let savedWasCalled = false;
+  if (hashtag.status !== 'account_safety_stop') {
+    await runIndependentInstagramSource('saved_reels', async () => {
+      savedWasCalled = true;
+    });
+  }
+
+  assert.deepEqual(calls, ['hashtag']);
+  assert.equal(savedWasCalled, false);
+  assert.deepEqual(safetyEvents, [{ category: 'rate_limit', source: 'hashtag' }]);
+});
+
+test('Saved Reels local failure does not rewrite the completed hashtag result', async () => {
+  const hashtag = await runIndependentInstagramSource('hashtag', async () => ({ hashtags: ['#robotics'] }));
+  const saved = await runIndependentInstagramSource('saved_reels', async () => {
+    throw new Error('saved collection endpoint response could not be parsed');
+  });
+
+  assert.equal(hashtag.status, 'ok');
+  assert.equal(saved.status, 'source_error');
+  assert.equal(hashtag.value.hashtags[0], '#robotics');
 });
