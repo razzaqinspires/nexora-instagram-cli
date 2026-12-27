@@ -1807,3 +1807,72 @@ npm start
 - **Tertunda:** pengguna menarik `main` terbaru ke Termux setelah memeriksa `git status`.
 - Pertahankan tiga backup untracked yang pernah dilaporkan; jangan menghapus file backup.
 - **Tertunda:** verifikasi runtime Termux menggunakan sesi Instagram yang sudah tersedia. Tidak ada operasi Instagram live yang diperlukan untuk CI.
+
+
+## 27 Desember 2026 — Rekonsiliasi Control Center, Embedded API, dan handoff lokal
+
+### Sumber dan kondisi repository
+- Repository: `razzaqinspires/nexora-instagram-cli`; default branch: `main`.
+- HEAD `main` saat audit: `2797f9ba92f1267fce71ff70159f80a6341c9851` (`docs(state): record merged independent discovery safety guard`).
+- PR #3 (konsolidasi CLI, Permission Gate, Autopilot, Spectrum Logger, dan Remote Control API) telah merged ke `main`; PR #21 (isolasi error discovery dan Global Account Safety Guard) juga telah merged.
+- Ref lama `feature/watermark-space-grotesk-circle` masih berada pada commit `6986863f2dfbac2dc79cb08a2cdaf246f03abe4d`; perbandingan remote menunjukkan `main` 49 commit di depan dan 0 commit di belakang. Untuk pengembangan berikutnya gunakan `main`, bukan ref feature lama.
+- Lampiran lokal yang dibaca pada sesi ini terakhir diperbarui 17 Desember 2026; Project Library copy yang tersedia bertanggal 16 Desember. Keduanya lebih lama daripada handoff GitHub ini.
+- Tidak ada checkout repository yang ter-mount pada workspace sesi ini. Karena itu `git status` perangkat Termux dan perubahan lokal/untracked terbaru **tidak dapat diverifikasi dari sini**. Tidak ada file, backup, credential, session, atau runtime data lokal pengguna yang diubah.
+
+### Verifikasi integrasi `npm start`
+- `package.json` versi `1.23.0` menetapkan `start: node src/cli.js`.
+- `npm start` membuka Interactive Control Center dengan 10 kategori: Discovery & Search, Media Operations, Account & Session, Publishing Queue, Autopilot & Scheduler, Permission Gate, Configuration, Diagnostics & Health, Remote Control API, dan Command Reference.
+- Kategori 5 memiliki menu Autopilot: status, dry-run one-shot/continuous, queue-only LIVE one-shot/continuous, Autopilot LIVE one-shot/continuous, IDLE MODE, dan Saved Reels refresh read-only.
+- Kategori 9 menyediakan entry untuk menjalankan Remote Control API lokal.
+- `tests/interactive-menu.integration.test.js` memverifikasi seluruh kategori, akses submenu, pembatalan LIVE tanpa frasa konfirmasi, alur queue-only, IDLE tanpa worker/request Instagram, dan Saved Reels refresh tanpa session yang tersedia.
+- Verifikasi CI PR #9 untuk Control Center: run `51552255212`, 5/5 jobs sukses; Node.js 20/22 masing-masing 166/166 tes lulus.
+- Perilaku LIVE tetap memerlukan frasa konfirmasi interaktif. Jangan menjalankan LIVE selama smoke test.
+
+### Verifikasi Embedded API / SDK
+- `package.json` mengekspor entry package root dan subpath `./bridge`, dengan deklarasi TypeScript `src/bridge.d.ts`.
+- `createNexoraBridge()` menyediakan dispatcher dan API terstruktur untuk search, auth, Permission Gate, queue, media, Saved Reels, Autopilot, configuration, doctor, dan help.
+- Embedded bridge tidak membuka Control Center atau server kedua. Aplikasi host mempertahankan server HTTP/worker miliknya sendiri; pemanggilan Bridge diserialisasi.
+- Aksi yang dapat menjadwalkan, mengunggah, memublikasikan, atau memberi bypass Permission Gate ditolak secara default dan memerlukan konfirmasi eksplisit. Permission Gate dan validasi izin per-Reel tetap berlaku.
+- `examples/embedded-host/server.mjs` adalah contoh satu-server dengan bearer token minimal 32 byte, default bind `127.0.0.1`, dan endpoint read-only untuk health, queue ready, auth status, serta doctor. Contoh ini sengaja tidak membuka upload, Permission Gate bypass, atau Autopilot LIVE.
+- `npm run check:types` memeriksa consumer TypeScript eksternal. `npm run test:embedded-host` memasang package dari submodule lokal di project host sementara, menjalankan satu host server, dan menguji bearer auth serta Bridge read-only routes. `tests/embedded-bridge.test.js` juga memverifikasi serialization, API output/logging, default deny untuk publikasi/bypass, dan disposal.
+- Integrasi package/host contoh ini **terverifikasi di CI**, tetapi belum berarti API telah dipasang ke repository aplikasi host milik pengguna. Repository host aktual belum diidentifikasi dalam handoff; contoh HTTP hanya read-only.
+- Remote Control API lokal untuk integrasi Ocarliz adalah fitur terpisah dari Embedded Bridge. Listener tetap dibatasi ke `127.0.0.1`; akses lintas perangkat membutuhkan HTTPS tunnel tepercaya dan kontrol akses.
+
+### CI terbaru
+- Main post-merge CI untuk PR #21: run `52051650785`, 5/5 jobs sukses. Node.js 20/22 masing-masing menjalankan syntax check, type contract, embedded-host smoke test, **220/220 tes**, dan dependency audit 0 vulnerabilities. Python 3.11/3.12/3.13 masing-masing 52 tes, compileall, dan `pip check` sukses.
+- Pembaruan dokumentasi pada HEAD `2797f9ba92f1267fce71ff70159f80a6341c9851`: CI push run `52051770285` (run #249) selesai sukses, 5/5 jobs.
+- Seluruh tes CI di atas menggunakan fixture/offline flow. Tidak ada login Instagram, download media, atau publikasi nyata.
+
+### Pekerjaan yang masih tertunda
+- **Tertunda — Termux:** pengguna perlu memeriksa `git status`, menarik `main` terbaru, dan menjalankan full verification lokal. Tiga backup berikut tetap wajib dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+- **Tertunda — Instagram runtime read-only:** jalankan `node src/cli.js saved-reels refresh` setelah pull dan setelah memastikan session Python yang sudah ada. Ini membaca metadata Saved Reels; tidak mengunduh, membuat queue, atau memublikasikan. Hentikan pengujian bila Instagram mengembalikan 401, rate limit, challenge, atau checkpoint; jangan lakukan login ulang/retry agresif.
+- **Tertunda — host API aktual:** integrasikan submodule/Bridge ke repository host aplikasi yang benar setelah repository tersebut ditetapkan. Jangan menganggap contoh host sudah menjadi integrasi produksi pengguna.
+
+### Langkah sinkronisasi aman di Termux
+Jalankan pemeriksaan status terlebih dahulu. Bila ada perubahan tracked yang belum disimpan, berhenti dan tinjau sebelum berpindah branch atau menarik kode. Jangan gunakan `git clean`, `git reset --hard`, atau menghapus backup.
+
+```bash
+cd ~/nexora-instagram-cli
+git status -sb
+git fetch origin
+
+if git show-ref --verify --quiet refs/heads/main; then
+  git switch main
+else
+  git switch --track -c main origin/main
+fi
+
+git pull --ff-only origin main
+npm ci
+npm run check
+npm run check:types
+npm test
+npm run test:embedded-host
+python -m unittest discover -s python/tests -v
+node src/cli.js permission status
+```
+
+Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan satu pembacaan Saved Reels secara read-only. Jangan jalankan Autopilot LIVE atau upload sebagai bagian dari smoke test.
