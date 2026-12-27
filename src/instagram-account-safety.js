@@ -63,7 +63,7 @@ export function classifyInstagramAccountSafetyError(error) {
     });
   }
 
-  if (/\\[CHALLENGE\\]|challenge_required|checkpoint_required|ChallengeRequired|ChallengeError|ChallengeRedirection|TwoFactorRequired|consent_required|checkpoint|challenge|verification required/i.test(signals)) {
+  if (/\[CHALLENGE\]|challenge_required|checkpoint_required|ChallengeRequired|ChallengeError|ChallengeRedirection|TwoFactorRequired|consent_required|checkpoint|challenge|verification required/i.test(signals)) {
     return Object.freeze({
       scope: 'account',
       category: 'challenge',
@@ -72,7 +72,7 @@ export function classifyInstagramAccountSafetyError(error) {
     });
   }
 
-  if (/\\b401\\b|login_required|ClientLoginRequired|ClientSessionExpired|SessionExpired|LoginRequired|user_has_logged_out|logout_required|not logged in|not authenticated|session[_ ](?:is[_ ])?(?:invalid|expired)|authentication required|please log in|please login/i.test(signals)) {
+  if (/\b401\b|login_required|ClientLoginRequired|ClientSessionExpired|SessionExpired|LoginRequired|user_has_logged_out|logout_required|not logged in|not authenticated|session[_ ](?:is[_ ])?(?:invalid|expired)|authentication required|please log in|please login/i.test(signals)) {
     return Object.freeze({
       scope: 'account',
       category: 'authentication',
