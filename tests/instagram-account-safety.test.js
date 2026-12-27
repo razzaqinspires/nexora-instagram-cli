@@ -178,6 +178,7 @@ test('corrupt or unsafe global account pause state fails closed without deletion
   const link = path.join(directory, 'safety-link.json');
   fs.symlinkSync(target, link);
   assert.throws(() => loadAccountSafetyState(link), /regular file/i);
+  assert.throws(() => saveAccountSafetyState(link, createAccountSafetyState()), /regular file/i);
   assert.equal(fs.existsSync(target), true, 'symlink target must not be changed');
 });
 
