@@ -85,6 +85,45 @@ export function classifyInstagramAccountSafetyError(error) {
   });
 }
 
+
+/**
+ * Run one authenticated Instagram source independently.
+ * Source-local failures are returned to the caller without blocking another
+ * source. Account-wide or shared-session failures invoke the safety callback.
+ */
+export async function runIndependentInstagramSource(source, operation, {
+  onAccountSafetyStop = null
+} = {}) {
+  if (typeof source !== 'string' || !source.trim()) {
+    throw new TypeError('source must be a non-empty string.');
+  }
+  if (typeof operation !== 'function') {
+    throw new TypeError('operation must be a function.');
+  }
+  if (onAccountSafetyStop !== null && typeof onAccountSafetyStop !== 'function') {
+    throw new TypeError('onAccountSafetyStop must be a function or null.');
+  }
+
+  try {
+    return {
+      status: 'ok',
+      source,
+      value: await operation()
+    };
+  } catch (error) {
+    const safety = classifyInstagramAccountSafetyError(error);
+    if (safety.scope !== 'source') {
+      try {
+        onAccountSafetyStop?.(safety, source);
+      } catch {
+        // Safety classification must remain authoritative if a logger/callback fails.
+      }
+      return { status: 'account_safety_stop', source, safety };
+    }
+    return { status: 'source_error', source, safety, error };
+  }
+}
+
 export function isGlobalInstagramSafetyFailure(error) {
   return classifyInstagramAccountSafetyError(error).scope !== 'source';
 }
