@@ -1969,7 +1969,8 @@ async function refreshSavedReels(config) {
   if (config.discovery?.savedReels?.enabled !== true) {
     throw new Error('Saved Reels dinonaktifkan pada discovery.savedReels.enabled.');
   }
-  const accountSafety = loadAccountSafetyState(path.join(ROOT, 'data', 'instagram-account-safety.json'));
+  const accountSafetyPath = assertProjectStoragePath(path.join(ROOT, 'data', 'instagram-account-safety.json'), 'accountSafetyState');
+  const accountSafety = loadAccountSafetyState(accountSafetyPath);
   const safetyRemainingMs = accountSafety.pausedUntil - Date.now();
   if (safetyRemainingMs > 0) {
     throw new Error(`Global Account Safety Guard aktif untuk ${accountSafety.category || 'account/session safety'}; pemeriksaan Saved Reels manual ditahan ${Math.ceil(safetyRemainingMs / 1000)} detik lagi.`);
@@ -2075,7 +2076,7 @@ async function runAutopilot(config, args = []) {
   let queue;
   let history;
   let savedReelsWatcher = null;
-  const accountSafetyStatePath = path.join(ROOT, 'data', 'instagram-account-safety.json');
+  const accountSafetyStatePath = assertProjectStoragePath(path.join(ROOT, 'data', 'instagram-account-safety.json'), 'accountSafetyState');
   let accountSafetyState = createAccountSafetyState();
   let savedReelsWatchNextAt = 0;
   let stopping = false;
