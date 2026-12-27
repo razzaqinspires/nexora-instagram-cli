@@ -45,7 +45,13 @@ import { getPythonSessionPath } from './python-instagram-provider.js';
 import { withInstagramSessionLock } from './instagram-session-lock.js';
 import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
-import { runIndependentInstagramSource, getAccountSafetyPauseUntil } from './instagram-account-safety.js';
+import {
+  createAccountSafetyState,
+  loadAccountSafetyState,
+  saveAccountSafetyState,
+  runIndependentInstagramSource,
+  getAccountSafetyPauseUntil
+} from './instagram-account-safety.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -2026,7 +2032,13 @@ async function runAutopilot(config, args = []) {
   let queue;
   let history;
   let savedReelsWatcher = null;
+  const accountSafetyStatePath = path.join(ROOT, 'data', 'instagram-account-safety.json');
+  let accountSafetyState = createAccountSafetyState();
+  let savedReelsWatchNextAt = 0;
+  let stopping = false;
+  let safetyStatePersistenceFailed = false;
   try {
+    accountSafetyState = loadAccountSafetyState(accountSafetyStatePath);
     queue = loadPublishingQueue(config);
     history = loadDiscoveryHistory(config);
     if (!once && !dryRun && !queueOnly
@@ -2041,26 +2053,53 @@ async function runAutopilot(config, args = []) {
     throw error;
   }
 
-  const accountSafetyState = { pausedUntil: 0, source: '', category: '' };
-  let savedReelsWatchNextAt = 0;
   const applyAccountSafetyStop = (classification, source) => {
-    accountSafetyState.pausedUntil = getAccountSafetyPauseUntil(
-      classification,
-      Date.now(),
-      accountSafetyState.pausedUntil
-    );
-    accountSafetyState.source = source;
-    accountSafetyState.category = classification.category;
+    accountSafetyState = {
+      schemaVersion: 1,
+      pausedUntil: getAccountSafetyPauseUntil(
+        classification,
+        Date.now(),
+        accountSafetyState.pausedUntil
+      ),
+      source,
+      category: classification.category,
+      triggeredAt: new Date().toISOString()
+    };
     savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
+
+    try {
+      saveAccountSafetyState(accountSafetyStatePath, accountSafetyState);
+    } catch (error) {
+      safetyStatePersistenceFailed = true;
+      stopping = true;
+      printAutopilotProgress(
+        'ACCOUNT SAFETY STATE ERROR',
+        'Jeda keselamatan tidak dapat disimpan. Autopilot dihentikan dan tidak akan melanjutkan request Instagram: ' + safeConsoleText(error.message, 400),
+        config.scheduler.timeZone
+      );
+    }
+
     const waitMinutes = Math.ceil((accountSafetyState.pausedUntil - Date.now()) / 60_000);
     printAutopilotProgress(
       'GLOBAL ACCOUNT SAFETY PAUSE',
-      `${source} memicu ${classification.category}. Seluruh akses Instagram dan upload NEXORA dijeda minimal ${waitMinutes} menit; polling antrean lokal tetap berjalan.`,
+      `${source} memicu ${classification.category}. Request Instagram dan upload Autopilot dijeda minimal ${waitMinutes} menit; polling antrean lokal tetap berjalan.`,
       config.scheduler.timeZone
     );
   };
+  if (accountSafetyState.pausedUntil > Date.now()) {
+    savedReelsWatchNextAt = accountSafetyState.pausedUntil;
+    printAutopilotProgress(
+      'GLOBAL ACCOUNT SAFETY PAUSE',
+      `Jeda tersimpan dari ${accountSafetyState.source || 'sumber tidak diketahui'} (${accountSafetyState.category}) masih aktif selama ${Math.ceil((accountSafetyState.pausedUntil - Date.now()) / 1000)} detik. Request Instagram dan upload ditahan; antrean lokal tetap diperiksa.`,
+      config.scheduler.timeZone
+    );
+  }
   const publishDue = () => {
     const remainingMs = accountSafetyState.pausedUntil - Date.now();
+    if (safetyStatePersistenceFailed) {
+      printAutopilotProgress('PUBLISH HOLD', 'Global Account Safety state gagal disimpan; publikasi ditahan.', config.scheduler.timeZone);
+      return { skipped: true, reason: 'account_safety_state_persistence_failed' };
+    }
     if (remainingMs > 0) {
       printAutopilotProgress(
         'PUBLISH HOLD',
@@ -2071,10 +2110,18 @@ async function runAutopilot(config, args = []) {
     }
     return publishDueQueueJobs(config, queue, history, { onlyJobId });
   };
-  const discover = ({ dryRun: prepareOnly }) => discoverAndQueue(config, queue, history, {
-    dryRun: prepareOnly,
-    onAccountSafetyStop: applyAccountSafetyStop
-  });
+  const discover = ({ dryRun: prepareOnly }) => {
+    if (safetyStatePersistenceFailed) {
+      return { accountSafetyStop: true, source: 'safety_state_persistence_failed' };
+    }
+    if (accountSafetyState.pausedUntil > Date.now()) {
+      return { accountSafetyStop: true, source: 'persisted_account_safety_pause' };
+    }
+    return discoverAndQueue(config, queue, history, {
+      dryRun: prepareOnly,
+      onAccountSafetyStop: applyAccountSafetyStop
+    });
+  };
 
   if (dryRun) {
     printAutopilotProgress('MODE', 'DRY RUN aktif: pencarian, pemeriksaan izin, download, watermark, dan antrean persiapan berjalan; upload Instagram dimatikan.', config.scheduler.timeZone);
@@ -2099,7 +2146,6 @@ async function runAutopilot(config, args = []) {
     return;
   }
 
-  let stopping = false;
   const stop = () => { stopping = true; print('\n[STOP] Menyelesaikan langkah aktif. Antrean tersimpan.'); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
@@ -2132,13 +2178,14 @@ async function runAutopilot(config, args = []) {
       const detail = slot.status === 'expired' ? 'lewat — dilewati' : slot.status === 'reserved' ? 'sudah terisi — tidak dipakai ulang' : slot.status === 'active' ? `aktif sampai ${end} — dapat dipakai sekarang` : 'belum tiba — menunggu';
       print(`[SLOT CHECK] ${slot.time}: ${detail}.`);
     }
-    while (!stopping) {
+    while (!stopping && !safetyStatePersistenceFailed) {
       queue = loadPublishingQueue(config);
       history = loadDiscoveryHistory(config);
       if (stopping) break;
       const now = Date.now();
       const safetyRemainingMs = Math.max(0, accountSafetyState.pausedUntil - now);
       const shouldScan = !queueOnly
+        && !safetyStatePersistenceFailed
         && safetyRemainingMs === 0
         && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000;
       const shouldWatchSavedReels = savedWatchEnabled
