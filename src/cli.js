@@ -1931,6 +1931,11 @@ async function refreshSavedReels(config) {
   if (config.discovery?.savedReels?.enabled !== true) {
     throw new Error('Saved Reels dinonaktifkan pada discovery.savedReels.enabled.');
   }
+  const accountSafety = loadAccountSafetyState(path.join(ROOT, 'data', 'instagram-account-safety.json'));
+  const safetyRemainingMs = accountSafety.pausedUntil - Date.now();
+  if (safetyRemainingMs > 0) {
+    throw new Error(`Global Account Safety Guard aktif untuk ${accountSafety.category || 'account/session safety'}; pemeriksaan Saved Reels manual ditahan ${Math.ceil(safetyRemainingMs / 1000)} detik lagi.`);
+  }
 
   printAutopilotProgress('SAVED REELS REFRESH', 'Memeriksa daftar Saved Reels sekarang. Operasi read-only: tidak mengubah koleksi, queue, watcher state, atau memublikasikan konten.', config.scheduler.timeZone);
   const snapshot = await listInstagramSavedReels(config, ROOT);
