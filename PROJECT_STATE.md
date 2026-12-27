@@ -1815,7 +1815,7 @@ npm start
 - Repository: `razzaqinspires/nexora-instagram-cli`; default branch: `main`.
 - HEAD `main` saat audit: `2797f9ba92f1267fce71ff70159f80a6341c9851` (`docs(state): record merged independent discovery safety guard`).
 - PR #3 (konsolidasi CLI, Permission Gate, Autopilot, Spectrum Logger, dan Remote Control API) telah merged ke `main`; PR #21 (isolasi error discovery dan Global Account Safety Guard) juga telah merged.
-- Ref lama `feature/watermark-space-grotesk-circle` masih berada pada commit `6986863f2dfbac2dc79cb08a2cdaf246f03abe4d`; perbandingan remote menunjukkan `main` 49 commit di depan dan 0 commit di belakang. Untuk pengembangan berikutnya gunakan `main`, bukan ref feature lama.
+- Ref lama `feature/watermark-space-grotesk-circle` masih berada pada commit `6986863f2dfbac2dc79cb08a2cdaf246f03abe4d`; perbandingan remote setelah commit audit ini menunjukkan `main` 50 commit di depan dan 0 commit di belakang. Untuk pengembangan berikutnya gunakan `main`, bukan ref feature lama.
 - Lampiran lokal yang dibaca pada sesi ini terakhir diperbarui 17 Desember 2026; Project Library copy yang tersedia bertanggal 16 Desember. Keduanya lebih lama daripada handoff GitHub ini.
 - Tidak ada checkout repository yang ter-mount pada workspace sesi ini. Karena itu `git status` perangkat Termux dan perubahan lokal/untracked terbaru **tidak dapat diverifikasi dari sini**. Tidak ada file, backup, credential, session, atau runtime data lokal pengguna yang diubah.
 
@@ -1841,6 +1841,7 @@ npm start
 ### CI terbaru
 - Main post-merge CI untuk PR #21: run `52051650785`, 5/5 jobs sukses. Node.js 20/22 masing-masing menjalankan syntax check, type contract, embedded-host smoke test, **220/220 tes**, dan dependency audit 0 vulnerabilities. Python 3.11/3.12/3.13 masing-masing 52 tes, compileall, dan `pip check` sukses.
 - Pembaruan dokumentasi pada HEAD `2797f9ba92f1267fce71ff70159f80a6341c9851`: CI push run `52051770285` (run #249) selesai sukses, 5/5 jobs.
+- Commit audit dokumentasi `655050798b6f7ef749a8690913bcfb65d9584352` dan commit koreksi state ini hanya mengubah `PROJECT_STATE.md`; GitHub tidak melaporkan workflow run atau status check baru untuk keduanya. Tidak ada perubahan kode runtime; bukti CI kode tetap run #249 dan post-merge #52051650785.
 - Seluruh tes CI di atas menggunakan fixture/offline flow. Tidak ada login Instagram, download media, atau publikasi nyata.
 
 ### Pekerjaan yang masih tertunda
