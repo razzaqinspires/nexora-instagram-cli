@@ -213,7 +213,7 @@ export function saveAccountSafetyState(filePath, state) {
 
   try {
     descriptor = fs.openSync(temporary, 'wx', 0o600);
-    fs.writeFileSync(descriptor, JSON.stringify(validated, null, 2) + '\\n');
+    fs.writeFileSync(descriptor, JSON.stringify(validated, null, 2) + '\n');
     fs.fsyncSync(descriptor);
     fs.closeSync(descriptor);
     descriptor = undefined;
