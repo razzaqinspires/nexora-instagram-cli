@@ -45,6 +45,7 @@ import { getPythonSessionPath } from './python-instagram-provider.js';
 import { withInstagramSessionLock } from './instagram-session-lock.js';
 import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
+import { classifyInstagramAccountSafetyError, getAccountSafetyPauseUntil } from './instagram-account-safety.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -1398,16 +1399,22 @@ async function discoverAndQueue(config, queue, history, {
   savedReelsOnly = false,
   savedReelsOverride = null,
   includeSavedReels = true,
-  onHashtagSearchError = null
+  onAccountSafetyStop = null
 } = {}) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
   if (!dryRun && (config.download.uploadAfterDownload !== true || config.publish.enabled !== true)) {
     throw new Error('Autopilot live membutuhkan download.uploadAfterDownload=true dan publish.enabled=true.');
   }
   if (config.publish?.branding?.enabled !== true) throw new Error('Watermark XARVIONEX harus aktif sebelum discovery diproses.');
-  if (!savedReelsOnly && !['duckduckgo', 'bing', 'google'].includes(config.search.engine)) throw new Error('Autopilot membutuhkan search.engine duckduckgo, bing, atau google (bukan links).');
   const hashtags = normalizeHashtags(config.discovery.hashtags);
-  if (!savedReelsOnly && !hashtags.length) throw new Error('Tidak ada hashtag valid di discovery.hashtags.');
+  let skipHashtagSource = false;
+  if (!savedReelsOnly && !['duckduckgo', 'bing', 'google'].includes(config.search.engine)) {
+    skipHashtagSource = true;
+    printAutopilotProgress('HASHTAG SOURCE CONFIG', 'search.engine tidak mendukung discovery hashtag; sumber hashtag dilewati, Saved Reels tetap diperiksa.', config.scheduler.timeZone);
+  } else if (!savedReelsOnly && !hashtags.length) {
+    skipHashtagSource = true;
+    printAutopilotProgress('HASHTAG SOURCE CONFIG', 'Tidak ada hashtag valid di discovery.hashtags; sumber hashtag dilewati, Saved Reels tetap diperiksa.', config.scheduler.timeZone);
+  }
   const uploaded = new Set(history.data.uploaded || []);
   const permissionGateEnabled = refreshPermissionGateState(config);
   const permissions = permissionGateEnabled ? loadPermissionStore(config) : { data: { schemaVersion: 1, records: [] } };
@@ -1423,26 +1430,33 @@ async function discoverAndQueue(config, queue, history, {
     : 'LIVE: pekerjaan yang sudah disetujui dan jatuh tempo dapat dipublikasikan.', config.scheduler.timeZone);
 
   let authenticatedSearch = null;
-  if (!savedReelsOnly) {
+  if (!savedReelsOnly && !skipHashtagSource) {
     try {
       authenticatedSearch = await searchInstagramHashtagReels(hashtags, config, ROOT);
     } catch (error) {
-      printAutopilotProgress('SEARCH ERROR', `Pencarian hashtag langsung melalui sesi Instagram gagal: ${error.message}`, config.scheduler.timeZone);
-      printAutopilotProgress('DISCOVERY STOP', 'Siklus dihentikan tanpa fallback otomatis setelah error sesi/API Instagram. Periksa status sesi dan jangan mengulang bila Instagram memberi rate limit atau challenge.', config.scheduler.timeZone);
-      if (typeof onHashtagSearchError === 'function') onHashtagSearchError(error);
-      return 0;
+      const safety = classifyInstagramAccountSafetyError(error);
+      if (safety.scope !== 'source') {
+        printAutopilotProgress('ACCOUNT SAFETY STOP', `Hashtag Discovery menerima sinyal ${safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+        if (typeof onAccountSafetyStop === 'function') onAccountSafetyStop(safety, 'hashtag');
+        return { accountSafetyStop: true, source: 'hashtag', safety };
+      }
+
+      skipHashtagSource = true;
+      printAutopilotProgress('HASHTAG SOURCE ERROR', `Implementasi pencarian hashtag gagal secara lokal: ${safeConsoleText(error.message, 500)}. Tidak ada retry/fallback hashtag pada siklus ini; Saved Reels tetap dilanjutkan.`, config.scheduler.timeZone);
     }
   }
 
   if (savedReelsOnly) {
     printAutopilotProgress('SEARCH MODE', 'Event watcher: pencarian hashtag dilewati; hanya Saved Reels baru yang diproses.', config.scheduler.timeZone);
+  } else if (skipHashtagSource) {
+    printAutopilotProgress('SEARCH MODE', 'Hashtag Discovery tidak tersedia pada siklus ini; pemeriksaan Saved Reels tetap independen.', config.scheduler.timeZone);
   } else if (authenticatedSearch) {
     printAutopilotProgress('SEARCH MODE', `Instagram Reels SERP melalui sesi @${authenticatedSearch.authenticatedAs || 'akun aktif'}; ${hashtags.length} query hashtag; cooldown ${config.search.authenticatedHashtagDelayMs} ms.`, config.scheduler.timeZone);
   } else {
     printAutopilotProgress('SEARCH MODE', 'Sesi Python tidak tersedia atau pencarian autentikasi dinonaktifkan; memakai fallback mesin pencari publik.', config.scheduler.timeZone);
   }
 
-  for (const [index, hashtag] of (savedReelsOnly ? [] : hashtags).entries()) {
+  for (const [index, hashtag] of (savedReelsOnly || skipHashtagSource ? [] : hashtags).entries()) {
     printAutopilotProgress('SEARCH', `Hashtag ${index + 1}/${hashtags.length}: ${hashtag}; memulai pencarian.`, config.scheduler.timeZone);
     let reelItems = [];
     let useAuthenticatedMetadata = Boolean(authenticatedSearch);
@@ -1535,7 +1549,13 @@ async function discoverAndQueue(config, queue, history, {
       try {
         savedReels = await listInstagramSavedReels(config, ROOT);
       } catch (error) {
-        printAutopilotProgress('SAVED REELS ERROR', 'Pembacaan Saved Reels gagal: ' + error.message, config.scheduler.timeZone);
+        const safety = classifyInstagramAccountSafetyError(error);
+        if (safety.scope !== 'source') {
+          printAutopilotProgress('ACCOUNT SAFETY STOP', `Saved Reels menerima sinyal ${safety.category}; semua akses Instagram dihentikan sementara.`, config.scheduler.timeZone);
+          if (typeof onAccountSafetyStop === 'function') onAccountSafetyStop(safety, 'saved_reels');
+          return { accountSafetyStop: true, source: 'saved_reels', safety };
+        }
+        printAutopilotProgress('SAVED REELS SOURCE ERROR', `Implementasi Saved Reels gagal secara lokal: ${safeConsoleText(error.message, 500)}. Hashtag Discovery tidak terpengaruh.`, config.scheduler.timeZone);
       }
     }
 
