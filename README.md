@@ -151,7 +151,7 @@ Jalankan `npm start` atau `node src/cli.js` untuk membuka Control Center. Sepulu
 | Queue-only LIVE satu siklus | Memeriksa antrean yang sudah ada satu kali; tidak melakukan discovery. |
 | Queue-only LIVE berkelanjutan | Worker untuk antrean yang sudah ada; tidak melakukan discovery. Hentikan dengan Ctrl+C. |
 | Autopilot LIVE satu siklus | Menjalankan satu iterasi discovery dan worker untuk job yang sudah jatuh tempo. Setelah selesai, Control Center tampil kembali. |
-| Autopilot LIVE berkelanjutan | Discovery hashtag berkala, Saved Reels watcher, dan pemeriksaan jadwal upload terus berjalan sampai Ctrl+C. |
+| Autopilot LIVE berkelanjutan | Discovery hashtag berkala, Saved Reels watcher independen, dan pemeriksaan jadwal upload terus berjalan sampai Ctrl+C. |
 
 ### Kontrol LIVE secara manual
 
@@ -160,6 +160,27 @@ Pada `npm start`, pilih `5. Autopilot & Scheduler` lalu `10. Kontrol setelan LIV
 Pengaturan dapat diaktifkan atau dinonaktifkan satu per satu. Pengaktifan semua kontrol sekaligus hanya tersedia bila Permission Gate sudah `ENABLED` dan membutuhkan dua konfirmasi berurutan: `QUEUE REVIEWED` (pengakuan bahwa seluruh antrean telah ditinjau berdasarkan izin dan status job) lalu `ENABLE LIVE`. Menu tidak menjalankan worker secara otomatis setelah pengaturan disimpan; pengguna masih harus memilih mode LIVE dan mengetik `PUBLISH`.
 
 Jika LIVE tertahan oleh `scheduler.enabled=false` atau `publish.enabled=false`, Control Center menampilkan `[AUTOPILOT BLOCKED — SAFETY CONFIG]` alih-alih error menu umum. Percobaan yang tertahan serta perubahan kontrol dicatat lokal pada `data/autopilot-control-audit.jsonl` (mode file privat, diabaikan Git). Catatan ini adalah riwayat guard NEXORA di perangkat, bukan bukti Instagram mendeteksi, membatasi, atau menandai akun. Status kontrol juga menampilkan `INSTAGRAM SAFETY SIGNAL — LOCAL RECORD` secara terpisah, yang membaca `data/instagram-account-safety.json`. File ini hanya merekam sinyal respons yang dikenali NEXORA (rate limit, challenge/checkpoint, autentikasi, atau integritas session) dan status jeda lokal; ia bukan pemeriksaan Account Status resmi Instagram dan ketiadaan catatan bukan jaminan akun tidak pernah mendapat pembatasan.
+
+### Saved Reels backlog dan Queue Backlog Drain
+
+Dua operasi manual terpisah tersedia dari `npm start` → `5. Autopilot & Scheduler`:
+
+- `11. Backfill Saved Reels lama ke antrean` membaca daftar Saved Reels saat ini sampai batas `discovery.savedReels.limit` (maksimal 50), menyeleksi item yang belum tercatat, memeriksa Permission Gate, mengunduh, memberi watermark, lalu menyiapkan job queue. Operasi ini **tidak mengunggah**. Permission Gate wajib `ENABLED`; hanya Reel dengan izin eksplisit untuk download, edit, watermark, dan repost yang diproses.
+- `12. Queue Backlog Drain LIVE` memproses semua job `QUEUED` tanpa menunggu `scheduledAt`, satu per satu, dengan jeda minimum lima menit setelah setiap upaya upload selesai. Gate wajib `ENABLED` dan status Gate/publish pada konfigurasi lokal dibaca ulang sebelum setiap upload. Job `PENDING_APPROVAL` dan `NEEDS_REVIEW` tidak termasuk. Jika hasil upload membutuhkan pemeriksaan manual, batch berhenti.
+
+Backlog Drain dapat mengunggah lebih awal daripada jadwal asal dan melewati batas slot rutin harian; gunakan hanya setelah meninjau setiap job dan memastikan hak publikasi. Jeda lima menit adalah throttle lokal, bukan jaminan bahwa Instagram tidak akan menerapkan rate limit atau challenge. Global Account Safety Guard tetap menghentikan publikasi ketika sinyal rate limit, challenge, autentikasi, atau integritas session dikenali.
+
+Job yang sukses melalui Backlog Drain ditandai `backlogDrained`. Reservasi slot asal dilepas untuk penjadwalan selanjutnya; tanggal, jam, dan timestamp job tetap dipertahankan sebagai jejak jadwal awal.
+
+Perintah terminal setara:
+
+```bash
+# Siapkan backlog Saved Reels; tidak melakukan upload
+node src/cli.js autopilot --saved-reels-backfill
+
+# Drain seluruh job QUEUED dengan jarak minimum 5 menit
+node src/cli.js autopilot --queue-drain
+```
 
 ### Cara menjalankan worker
 
@@ -181,11 +202,11 @@ Dari Control Center: pilih `5. Autopilot & Scheduler`, lalu `5` untuk Queue-only
 
 ### Saved Reels event watcher
 
-Saat Autopilot LIVE berkelanjutan aktif, NEXORA juga menjalankan watcher khusus pada daftar Saved Reels akun yang sedang login. Discovery hashtag tetap berjalan setiap 15 menit; watcher Saved Reels memeriksa koleksi secara terpisah dengan interval default 60 detik (dapat diatur dari 30–900 detik). Ketika ada Reel baru yang disimpan setelah baseline awal, NEXORA menampilkan log `[SAVED REELS NOTIFICATION]` dan langsung memasukkan item baru tersebut ke pipeline Saved Reels: validasi metadata, deduplikasi, Permission Gate, download, ekstraksi caption, watermark, lalu antrean jadwal.
+Saat Autopilot LIVE berkelanjutan aktif, NEXORA menjalankan watcher independen pada daftar Saved Reels akun yang sedang login. Discovery hashtag tetap berjalan setiap 15 menit; watcher Saved Reels memiliki interval polling sendiri dengan nilai default 60 detik (dapat diatur dari 30–900 detik), sehingga tetap berjalan saat hashtag fallback tidak tersedia. Ketika ada Reel baru yang disimpan setelah baseline awal, NEXORA menampilkan log `[SAVED REELS NOTIFICATION]` dan langsung memasukkan item baru tersebut ke pipeline Saved Reels: validasi metadata, deduplikasi, Permission Gate, download, ekstraksi caption, watermark, lalu antrean jadwal.
 
 Ini merupakan polling berbasis sesi Instagram, bukan push webhook. Dokumentasi webhook Instagram yang tersedia tidak menyediakan event untuk perubahan koleksi Saved Reels. Karena itu, waktu deteksi bergantung pada interval watcher, respons Instagram, dan proses yang sedang berjalan. Jika Instagram mengembalikan rate limit atau challenge/checkpoint, watcher masuk cooldown minimal 15 menit sebelum mencoba lagi. Jika lebih banyak item baru terdeteksi daripada batas `discovery.maxPerRun`, sisanya diproses pada polling berikutnya.
 
-Watcher hanya aktif pada `npm run autopilot` / Autopilot LIVE berkelanjutan. Watcher tidak aktif pada `--once`, `--dry-run`, atau `--queue-only`. Snapshot awal mencatat Reel yang sudah tersimpan sebelum watcher mulai; item lama tidak menghasilkan notifikasi event. Discovery reguler tetap berjalan sesuai `scheduler.scanIntervalMinutes`.
+Watcher hanya aktif pada `npm run autopilot` / Autopilot LIVE berkelanjutan. Watcher tidak aktif pada `--once`, `--dry-run`, atau `--queue-only`. Snapshot awal mencatat Reel yang sudah tersimpan sebelum watcher mulai; item lama tidak menghasilkan notifikasi event. Untuk menyiapkan simpanan lama gunakan operasi Backfill Saved Reels secara manual. Discovery reguler tetap berjalan sesuai `scheduler.scanIntervalMinutes`.
 
 State deduplikasi watcher disimpan lokal di `data/saved-reels-watch.json` (diabaikan Git) dan tidak memuat password atau cookie. Jangan menghapus file tersebut saat Autopilot berjalan. Atur melalui konfigurasi:
 
