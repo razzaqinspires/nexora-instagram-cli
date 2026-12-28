@@ -36,6 +36,24 @@ test('does not reuse occupied slots, including already published entries', () =>
   assert.equal(result.time, '12:00');
 });
 
+test('backlog-drained published jobs release their original calendar slot', () => {
+  const now = zonedDateTimeToEpoch('2026-12-04', '09:00', 'Asia/Jakarta');
+  const result = scheduleNextSlot(now, [{
+    id: 'drained',
+    status: 'published',
+    date: '2026-12-04',
+    time: '09:00',
+    slotKey: '2026-12-04@09:00',
+    slotAt: now,
+    scheduledAt: now,
+    timeZone: 'Asia/Jakarta',
+    backlogDrained: true
+  }], options);
+
+  assert.equal(result.slotKey, '2026-12-04@09:00');
+  assert.equal(result.scheduledAt, now);
+});
+
 test('returns due jobs only, ordered by schedule time', () => {
   const result = getDueJobs([
     { id: 'b', status: 'queued', scheduledAt: 200 },
