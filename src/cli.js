@@ -32,7 +32,8 @@ import { shouldUsePublicHashtagFallback } from './instagram-discovery-fallback.j
 import { classifySearchError, summarizeSearchAttempts } from './search-diagnostics.js';
 import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
 import { findVideoPermission, isPermissionGateEnabled, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
-import { runAutopilotIteration, getDiscoveryQueueStatus, shouldRunSavedReelsAfterHashtagScan } from './instagram-autopilot-mode.js';
+import { runAutopilotIteration, getDiscoveryQueueStatus, shouldRunSavedReelsWatcher } from './instagram-autopilot-mode.js';
+import { DEFAULT_QUEUE_DRAIN_INTERVAL_MS, getQueueDrainJobs, getQueueDrainWaitMs } from './instagram-queue-drain.js';
 import { createSavedReelsWatchState, getSavedReelsWatchDelayMs, runSavedReelsWatchCycle, validateSavedReelsWatchState } from './instagram-saved-reels-watcher.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue, getQueueAttribution, getQueueAttributionLabel } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';
@@ -1362,7 +1363,7 @@ function releasePendingApprovalJobsForBypass(queue, config) {
   return released;
 }
 
-async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, onAccountSafetyStop = null } = {}) {
+async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, onAccountSafetyStop = null, drainAllQueued = false, minIntervalMs = DEFAULT_QUEUE_DRAIN_INTERVAL_MS } = {}) {
   const manualRequestDirectory = assertProjectStoragePath(
     resolveFromRoot(config.scheduler.manualPublishRequestDir || './data/manual-publish-requests'),
     'scheduler.manualPublishRequestDir'
@@ -1376,14 +1377,24 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       print(`[MANUAL UPLOAD ${result.outcome.toUpperCase()}] ${subject} · ${safeConsoleText(result.reason, 200)}`);
     }
   });
-  const now = Date.now();
-  queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now, {
-    timeZone: config.scheduler.timeZone,
-    slots: config.scheduler.slots,
-    windowMinutes: config.scheduler.windowMinutes
-  });
-  savePublishingQueue(queue, config);
-  const due = getDueJobs(queue.data.jobs, Date.now()).filter(job => !onlyJobId || job.id === onlyJobId);
+  let due;
+  if (drainAllQueued) {
+    due = getQueueDrainJobs(queue.data.jobs).filter(job => !onlyJobId || job.id === onlyJobId);
+    const pendingApproval = queue.data.jobs.filter(job => job.status === 'pending_approval').length;
+    const needsReview = queue.data.jobs.filter(job => job.status === 'needs_review').length;
+    print(`[QUEUE DRAIN] ${due.length} job QUEUED dipilih tanpa menunggu slot jadwal; pending_approval=${pendingApproval} dan needs_review=${needsReview} tetap dikecualikan.`);
+    print(`[QUEUE DRAIN] Jeda minimum ${Math.ceil(minIntervalMs / 60000)} menit dihitung setelah setiap upaya upload selesai. Job tanpa izin/file valid tidak akan diunggah.`);
+  } else {
+    const now = Date.now();
+    queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now, {
+      timeZone: config.scheduler.timeZone,
+      slots: config.scheduler.slots,
+      windowMinutes: config.scheduler.windowMinutes
+    });
+    savePublishingQueue(queue, config);
+    due = getDueJobs(queue.data.jobs, Date.now()).filter(job => !onlyJobId || job.id === onlyJobId);
+  }
+  let lastUploadFinishedAt = null;
   let accountSafetyStop = null;
   for (const job of due) {
     let rawFile;
@@ -1430,10 +1441,18 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       print('[PERMISSION HOLD] ' + job.id.slice(0, 8) + ' dipindahkan ke pending_approval; tidak diunggah.');
       continue;
     }
+    if (drainAllQueued && lastUploadFinishedAt !== null) {
+      const waitMs = getQueueDrainWaitMs(lastUploadFinishedAt, Date.now(), minIntervalMs);
+      if (waitMs > 0) {
+        printAutopilotProgress('QUEUE DRAIN COOLDOWN', `Upload berikutnya ditahan ${Math.ceil(waitMs / 1000)} detik agar jeda minimum tetap ${Math.ceil(minIntervalMs / 60000)} menit setelah upaya sebelumnya selesai.`, config.scheduler.timeZone);
+        await sleep(waitMs);
+      }
+    }
+
     job.status = 'uploading';
     job.startedAt = new Date().toISOString();
     savePublishingQueue(queue, config);
-    print(`\n[POSTING] ${job.date} ${job.time} ${job.timeZone} · ${safeConsoleText(job.title || job.url)}`);
+    print(`\n[POSTING] ${drainAllQueued ? 'QUEUE DRAIN' : job.date + ' ' + job.time + ' ' + job.timeZone} · ${safeConsoleText(job.title || job.url)}`);
     let uploadConfirmed = false;
     try {
       await uploadInstagramVideo(editedFile, config, ROOT, {
@@ -1444,8 +1463,10 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         }),
         print
       });
+      lastUploadFinishedAt = Date.now();
       uploadConfirmed = true;
     } catch (error) {
+      if (drainAllQueued) lastUploadFinishedAt = Date.now();
       const safety = classifyInstagramAccountSafetyError(error);
       if (safety.scope !== 'source') {
         job.attempts = Number(job.attempts || 0) + 1;
@@ -1533,8 +1554,10 @@ function printSavedReelsProgress(progress, timeZone, dryRun = false) {
 async function discoverAndQueue(config, queue, history, {
   dryRun = false,
   savedReelsOnly = false,
+  savedReelsBackfill = false,
   savedReelsOverride = null,
   includeSavedReels = true,
+  maxCandidatesOverride = null,
   onAccountSafetyStop = null
 } = {}) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
@@ -1585,7 +1608,9 @@ async function discoverAndQueue(config, queue, history, {
   }
 
   if (savedReelsOnly) {
-    printAutopilotProgress('SEARCH MODE', 'Event watcher: pencarian hashtag dilewati; hanya Saved Reels baru yang diproses.', config.scheduler.timeZone);
+    printAutopilotProgress('SEARCH MODE', savedReelsBackfill
+      ? 'Backfill manual: pencarian hashtag dilewati; seluruh Reel tersimpan dalam snapshot diperiksa untuk dimasukkan ke antrean.'
+      : 'Event watcher: pencarian hashtag dilewati; hanya Saved Reels baru yang diproses.', config.scheduler.timeZone);
   } else if (skipHashtagSource) {
     printAutopilotProgress('SEARCH MODE', 'Hashtag Discovery tidak tersedia pada siklus ini; pemeriksaan Saved Reels tetap independen.', config.scheduler.timeZone);
   } else if (authenticatedSearch) {
@@ -1862,10 +1887,16 @@ async function discoverAndQueue(config, queue, history, {
     printSavedReelsProgress(savedReelsProgress, config.scheduler.timeZone, dryRun);
     return 0;
   }
-  const selected = ranked.slice(0, config.discovery.maxPerRun);
+  const selectionLimit = maxCandidatesOverride === null
+    ? config.discovery.maxPerRun
+    : maxCandidatesOverride;
+  if (!Number.isInteger(selectionLimit) || selectionLimit < 1 || selectionLimit > 50) {
+    throw new RangeError('maxCandidatesOverride harus 1 sampai 50.');
+  }
+  const selected = ranked.slice(0, selectionLimit);
   const selectedSavedUrls = new Set(selected.filter(item => item.source === 'saved_reels').map(item => item.url));
   savedReelsProgress.deferred = rankedSavedReels.filter(item => !selectedSavedUrls.has(item.url)).length;
-  printAutopilotProgress('SELECTION', `${selected.length} kandidat dipilih dari ${ranked.length}; batas per siklus ${config.discovery.maxPerRun}.`, config.scheduler.timeZone);
+  printAutopilotProgress('SELECTION', `${selected.length} kandidat dipilih dari ${ranked.length}; batas per siklus ${selectionLimit}.`, config.scheduler.timeZone);
   let queuedCount = 0;
   for (const [index, item] of selected.entries()) {
     let savedItemQueued = false;
