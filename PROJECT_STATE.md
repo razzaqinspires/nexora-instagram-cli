@@ -1961,3 +1961,33 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Pada snapshot 13:19 WIB, kapasitas 28 Desember tercatat 3/3: slot 09:00 expired, slot 12:00 dan 18:00 reserved. Worker LIVE sebelumnya telah dihentikan; tidak ada bukti bahwa worker baru dijalankan.
 - `git status -sb`: `main...origin/main`, hanya tiga backup lokal yang telah dilindungi tercatat sebagai untracked. Tidak ada perubahan tracked.
 - **Belum terverifikasi:** pengguna belum mengirim hasil `permission status` setelah pengaktifan kembali Gate atau nilai `scheduler.enabled`, `publish.enabled`, dan `download.uploadAfterDownload`. Jangan menganggap publikasi telah dinonaktifkan. Jangan jalankan Autopilot sebelum empat nilai tersebut diverifikasi.
+
+
+## 28 Desember 2026 — Konfigurasi keselamatan Termux terverifikasi
+
+### Perubahan konfigurasi runtime yang dilaporkan pengguna
+- Pengguna berhasil menarik `main` secara fast-forward dari `94da76f` ke `f91f2ea`; hanya `PROJECT_STATE.md` berubah pada pull tersebut.
+- `node src/cli.js permission enable` sukses. `permission status` mengonfirmasi Gate **ENABLED** dengan 2 catatan: 1 REVOKED dan 1 APPROVED.
+- Empat nilai konfigurasi lokal dibaca kembali langsung dari `config/config.json` dan terkonfirmasi:
+  - `permission.enabled=true`
+  - `scheduler.enabled=false`
+  - `publish.enabled=false`
+  - `download.uploadAfterDownload=false`
+- Tiga perintah `config set` masing-masing melaporkan pengaturan berhasil disimpan.
+- `git status -sb` menunjukkan `main...origin/main`; tidak ada tracked modification. Tiga backup lokal tetap untracked dan wajib dipertahankan:
+  - `config/config.json.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-autopilot-v2-20261216-073047`
+  - `src/cli.js.backup-pipeline-20261216-043559`
+
+### Kondisi antrean setelah pengamanan
+- Pemeriksaan `node src/cli.js queue` tetap menunjukkan 19 pekerjaan aktif: 1 `NEEDS_REVIEW`, 18 pekerjaan `QUEUED`/tertunda.
+- Job `46a9b9f4-5bb7-4987-a644-2f6a6afd5523` tetap `NEEDS_REVIEW` setelah HTTP 400 pada proses upload 25 Desember. Status publikasi di Instagram belum diketahui; wajib diperiksa manual di profil sebelum tindakan lanjutan. Jangan retry otomatis.
+- Job `140effd7-8f3b-4ac9-94d9-f5d5359fd0fb` masih ditampilkan `MISSED→MOVE`; itu prediksi rescheduler saat Autopilot dijalankan, bukan bukti jadwal sudah dipindahkan.
+- Queue tidak dibatalkan atau dihapus. Tidak ada bukti Autopilot LIVE dijalankan kembali pada pemeriksaan ini.
+- Pengamanan konfigurasi telah diverifikasi, tetapi tidak mengubah atau membersihkan antrean. Jangan jalankan Autopilot, upload manual, atau retry sebelum setiap job ditinjau dan izin repost dari pemilik konten dipastikan.
+
+### Status handoff
+- **Selesai:** Permission Gate aktif; scheduler, publish, dan auto-upload dinonaktifkan; nilai konfigurasi dibaca ulang; Git status bersih dari tracked changes; backup dipertahankan.
+- **Tertunda:** tinjau satu per satu 18 job terjadwal dan putuskan keep/reject secara eksplisit berdasarkan izin; jangan menganggap konten Saved Reels sebagai izin repost.
+- **Tertunda:** periksa profil Instagram untuk memastikan hasil job `NEEDS_REVIEW`; jangan retry sebelum statusnya jelas.
+- **Tertunda:** audit apakah ada file hasil unduhan/watermark yang belum selesai dari sesi LIVE sebelumnya; jangan hapus data lokal.
