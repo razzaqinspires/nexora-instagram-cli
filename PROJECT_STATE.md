@@ -1953,3 +1953,11 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - **Tertunda:** pengguna mengaktifkan Gate dan mematikan scheduler/publish switches, lalu mengirim output verifikasi konfigurasi dan queue.
 - **Tertunda:** klasifikasikan 18 job QUEUED berdasarkan kepemilikan/izin sumber; putuskan secara eksplisit apakah akan dipertahankan atau ditolak. Reject job tidak menghapus file persiapannya.
 - **Tertunda:** periksa status publikasi job NEEDS_REVIEW secara manual; jangan retry sebelum hasilnya jelas.
+
+
+## 28 Desember 2026 13:19 WIB — Snapshot antrean lanjutan
+- Pengguna menjalankan `node src/cli.js queue`; perintah selesai normal dan bersifat baca-saja.
+- Antrean masih 19 pekerjaan aktif: 1 `NEEDS_REVIEW`, 18 pekerjaan terjadwal. Job `140effd7-8f3b-4ac9-94d9-f5d5359fd0fb` ditampilkan sebagai `MISSED→MOVE` karena slot 09:00 telah lewat; label ini adalah prediksi perilaku rescheduler saat Autopilot dijalankan, bukan bukti bahwa jadwal sudah dipindahkan.
+- Pada snapshot 13:19 WIB, kapasitas 28 Desember tercatat 3/3: slot 09:00 expired, slot 12:00 dan 18:00 reserved. Worker LIVE sebelumnya telah dihentikan; tidak ada bukti bahwa worker baru dijalankan.
+- `git status -sb`: `main...origin/main`, hanya tiga backup lokal yang telah dilindungi tercatat sebagai untracked. Tidak ada perubahan tracked.
+- **Belum terverifikasi:** pengguna belum mengirim hasil `permission status` setelah pengaktifan kembali Gate atau nilai `scheduler.enabled`, `publish.enabled`, dan `download.uploadAfterDownload`. Jangan menganggap publikasi telah dinonaktifkan. Jangan jalankan Autopilot sebelum empat nilai tersebut diverifikasi.
