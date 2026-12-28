@@ -45,6 +45,7 @@ import { getPythonSessionPath } from './python-instagram-provider.js';
 import { withInstagramSessionLock } from './instagram-session-lock.js';
 import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
+import { appendAutopilotControlAudit, createAutopilotControlEvent, getAutopilotControlSnapshot, readAutopilotControlAudit, setAllAutopilotControls, setAutopilotControl } from './autopilot-controls.js';
 import {
   createAccountSafetyState,
   loadAccountSafetyState,
@@ -198,6 +199,93 @@ function printAutopilotProgress(stage, message, timeZone = 'Asia/Jakarta') {
   const local = getZonedParts(Date.now(), timeZone);
   const second = String(local.second).padStart(2, '0');
   print(`[${local.time}:${second}] [${stage}] ${safeConsoleText(message, 500)}`);
+}
+
+const AUTOPILOT_CONTROL_AUDIT_PATH = path.join(ROOT, 'data', 'autopilot-control-audit.jsonl');
+
+function recordAutopilotControlAudit(config, details) {
+  const auditPath = assertProjectStoragePath(AUTOPILOT_CONTROL_AUDIT_PATH, 'autopilot-control-audit.jsonl');
+  const event = createAutopilotControlEvent(config, details);
+  appendAutopilotControlAudit(auditPath, event);
+  return event;
+}
+
+function printAutopilotControlStatus(config) {
+  const state = getAutopilotControlSnapshot(config);
+  print('\n[AUTOPILOT LIVE CONTROLS]');
+  print('Permission Gate         : ' + (state.permissionGate ? 'ENABLED' : 'DISABLED — DEBUG BYPASS'));
+  print('scheduler.enabled      : ' + (state.scheduler ? 'TRUE' : 'FALSE'));
+  print('publish.enabled        : ' + (state.publish ? 'TRUE' : 'FALSE'));
+  print('download.uploadAfterDownload: ' + (state.uploadAfterDownload ? 'TRUE' : 'FALSE'));
+
+  try {
+    const auditPath = assertProjectStoragePath(AUTOPILOT_CONTROL_AUDIT_PATH, 'autopilot-control-audit.jsonl');
+    const events = readAutopilotControlAudit(auditPath, 1000);
+    const blocked = events.filter(event => event.type === 'live_blocked');
+    const lastBlocked = blocked.at(-1);
+    print('[LOCAL GUARD HISTORY] ' + blocked.length + ' percobaan LIVE tercatat tertahan oleh pengaman lokal.');
+    if (lastBlocked) {
+      print('[LAST LOCAL BLOCK] ' + safeConsoleText(lastBlocked.at, 40)
+        + ' | mode=' + safeConsoleText(lastBlocked.mode, 48)
+        + ' | reason=' + safeConsoleText(lastBlocked.reason, 120));
+    } else {
+      print('[LAST LOCAL BLOCK] Belum ada catatan pada audit lokal versi ini.');
+    }
+    print('[AUDIT FILE] data/autopilot-control-audit.jsonl (lokal; tidak disimpan di Git).');
+  } catch (error) {
+    print('[AUDIT WARNING] Riwayat pengaman tidak dapat dibaca: ' + safeConsoleText(error.message, 240));
+  }
+
+  print('Catatan: catatan ini menunjukkan guard NEXORA lokal, bukan deteksi/blokir dari Instagram.');
+}
+
+function commitAutopilotControlChange(config, nextConfig, details) {
+  validateConfig(nextConfig);
+  saveConfig(nextConfig);
+  Object.assign(config, nextConfig);
+
+  try {
+    recordAutopilotControlAudit(config, {
+      type: details.type,
+      reason: details.reason || 'manual_control_center',
+      setting: details.setting || null,
+      enabled: details.enabled ?? null
+    });
+  } catch (error) {
+    print('[AUDIT WARNING] Setelan tersimpan, tetapi catatan audit gagal ditulis: ' + safeConsoleText(error.message, 240));
+  }
+
+  print('[CONTROL] Setelan LIVE berhasil disimpan.');
+  printAutopilotControlStatus(config);
+}
+
+function getAutopilotModeLabel(args = []) {
+  if (args.includes('--queue-only')) return args.includes('--once') ? 'queue-only-once' : 'queue-only-continuous';
+  return args.includes('--once') ? 'autopilot-once' : 'autopilot-continuous';
+}
+
+function reportAutopilotLiveBlocked(config, args, blockedBy) {
+  try {
+    recordAutopilotControlAudit(config, {
+      type: 'live_blocked',
+      mode: getAutopilotModeLabel(args),
+      reason: blockedBy.join(', ')
+    });
+  } catch (error) {
+    print('[AUDIT WARNING] Percobaan LIVE tertahan, tetapi audit lokal gagal ditulis: ' + safeConsoleText(error.message, 240));
+  }
+
+  const state = getAutopilotControlSnapshot(config);
+  print('\n[AUTOPILOT BLOCKED — SAFETY CONFIG]');
+  print('LIVE tidak dimulai. Pengaman konfigurasi masih nonaktif: ' + blockedBy.join(', '));
+  print('Permission Gate             : ' + (state.permissionGate ? 'ENABLED' : 'DISABLED — DEBUG BYPASS'));
+  print('scheduler.enabled           : ' + (state.scheduler ? 'TRUE' : 'FALSE'));
+  print('publish.enabled             : ' + (state.publish ? 'TRUE' : 'FALSE'));
+  print('download.uploadAfterDownload: ' + (state.uploadAfterDownload ? 'TRUE' : 'FALSE'));
+  print('Worker, discovery, Saved Reels watcher, dan request Instagram tidak dimulai.');
+  print('Buka npm start > 5 > 10 untuk melihat atau mengubah kontrol secara manual.');
+  print('Catatan: ini adalah blokir guard lokal NEXORA, bukan bukti akun ditandai oleh Instagram.');
+  return { blocked: true, blockedBy };
 }
 
 const VERSION_ARGS = new Map([
@@ -2059,10 +2147,15 @@ async function runAutopilot(config, args = []) {
     printQueue(queue, config);
     return;
   }
-  if (config.scheduler.enabled !== true) throw new Error('scheduler.enabled=false. Aktifkan melalui config/config.json.');
   const once = args.includes('--once');
   const queueOnly = args.includes('--queue-only');
   const dryRun = args.includes('--dry-run') || args.includes('--prepare-only');
+  if (!dryRun) {
+    const blockedBy = [];
+    if (config.scheduler.enabled !== true) blockedBy.push('scheduler.enabled=false');
+    if (config.publish.enabled !== true) blockedBy.push('publish.enabled=false');
+    if (blockedBy.length) return reportAutopilotLiveBlocked(config, args, blockedBy);
+  }
   const onlyJobIndex = args.indexOf('--only-job');
   const onlyJobId = onlyJobIndex >= 0 ? String(args[onlyJobIndex + 1] || '') : null;
   if (onlyJobIndex >= 0 && (!/^[A-Za-z0-9-]{8,80}$/.test(onlyJobId || '') || !once || !queueOnly || dryRun)) {
@@ -3272,6 +3365,8 @@ function printMenuGuide(title) {
       'Perintah saved-reels refresh membaca daftar Saved Reels saat ini tanpa mengubah watcher baseline, queue, mengunduh, atau memublikasikan konten.',
       'Watcher memakai polling sesi Instagram, bukan webhook push. Ia hanya aktif pada Autopilot LIVE berkelanjutan; tidak aktif pada once, dry-run, atau queue-only.',
       'Perintah terminal: npm run autopilot:once (satu siklus), npm run autopilot (LIVE berkelanjutan), node src/cli.js autopilot --queue-only (worker queue-only), dan node src/cli.js autopilot --queue-only --once (queue-only satu kali).',
+      'Kontrol setelan LIVE tersedia pada submenu 10: status, pengaktifan/pematian scheduler, publish, dan auto-upload. Pengaktifan semua kontrol memerlukan Permission Gate ENABLED, pengakuan QUEUE REVIEWED, dan konfirmasi ENABLE LIVE.',
+      'Percobaan LIVE yang diblokir disimpan pada data/autopilot-control-audit.jsonl. Catatan tersebut hanya menunjukkan guard lokal NEXORA, bukan deteksi atau penalti dari Instagram.',
       'Slot default WIB: 09:00, 12:00, dan 18:00. Waktu upload tetap bergantung pada worker lokal, sesi aktif, koneksi, validasi job, dan kebijakan izin.',
       'LIVE dapat membuat postingan sungguhan. Dry-run tidak upload, tetapi bukan simulasi tanpa efek samping karena download/watermark dapat terjadi.'
     ],
@@ -3535,6 +3630,7 @@ async function interactiveMenu(config) {
           '7. Autopilot LIVE berkelanjutan (hashtag dahulu, Saved Reels setelahnya)',
           '8. IDLE MODE (terminal aktif; tanpa background request)',
           '9. Refresh Saved Reels sekarang (read-only)',
+          '10. Kontrol setelan LIVE (status, aktifkan/nonaktifkan manual)',
           '0. Kembali'
         ]);
         if (sub === '1') {
@@ -3547,6 +3643,79 @@ async function interactiveMenu(config) {
           action = async () => runIdleMode(config);
         } else if (sub === '9') {
           action = async () => refreshSavedReels(config);
+        } else if (sub === '10') {
+          printAutopilotControlStatus(config);
+          const controlChoice = await pick('AUTOPILOT LIVE CONTROL SETTINGS', [
+            '1. Lihat status kontrol dan riwayat guard lokal',
+            '2. Aktifkan seluruh kontrol LIVE (scheduler + publish + auto-upload)',
+            '3. Aktifkan scheduler saja',
+            '4. Aktifkan publish saja',
+            '5. Aktifkan auto-upload setelah download saja',
+            '6. Nonaktifkan seluruh kontrol LIVE',
+            '7. Nonaktifkan scheduler saja',
+            '8. Nonaktifkan publish saja',
+            '9. Nonaktifkan auto-upload setelah download saja',
+            '0. Kembali'
+          ]);
+
+          if (controlChoice === '1') {
+            action = async () => printAutopilotControlStatus(config);
+          } else if (controlChoice === '2') {
+            if (config.permission.enabled !== true) {
+              menuError = 'Tidak dapat mengaktifkan LIVE: aktifkan Permission Gate terlebih dahulu melalui menu 6.';
+            } else {
+              const review = (await rl.question('Pastikan seluruh job antrean telah ditinjau dan izin repost valid. Ketik QUEUE REVIEWED: ')).trim();
+              const confirmation = review === 'QUEUE REVIEWED'
+                ? (await rl.question('Ini mengaktifkan scheduler, publish, dan auto-upload. Ketik ENABLE LIVE: ')).trim()
+                : '';
+              if (review === 'QUEUE REVIEWED' && confirmation === 'ENABLE LIVE') {
+                const nextConfig = setAllAutopilotControls(config, true);
+                action = async () => commitAutopilotControlChange(config, nextConfig, {
+                  type: 'controls_armed',
+                  reason: 'manual_control_center_enable_live'
+                });
+              } else {
+                menuError = 'Pengaktifan LIVE dibatalkan; semua pengaman tetap pada status sebelumnya.';
+              }
+            }
+          } else if (['3', '4', '5', '7', '8', '9'].includes(controlChoice)) {
+            const map = {
+              '3': { key: 'scheduler', enabled: true, token: 'ENABLE SCHEDULER' },
+              '4': { key: 'publish', enabled: true, token: 'ENABLE PUBLISH' },
+              '5': { key: 'uploadAfterDownload', enabled: true, token: 'ENABLE AUTO-UPLOAD' },
+              '7': { key: 'scheduler', enabled: false, token: 'DISABLE SCHEDULER' },
+              '8': { key: 'publish', enabled: false, token: 'DISABLE PUBLISH' },
+              '9': { key: 'uploadAfterDownload', enabled: false, token: 'DISABLE AUTO-UPLOAD' }
+            };
+            const selected = map[controlChoice];
+            if (selected.enabled && config.permission.enabled !== true) {
+              menuError = 'Tidak dapat mengaktifkan kontrol LIVE: Permission Gate harus ENABLED melalui menu 6.';
+            } else {
+              const confirmation = (await rl.question('Konfirmasi perubahan ' + selected.key + '. Ketik ' + selected.token + ': ')).trim();
+              if (confirmation === selected.token) {
+                const nextConfig = setAutopilotControl(config, selected.key, selected.enabled);
+                action = async () => commitAutopilotControlChange(config, nextConfig, {
+                  type: 'control_changed',
+                  setting: selected.key,
+                  enabled: selected.enabled,
+                  reason: 'manual_control_center'
+                });
+              } else {
+                menuError = 'Perubahan kontrol dibatalkan; konfigurasi tidak berubah.';
+              }
+            }
+          } else if (controlChoice === '6') {
+            const confirmation = (await rl.question('Scheduler, publish, dan auto-upload akan dimatikan. Ketik DISABLE LIVE: ')).trim();
+            if (confirmation === 'DISABLE LIVE') {
+              const nextConfig = setAllAutopilotControls(config, false);
+              action = async () => commitAutopilotControlChange(config, nextConfig, {
+                type: 'controls_disarmed',
+                reason: 'manual_control_center_disable_live'
+              });
+            } else {
+              menuError = 'Penonaktifan LIVE dibatalkan; konfigurasi tidak berubah.';
+            }
+          }
         } else if (['4', '5', '6', '7'].includes(sub)) {
           const confirmation = (await rl.question('Mode LIVE dapat memublikasikan video ke Instagram. Ketik PUBLISH: ')).trim();
           if (confirmation === 'PUBLISH') {
