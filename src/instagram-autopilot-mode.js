@@ -17,6 +17,25 @@ export function shouldRunSavedReelsAfterHashtagScan({
   return watchEnabled && hashtagScanDue && now >= nextAllowedAt;
 }
 
+/**
+ * Saved Reels watcher has its own polling cadence and must not depend on a
+ * successful or due hashtag scan. This lets saved items be observed even when
+ * public hashtag fallback is unavailable.
+ */
+export function shouldRunSavedReelsWatcher({
+  watchEnabled = false,
+  now = Date.now(),
+  nextAllowedAt = 0
+} = {}) {
+  if (typeof watchEnabled !== 'boolean') {
+    throw new TypeError('watchEnabled must be a boolean.');
+  }
+  if (!Number.isFinite(now) || !Number.isFinite(nextAllowedAt)) {
+    throw new TypeError('now and nextAllowedAt must be finite numbers.');
+  }
+  return watchEnabled && now >= nextAllowedAt;
+}
+
 export function getDiscoveryQueueStatus({ dryRun = false } = {}) {
   return dryRun ? 'pending_approval' : 'queued';
 }
