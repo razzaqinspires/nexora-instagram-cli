@@ -3566,6 +3566,10 @@ function printMenuGuide(title) {
       'Perintah terminal: npm run autopilot:once (satu siklus), npm run autopilot (LIVE berkelanjutan), node src/cli.js autopilot --queue-only (worker queue-only), dan node src/cli.js autopilot --queue-only --once (queue-only satu kali).',
       'Kontrol setelan LIVE tersedia pada submenu 10: status, pengaktifan/pematian scheduler, publish, dan auto-upload. Pengaktifan semua kontrol memerlukan Permission Gate ENABLED, pengakuan QUEUE REVIEWED, dan konfirmasi ENABLE LIVE.',
       'Percobaan LIVE yang diblokir disimpan pada data/autopilot-control-audit.jsonl. Catatan tersebut hanya menunjukkan guard lokal NEXORA, bukan deteksi atau penalti dari Instagram.',
+      'Backfill Saved Reels mengambil semua item dalam snapshot koleksi saat ini (hingga discovery.savedReels.limit), memproses kandidat yang memiliki izin eksplisit, lalu menyimpan hasilnya ke queue. Proses backfill tidak melakukan upload.',
+      'Queue Backlog Drain LIVE memproses semua job QUEUED tanpa menunggu scheduledAt, satu per satu dengan jeda minimum 5 menit setelah setiap upaya upload selesai. Permission Gate wajib aktif dan izin per-Reel tetap diverifikasi sebelum setiap upload.',
+      'Job PENDING_APPROVAL dan NEEDS_REVIEW tidak termasuk backlog drain. Periksa status publikasi yang ambigu pada profil Instagram; jangan retry sebelum statusnya dipastikan.',
+      'Backlog drain dapat memublikasikan lebih cepat daripada jadwal asal. Gunakan hanya setelah meninjau queue dan memilih DRAIN QUEUE secara eksplisit; hentikan dengan Ctrl+C bila diperlukan.',
       'Slot default WIB: 09:00, 12:00, dan 18:00. Waktu upload tetap bergantung pada worker lokal, sesi aktif, koneksi, validasi job, dan kebijakan izin.',
       'LIVE dapat membuat postingan sungguhan. Dry-run tidak upload, tetapi bukan simulasi tanpa efek samping karena download/watermark dapat terjadi.'
     ],
@@ -3838,6 +3842,8 @@ async function interactiveMenu(config) {
           '8. IDLE MODE (terminal aktif; tanpa background request)',
           '9. Refresh Saved Reels sekarang (read-only)',
           '10. Kontrol setelan LIVE (status, aktifkan/nonaktifkan manual)',
+          '11. Backfill Saved Reels lama ke antrean (download + watermark; tidak upload)',
+          '12. Queue Backlog Drain LIVE (job QUEUED; jeda 5 menit per upload)',
           '0. Kembali'
         ]);
         if (sub === '1') {
@@ -3850,6 +3856,36 @@ async function interactiveMenu(config) {
           action = async () => runIdleMode(config);
         } else if (sub === '9') {
           action = async () => refreshSavedReels(config);
+        } else if (sub === '11') {
+          if (config.permission.enabled !== true) {
+            menuError = 'Backfill diblokir: aktifkan Permission Gate melalui menu 6. DEBUG BYPASS tidak diterima.';
+          } else if (config.publish.enabled !== true || config.download.uploadAfterDownload !== true) {
+            menuError = 'Aktifkan publish dan auto-upload melalui menu 5 > 10 sebelum backfill Saved Reels.';
+          } else {
+            print('[BACKFILL] Mengambil daftar Saved Reels yang sudah ada, termasuk simpanan lama. Kandidat tanpa izin eksplisit tidak akan diunduh atau dimasukkan sebagai job siap upload.');
+            const confirmation = (await rl.question('Backfill menyiapkan download, watermark, dan queue; tidak memublikasikan. Ketik PREPARE BACKFILL: ')).trim();
+            if (confirmation === 'PREPARE BACKFILL') {
+              action = async () => runAutopilot(config, ['--saved-reels-backfill']);
+            } else {
+              menuError = 'Backfill dibatalkan; tidak ada media atau queue yang diubah.';
+            }
+          }
+        } else if (sub === '12') {
+          if (config.permission.enabled !== true) {
+            menuError = 'Queue Backlog Drain diblokir: aktifkan Permission Gate melalui menu 6. DEBUG BYPASS tidak diizinkan.';
+          } else if (config.publish.enabled !== true) {
+            menuError = 'Queue Backlog Drain membutuhkan publish.enabled=true; aktifkan melalui menu 5 > 10.';
+          } else {
+            print('[QUEUE DRAIN WARNING] Mode ini mengabaikan waktu slot dan memproses semua job QUEUED satu per satu.');
+            print('[QUEUE DRAIN WARNING] Hanya Reel dengan izin publikasi eksplisit yang dapat dikirim. Pending approval dan needs review dikecualikan.');
+            print('[QUEUE DRAIN WARNING] Jeda minimum 5 menit dimulai setelah setiap upaya upload selesai. Ini bukan jaminan bebas rate-limit Instagram.');
+            const confirmation = (await rl.question('Untuk memproses backlog sekarang, ketik DRAIN QUEUE: ')).trim();
+            if (confirmation === 'DRAIN QUEUE') {
+              action = async () => runAutopilot(config, ['--queue-drain']);
+            } else {
+              menuError = 'Queue Backlog Drain dibatalkan; tidak ada upload yang dimulai.';
+            }
+          }
         } else if (sub === '10') {
           printAutopilotControlStatus(config);
           const controlChoice = await pick('AUTOPILOT LIVE CONTROL SETTINGS', [
