@@ -3091,6 +3091,17 @@ Panduan mode Autopilot dan worker:
   node src/cli.js autopilot --queue-only --once
       Periksa dan proses job antrean yang sudah jatuh tempo satu kali, tanpa discovery.
 
+  node src/cli.js autopilot --saved-reels-backfill
+      Pindai item Saved Reels yang sudah ada (hingga discovery.savedReels.limit), proses metadata,
+      izin, download, watermark, dan masukkan kandidat lolos ke queue. Tidak melakukan upload.
+      Permission Gate harus ENABLED.
+
+  node src/cli.js autopilot --queue-drain
+      Proses semua job QUEUED sekarang tanpa menunggu scheduledAt, satu per satu.
+      Jeda minimum 5 menit dihitung setelah setiap upaya upload selesai.
+      Permission Gate wajib ENABLED. PENDING_APPROVAL dan NEEDS_REVIEW tidak ikut diproses.
+      Mode ini dapat memublikasikan lebih awal daripada jadwal asal dan memerlukan konfirmasi menu.
+
 Alur satu iterasi LIVE:
   1. Periksa job antrean yang sudah jatuh tempo.
   2. Jalankan discovery hashtag dan Saved Reels (kecuali mode queue-only).
@@ -3567,8 +3578,8 @@ function printMenuGuide(title) {
       'Autopilot LIVE satu siklus menjalankan satu iterasi: memproses job due, discovery, persiapan kandidat, lalu memeriksa job due lagi. Sesudah selesai, menu kembali.',
       'Kandidat selalu dideduplikasi dan metadata videonya divalidasi. Hashtag discovery melewati filter relevansi/usia; Saved Reels mengikuti kebijakan khusus yang saat ini melewati filter relevansi/usia. Pemeriksaan izin per-Reel adalah tahap terpisah.',
       'Saat job jatuh tempo, worker memeriksa izin per-Reel lagi. Jika Gate aktif dan izin tidak valid, job ditahan ke PENDING_APPROVAL; jika Gate DISABLED, bypass dicatat di audit lokal.',
-      'Autopilot LIVE berkelanjutan memeriksa antrean dan menjalankan hashtag discovery berkala; setelah hashtag scan berhasil, barulah Saved Reels diperiksa. Jika hashtag scan gagal, Saved Reels dilewati pada siklus itu.',
-      'Saved Reels watcher memakai cooldown minimum discovery.savedReels.watchIntervalSeconds (30–900 detik), tetapi tidak berjalan terpisah dari hashtag scan. Efektifnya pemeriksaan mengikuti jadwal yang lebih jarang antara scan hashtag dan cooldown watcher.',
+      'Autopilot LIVE berkelanjutan memeriksa queue dan menjalankan hashtag discovery berkala. Saved Reels watcher sekarang memiliki polling independen sesuai discovery.savedReels.watchIntervalSeconds (30–900 detik), sehingga tetap berjalan ketika hashtag fallback tidak tersedia.',
+      'Baseline watcher tetap sengaja tidak menganggap simpanan lama sebagai Reel baru. Gunakan pilihan 11 (Backfill Saved Reels) untuk memeriksa koleksi yang sudah tersimpan dan menyiapkan job tanpa upload.',
       'Saat watcher mulai, daftar simpan yang sudah ada menjadi baseline. Reel baru yang terdeteksi diproses melalui pipeline Saved Reels; Permission Gate dan deduplikasi tetap berlaku.',
       'IDLE MODE mempertahankan terminal dan prompt manual, tetapi tidak menjalankan scheduler, upload, discovery, atau watcher. Jadwal upload berhenti selama IDLE MODE aktif.',
       'Perintah saved-reels refresh membaca daftar Saved Reels saat ini tanpa mengubah watcher baseline, queue, mengunduh, atau memublikasikan konten.',
@@ -3576,6 +3587,10 @@ function printMenuGuide(title) {
       'Perintah terminal: npm run autopilot:once (satu siklus), npm run autopilot (LIVE berkelanjutan), node src/cli.js autopilot --queue-only (worker queue-only), dan node src/cli.js autopilot --queue-only --once (queue-only satu kali).',
       'Kontrol setelan LIVE tersedia pada submenu 10: status, pengaktifan/pematian scheduler, publish, dan auto-upload. Pengaktifan semua kontrol memerlukan Permission Gate ENABLED, pengakuan QUEUE REVIEWED, dan konfirmasi ENABLE LIVE.',
       'Percobaan LIVE yang diblokir disimpan pada data/autopilot-control-audit.jsonl. Catatan tersebut hanya menunjukkan guard lokal NEXORA, bukan deteksi atau penalti dari Instagram.',
+      'Pilihan 12 (Queue Backlog Drain LIVE) memproses semua job QUEUED tanpa menunggu scheduledAt, dengan jeda minimum 5 menit setelah setiap upaya upload selesai. Hanya job dengan izin eksplisit yang dapat diunggah.',
+      'Queue Backlog Drain membutuhkan Permission Gate ENABLED dan mengetes ulang status Gate/publish pada config lokal sebelum setiap upload. Job pending_approval dan needs_review tidak diproses; hasil upload ambigu menghentikan batch.',
+      'Job yang sukses melalui Backlog Drain ditandai backlogDrained sehingga slot kalender asal dilepas untuk penjadwalan berikutnya. Informasi tanggal/jadwal asal tetap disimpan pada job.',
+
       'Backfill Saved Reels mengambil semua item dalam snapshot koleksi saat ini (hingga discovery.savedReels.limit), memproses kandidat yang memiliki izin eksplisit, lalu menyimpan hasilnya ke queue. Proses backfill tidak melakukan upload.',
       'Queue Backlog Drain LIVE memproses semua job QUEUED tanpa menunggu scheduledAt, satu per satu dengan jeda minimum 5 menit setelah setiap upaya upload selesai. Permission Gate wajib aktif dan izin per-Reel tetap diverifikasi sebelum setiap upload.',
       'Job PENDING_APPROVAL dan NEEDS_REVIEW tidak termasuk backlog drain. Periksa status publikasi yang ambigu pada profil Instagram; jangan retry sebelum statusnya dipastikan.',
