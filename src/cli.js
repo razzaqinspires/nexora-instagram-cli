@@ -2005,6 +2005,114 @@ async function pollSavedReelsWatch(config, queue, history, watcher, { onAccountS
   };
 }
 
+async function runSavedReelsBackfill(config) {
+  if (config.permission?.enabled !== true) {
+    throw new Error('Saved Reels backfill diblokir: aktifkan Permission Gate terlebih dahulu. Bypass tidak diizinkan untuk backfill.');
+  }
+  if (config.discovery?.savedReels?.enabled !== true) {
+    throw new Error('Saved Reels dinonaktifkan melalui discovery.savedReels.enabled.');
+  }
+  if (config.publish?.enabled !== true || config.download?.uploadAfterDownload !== true) {
+    throw new Error('Aktifkan publish dan auto-upload melalui menu 5 > 10 sebelum menyiapkan backlog Saved Reels.');
+  }
+  if (config.publish?.branding?.enabled !== true) {
+    throw new Error('Watermark XARVIONEX wajib aktif sebelum backfill.');
+  }
+
+  const lockFile = acquireAutopilotLock(config);
+  const accountSafetyStatePath = assertProjectStoragePath(
+    path.join(ROOT, 'data', 'instagram-account-safety.json'),
+    'accountSafetyState'
+  );
+  let accountSafetyState;
+  const onAccountSafetyStop = (classification, source) => {
+    accountSafetyState = {
+      schemaVersion: 1,
+      pausedUntil: getAccountSafetyPauseUntil(classification, Date.now(), accountSafetyState?.pausedUntil || 0),
+      source,
+      category: classification.category,
+      triggeredAt: new Date().toISOString()
+    };
+    saveAccountSafetyState(accountSafetyStatePath, accountSafetyState);
+    printAutopilotProgress(
+      'GLOBAL ACCOUNT SAFETY PAUSE',
+      `Backfill dihentikan oleh sinyal ${classification.category}; jeda akun disimpan sebelum request berikutnya.`,
+      config.scheduler.timeZone
+    );
+  };
+
+  try {
+    accountSafetyState = loadAccountSafetyState(accountSafetyStatePath);
+    if (accountSafetyState.pausedUntil > Date.now()) {
+      throw new Error(`Global Account Safety Guard aktif (${accountSafetyState.category}); backfill ditahan ${Math.ceil((accountSafetyState.pausedUntil - Date.now()) / 1000)} detik lagi.`);
+    }
+
+    const queue = loadPublishingQueue(config);
+    const history = loadDiscoveryHistory(config);
+    printAutopilotProgress(
+      'SAVED REELS BACKFILL',
+      `Memeriksa hingga ${config.discovery.savedReels.limit} Reel yang saat ini tersimpan. Operasi ini menyiapkan file dan job queue; tidak memublikasikan.`,
+      config.scheduler.timeZone
+    );
+
+    const savedResult = await runIndependentInstagramSource(
+      'saved_reels_backfill',
+      () => listInstagramSavedReels(config, ROOT),
+      { onAccountSafetyStop }
+    );
+
+    if (savedResult.status === 'account_safety_stop') {
+      throw new Error(`Backfill dihentikan oleh Global Account Safety Guard (${savedResult.safety.category}). Periksa akun sebelum mencoba lagi.`);
+    }
+    if (savedResult.status === 'source_error') {
+      throw new Error('Pembacaan Saved Reels gagal: ' + safeConsoleText(savedResult.error.message, 400));
+    }
+
+    const snapshot = savedResult.value;
+    if (!snapshot) {
+      throw new Error('Saved Reels tidak tersedia. Periksa session Python dan status login.');
+    }
+
+    printAutopilotProgress(
+      'SAVED REELS BACKFILL',
+      'Akun @' + (snapshot.authenticatedAs || 'akun aktif')
+        + '; ' + snapshot.collectionCount + ' koleksi; '
+        + snapshot.inspectedCount + ' item diperiksa; '
+        + snapshot.results.length + ' Reel valid; '
+        + snapshot.skippedCount + ' dilewati (status ' + snapshot.status + ').',
+      config.scheduler.timeZone
+    );
+
+    const result = await discoverAndQueue(config, queue, history, {
+      dryRun: false,
+      savedReelsOnly: true,
+      savedReelsBackfill: true,
+      savedReelsOverride: snapshot,
+      maxCandidatesOverride: config.discovery.savedReels.limit,
+      onAccountSafetyStop
+    });
+
+    if (result?.accountSafetyStop) {
+      throw new Error('Backfill dihentikan oleh Global Account Safety Guard.');
+    }
+
+    printQueue(queue, config);
+    printAutopilotProgress(
+      'SAVED REELS BACKFILL COMPLETE',
+      'Selesai menyiapkan semua kandidat dalam batas snapshot. Hanya job QUEUED dengan izin eksplisit yang dapat diproses oleh Queue Backlog Drain; status pending/review tetap ditahan.',
+      config.scheduler.timeZone
+    );
+    return result;
+  } finally {
+    try {
+      const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+      if (lock.pid === process.pid) fs.rmSync(lockFile, { force: true });
+    } catch (error) {
+      print('[WARN] Lock backfill tidak dapat dibersihkan otomatis: ' + safeConsoleText(error.message, 240));
+    }
+  }
+}
+
 function getReadyQueueJobs(queue) {
   return queue.data.jobs.filter(job => job.status === 'queued')
     .sort((a, b) => {
