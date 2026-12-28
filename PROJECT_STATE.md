@@ -2002,3 +2002,44 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Terminal saat handoff kembali berada pada prompt pemilihan CONTROL CENTER. Pengguna dapat memilih `0` untuk keluar atau `8` pada submenu Autopilot untuk IDLE MODE yang tidak menjalankan scheduler, upload, discovery, maupun watcher.
 - **Selesai:** perlindungan scheduler terhadap jalur Autopilot LIVE menu 7 terkonfirmasi dari output Termux dan urutan guard di source.
 - **Tertunda:** tinjau 18 job queued berdasarkan izin per-Reel; periksa hasil publikasi job `NEEDS_REVIEW` pada profil Instagram sebelum mempertimbangkan retry.
+
+
+## 28 Desember 2026 — Kontrol LIVE manual dan audit status keselamatan
+
+### Implementasi
+- Branch utama: `main`. Perubahan kontrol LIVE dibuat langsung pada repository GitHub.
+- Commit implementasi CLI: `76eb7dfb0debe47364c4505d45536aaedb1456f5`.
+- Modul kontrol baru: `src/autopilot-controls.js` (commit awal `ffd44d47abecf8e5153e1503296a0381aca1cc91`).
+- Unit test baru: `tests/autopilot-controls.test.js`.
+- `package.json` memperluas `npm run check` agar memeriksa sintaks modul kontrol baru.
+- `README.md` dan panduan interaktif CLI diperbarui untuk menjelaskan kontrol manual, konfirmasi, dan perbedaan catatan keselamatan.
+
+### Perilaku baru di npm start
+- Jalur menu: `npm start` → `5. Autopilot & Scheduler` → `10. Kontrol setelan LIVE`.
+- Panel status menampilkan empat switch: Permission Gate, `scheduler.enabled`, `publish.enabled`, dan `download.uploadAfterDownload`.
+- Pengguna bisa mengaktifkan/menonaktifkan scheduler, publish, dan auto-upload satu per satu. Pengaktifan memerlukan Permission Gate ENABLED.
+- Pengaktifan massal memerlukan Permission Gate ENABLED, konfirmasi `QUEUE REVIEWED`, lalu `ENABLE LIVE`. Konfirmasi ini adalah attestasi pengguna, bukan pemeriksaan otomatis semua izin/job.
+- Penyimpanan konfigurasi tidak otomatis menjalankan worker. Mode LIVE tetap membutuhkan pemilihan mode dan ketikan `PUBLISH` secara terpisah.
+- Penonaktifan seluruh switch LIVE dilakukan dengan konfirmasi `DISABLE LIVE`; Permission Gate tidak ikut dinonaktifkan.
+- Ketika scheduler atau publish masih nonaktif, LIVE menampilkan `[AUTOPILOT BLOCKED — SAFETY CONFIG]`, mencatat percobaan lokal, lalu berhenti sebelum worker, discovery, Saved Reels watcher, atau request Instagram dimulai.
+
+### Pemisahan dua jenis riwayat
+- `data/autopilot-control-audit.jsonl` mencatat percobaan LIVE yang diblokir oleh konfigurasi lokal dan perubahan switch kontrol. File berada dalam direktori `data/` yang diabaikan Git.
+- `data/instagram-account-safety.json` adalah status keselamatan akun lokal yang sudah ada sebelumnya. Panel kontrol sekarang menampilkan sinyal yang pernah dikenali classifier NEXORA, seperti rate limit, challenge/checkpoint, autentikasi, dan integritas session, termasuk status jeda.
+- Riwayat guard lokal **bukan** deteksi Instagram. Sinyal Account Safety adalah bukti bahwa runtime NEXORA menerima respons/error yang cocok dengan classifier; itu juga bukan bukti formal bahwa Instagram memberi penalti atau menandai akun. Tidak adanya catatan lokal tidak menjamin akun tidak pernah dibatasi.
+- Perbaikan pembacaan multi-baris JSONL selesai pada commit `12ecfd44467e5adee8c55c3f9aa675d8a08f23b6`.
+
+### Verifikasi
+- Kegagalan test awal pada pembacaan audit JSONL ditemukan di Node 20 dan 22 (1 dari 226 test). Parser newline diperbaiki.
+- GitHub Actions CI run `52327289557` (#264), pada commit kode `10f5ca843c05c0c154b92f1fc1fdfed9278135c9): **semua job sukses**.
+- Node 20: syntax check, TypeScript SDK consumer contract, external host integration, unit test (226/226), offline auth diagnostics, dan dependency audit sukses.
+- Node 22: semua tahap yang sama sukses.
+- Python auth pada Python 3.11, 3.12, dan 3.13: compile, offline unit tests, dan pip check sukses.
+- Tidak ada Instagram discovery, download, upload, perubahan queue, atau perubahan `config/config.json` yang dijalankan dalam pengerjaan ini.
+- Commit dokumentasi terbaru setelah CI: `2290f09995df9bcccdc14066846401277b143af7`. HEAD `main` setelah dokumentasi tersebut adalah commit ini.
+
+### Status dan pekerjaan berikutnya
+- **Selesai:** UX error guard LIVE; menu kontrol manual; audit lokal; panel pembeda guard lokal dan sinyal keselamatan akun; tests dan dokumentasi.
+- **Tetap dinonaktifkan pada konfigurasi perangkat sampai pengguna mengubahnya secara manual:** nilai Termux yang terakhir diverifikasi sebelum pekerjaan ini adalah Permission Gate ENABLED, scheduler FALSE, publish FALSE, auto-upload FALSE. Source update tidak mengubah file lokal `config/config.json`.
+- **Tertunda:** pengguna menarik `main` ke Termux, memeriksa status kontrol, dan meninjau setiap pekerjaan antrean serta status job NEEDS_REVIEW sebelum mengaktifkan kembali switch LIVE.
+- Backup lokal pengguna yang pernah tercatat pada status Git Termux harus tetap dipertahankan; jangan hapus atau timpa.
