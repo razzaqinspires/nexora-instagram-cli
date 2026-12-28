@@ -3370,6 +3370,14 @@ function printMenuGuide(title) {
       'Slot default WIB: 09:00, 12:00, dan 18:00. Waktu upload tetap bergantung pada worker lokal, sesi aktif, koneksi, validasi job, dan kebijakan izin.',
       'LIVE dapat membuat postingan sungguhan. Dry-run tidak upload, tetapi bukan simulasi tanpa efek samping karena download/watermark dapat terjadi.'
     ],
+    'AUTOPILOT LIVE CONTROL SETTINGS': [
+      'Status menampilkan Permission Gate, scheduler.enabled, publish.enabled, dan download.uploadAfterDownload.',
+      'Aktifkan semua kontrol hanya setelah memeriksa setiap job antrean dan memastikan izin repost yang diperlukan. Ketik QUEUE REVIEWED lalu ENABLE LIVE.',
+      'Kontrol dapat diaktifkan atau dinonaktifkan secara terpisah dengan konfirmasi yang sesuai.',
+      'Pengaktifan kontrol tidak menjalankan worker. Untuk mulai LIVE, kembali ke menu Autopilot, pilih mode yang dibutuhkan, lalu ketik PUBLISH.',
+      'Nonaktifkan seluruh kontrol LIVE dengan pilihan DISABLE LIVE. Permission Gate tidak dapat dimatikan dari submenu ini.',
+      'Riwayat LIVE yang tertahan oleh guard lokal disimpan di data/autopilot-control-audit.jsonl; itu bukan tanda deteksi atau penalti Instagram.'
+    ],
     'PERMISSION GATE': [
       'Status menampilkan apakah pemeriksaan izin aktif, daftar izin per-Reel, serta lokasi audit bypass.',
       'Enable mengembalikan pemeriksaan izin per-Reel. Disable mengaktifkan owner debug bypass dan mencatat setiap bypass ke audit lokal.',
