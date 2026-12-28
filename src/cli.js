@@ -1399,7 +1399,8 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
   const queueDrainControlsStillEnabled = () => {
     if (config.permission?.enabled !== true || config.publish?.enabled !== true) return false;
     try {
-      const persisted = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+      const safeConfigPath = assertProjectStoragePath(CONFIG_PATH, 'config/config.json');
+      const persisted = JSON.parse(fs.readFileSync(safeConfigPath, 'utf8'));
       return persisted.permission?.enabled === true && persisted.publish?.enabled === true;
     } catch {
       return false;
@@ -2098,6 +2099,9 @@ async function runSavedReelsBackfill(config) {
     const snapshot = savedResult.value;
     if (!snapshot) {
       throw new Error('Saved Reels tidak tersedia. Periksa session Python dan status login.');
+    }
+    if (!Array.isArray(snapshot.results)) {
+      throw new Error('Respons Saved Reels tidak valid: daftar Reel bukan array. Backfill dihentikan tanpa membuat job.');
     }
 
     printAutopilotProgress(
