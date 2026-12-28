@@ -1991,3 +1991,14 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - **Tertunda:** tinjau satu per satu 18 job terjadwal dan putuskan keep/reject secara eksplisit berdasarkan izin; jangan menganggap konten Saved Reels sebagai izin repost.
 - **Tertunda:** periksa profil Instagram untuk memastikan hasil job `NEEDS_REVIEW`; jangan retry sebelum statusnya jelas.
 - **Tertunda:** audit apakah ada file hasil unduhan/watermark yang belum selesai dari sesi LIVE sebelumnya; jangan hapus data lokal.
+
+
+## 28 Desember 2026 15:05 WIB — Guard LIVE Control Center terverifikasi
+- Pengguna membuka `npm start`, memilih Autopilot & Scheduler → menu 7, dan memasukkan konfirmasi `PUBLISH` dua kali.
+- Kedua percobaan dihentikan oleh pesan `[MENU ERROR] scheduler.enabled=false. Aktifkan melalui config/config.json.`; Control Center kembali ke menu utama.
+- Pemeriksaan kode `src/cli.js` di `main` mengonfirmasi menu 7 memanggil `runAutopilot(config, [])`. Fungsi `runAutopilot` memeriksa `config.scheduler.enabled !== true` dan melempar error sebelum parsing mode, refresh Permission Gate, worker antrean, discovery hashtag, atau Saved Reels watcher.
+- Dengan demikian tidak ada iterasi Autopilot LIVE yang dimulai oleh dua percobaan tersebut. Output ini tidak menunjukkan ada perubahan queue atau publikasi baru; tidak ada perintah status queue tambahan pada sesi tersebut.
+- Nilai konfigurasi yang telah diverifikasi sebelumnya tetap menjadi baseline: Permission Gate enabled, scheduler disabled, publish disabled, dan upload-after-download disabled. Jangan mengaktifkan scheduler atau publish untuk mengatasi pesan ini; guard adalah kondisi pengamanan yang disengaja.
+- Terminal saat handoff kembali berada pada prompt pemilihan CONTROL CENTER. Pengguna dapat memilih `0` untuk keluar atau `8` pada submenu Autopilot untuk IDLE MODE yang tidak menjalankan scheduler, upload, discovery, maupun watcher.
+- **Selesai:** perlindungan scheduler terhadap jalur Autopilot LIVE menu 7 terkonfirmasi dari output Termux dan urutan guard di source.
+- **Tertunda:** tinjau 18 job queued berdasarkan izin per-Reel; periksa hasil publikasi job `NEEDS_REVIEW` pada profil Instagram sebelum mempertimbangkan retry.
