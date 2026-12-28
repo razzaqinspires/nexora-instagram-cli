@@ -2043,3 +2043,54 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - **Tetap dinonaktifkan pada konfigurasi perangkat sampai pengguna mengubahnya secara manual:** nilai Termux yang terakhir diverifikasi sebelum pekerjaan ini adalah Permission Gate ENABLED, scheduler FALSE, publish FALSE, auto-upload FALSE. Source update tidak mengubah file lokal `config/config.json`.
 - **Tertunda:** pengguna menarik `main` ke Termux, memeriksa status kontrol, dan meninjau setiap pekerjaan antrean serta status job NEEDS_REVIEW sebelum mengaktifkan kembali switch LIVE.
 - Backup lokal pengguna yang pernah tercatat pada status Git Termux harus tetap dipertahankan; jangan hapus atau timpa.
+
+
+## 29 Desember 2026 — Saved Reels Backfill dan Queue Backlog Drain
+
+### Temuan runtime dari log Termux pengguna
+- Pengguna secara eksplisit memilih Permission Gate → Nonaktifkan DEBUG BYPASS, lalu menjalankan Autopilot LIVE berkelanjutan pada 29 Desember 2026 sekitar 01:55 WIB.
+- Akun/session yang tampil pada log adalah `@xarvionex`. Semua lima hashtag (#mechine, #robotic, #engine, #ai, #coding) mengembalikan nol item video valid dari Instagram Reels SERP.
+- Public fallback mengalami `CERT_HAS_EXPIRED` dan `ECONNRESET` pada DuckDuckGo; Bing dan Google menghasilkan `NO_EXTRACTABLE_RESULTS`. Pencarian tidak menemukan URL Reel baru yang dapat dipakai.
+- Pada siklus yang terlihat, Saved Reels ditunda sampai hashtag selesai. Log berakhir pada HEARTBEAT; tidak ada `[POSTING]` atau `[PUBLISHED]` di cuplikan yang diberikan. Karena log tidak lengkap, status seluruh kemungkinan upload di luar cuplikan tetap tidak diketahui.
+- Lock lama PID 31275 dipindahkan otomatis oleh NEXORA ke `autopilot.lock.stale-1798484126501`. Jangan hapus file stale tersebut tanpa memverifikasi PID/proses dan isinya secara lokal.
+- **Instruksi operasional:** hentikan LIVE yang masih berjalan dengan Ctrl+C sebelum menarik kode atau mengubah queue. DEBUG BYPASS tidak boleh digunakan untuk backfill atau backlog drain.
+
+### Perubahan Saved Reels
+- Watcher continuous sekarang memiliki jadwal polling independen dari hashtag scan. Kegagalan fallback hashtag tidak lagi menjadi syarat untuk melewati pemeriksaan Saved Reels.
+- Baseline watcher awal tetap sengaja menganggap Reel lama sebagai daftar yang sudah diamati; perubahan ini tidak menjadikan simpanan lama otomatis sebagai item baru.
+- Ditambahkan operasi manual `npm start` → `5. Autopilot & Scheduler` → `11. Backfill Saved Reels lama ke antrean`.
+- Backfill membaca snapshot Saved Reels yang tersedia hingga `discovery.savedReels.limit`, memvalidasi metadata/deduplikasi/Permission Gate, mengunduh dan memberi watermark kandidat dengan izin eksplisit, lalu menyiapkan job queue. Operasi ini tidak menjalankan publisher.
+- Backfill mewajibkan Permission Gate ENABLED, Saved Reels aktif, publish dan upload-after-download aktif, serta branding watermark. Snapshot yang tidak memiliki array `results` ditolak sebelum pemrosesan.
+
+### Perubahan Queue Backlog Drain
+- Ditambahkan operasi manual `npm start` → `5. Autopilot & Scheduler` → `12. Queue Backlog Drain LIVE`.
+- Drain hanya memilih status `QUEUED`, mengabaikan `scheduledAt`/slot asal untuk pemrosesan manual, dan mengurutkan permintaan manual berdasarkan waktu permintaan lalu job terjadwal.
+- Jeda minimum lima menit dihitung sejak sebuah upaya upload sebelumnya selesai, sebelum upload berikutnya dimulai. Throttle lokal ini tidak menjamin Instagram bebas menerapkan rate limit, challenge, atau checkpoint.
+- Permission Gate dan `publish.enabled` harus aktif. Gate/publish diperiksa ulang dari file konfigurasi lokal sebelum setiap upload dan setelah cooldown. Mode ini tidak menerima DEBUG BYPASS.
+- Job `PENDING_APPROVAL` dan `NEEDS_REVIEW` tidak termasuk drain. Job yang gagal/ambigu hingga masuk `NEEDS_REVIEW`, atau memicu Global Account Safety Guard, menghentikan batch agar upload berikutnya tidak diteruskan.
+- Upload yang terkonfirmasi sukses melalui drain diberi `backlogDrained=true` dan timestamp `backlogDrainedAt`. Reservasi slot kalender asal dilepaskan dari perhitungan kapasitas/slot ke depan; tanggal/jam dan metadata jadwal asal tetap tersimpan pada job.
+- Drain adalah operasi LIVE dan dapat memublikasikan lebih awal dari slot kalender. Pengguna harus meninjau seluruh job dan izin publikasi sebelum mengetik `DRAIN QUEUE`.
+
+### File dan perubahan
+- `src/instagram-queue-drain.js`: seleksi backlog dan kalkulasi cooldown.
+- `src/instagram-autopilot-mode.js`: helper polling watcher independen.
+- `src/instagram-scheduler.js`: validasi flag `backlogDrained` dan pelepasan slot asal untuk job backlog yang sudah published.
+- `src/cli.js`: backfill, drain, watcher independen, menu 11/12, logging, recheck kontrol, dan stop saat hasil ambigu.
+- `tests/instagram-queue-drain.test.js`, pembaruan `tests/instagram-autopilot-mode.test.js`, `tests/instagram-scheduler.test.js`.
+- `package.json`: `npm run check` menyertakan sintaks queue-drain module.
+- `README.md` diperbarui untuk menjelaskan perilaku, throttle, dan batas keselamatan.
+
+### Verifikasi
+- GitHub Actions CI run #283, run ID `52366204893`, pada commit dokumentasi `dd251285ec1890e4b22b7e65171bbcb4b0c28d70`: seluruh job sukses.
+- Node 20 dan 22: syntax check, TypeScript SDK consumer contract, external host integration, unit tests (232/232 pada Node 20; tanpa kegagalan pada Node 22), offline auth diagnostics, dan dependency audit sukses.
+- Python 3.11, 3.12, dan 3.13: compile, offline unit tests, dan pip check sukses.
+- Setelah run tersebut, tambahan hardening terakhir pada `src/cli.js` (commit `453af86a135b6aa69fe00ecf27c2642d3390e310`) menambahkan validasi path konfigurasi sebelum recheck dan validasi bentuk array snapshot. Perubahan kecil terakhir ini belum memiliki run CI baru yang terasosiasi langsung; jangan menyebutnya sebagai bagian dari commit yang diuji oleh run #283.
+- Tidak ada Instagram login, Saved Reels read, download, watermark, queue mutation, upload, atau pengubahan `config/config.json` yang dilakukan oleh CI atau implementasi GitHub ini.
+
+### Status dan langkah berikutnya
+- **Selesai:** watcher Saved Reels tidak lagi bergantung pada suksesnya hashtag scan; backfill manual; queue drain one-shot; throttle lima menit; kontrol Gate/publish sebelum setiap upload; stop pada status ambigu; pelepasan reservasi slot untuk job drain yang sukses; dokumentasi.
+- **Wajib sebelum backfill:** pengguna menghentikan LIVE dan mengaktifkan Permission Gate melalui menu 6 → 2. Log terakhir menunjukkan Gate sengaja dinonaktifkan, jadi kondisi saat ini jangan diasumsikan aktif.
+- **Wajib sebelum drain:** periksa queue terbaru, semua URL sumber/izin, file hasil edit, serta status job `NEEDS_REVIEW`. Jangan retry job yang hasil publikasinya ambigu sebelum diperiksa pada profil Instagram.
+- **Tertunda:** setelah Git pull di Termux, jalankan `npm run check` dan `npm test`; jalankan menu 11 untuk menyiapkan Saved Reels lama tanpa upload; tinjau queue; jalankan menu 12 hanya setelah semua job QUEUED yang layak dipublikasikan sudah disetujui secara eksplisit.
+- **Tertunda:** diagnosis sertifikat TLS untuk DuckDuckGo di Termux. Jangan menonaktifkan TLS certificate verification atau menggunakan DEBUG BYPASS untuk mengatasi error ini.
+- Backup lokal pengguna dan semua media/session/queue runtime wajib dipertahankan. Jangan menjalankan `git clean`, menghapus file stale lock, atau menghapus media secara massal.
