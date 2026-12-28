@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getDiscoveryQueueStatus, runAutopilotIteration, shouldRunSavedReelsAfterHashtagScan } from '../src/instagram-autopilot-mode.js';
+import { getDiscoveryQueueStatus, runAutopilotIteration, shouldRunSavedReelsAfterHashtagScan, shouldRunSavedReelsWatcher } from '../src/instagram-autopilot-mode.js';
 
 test('dry-run discovers and prepares but never invokes publication worker', async () => {
   let publishCalls = 0;
@@ -20,6 +20,29 @@ test('dry-run discovers and prepares but never invokes publication worker', asyn
   assert.equal(result.publicationSkipped, true);
   assert.equal(result.discovered, 2);
   assert.equal(getDiscoveryQueueStatus({ dryRun: true }), 'pending_approval');
+});
+
+test('Saved Reels watcher runs independently of hashtag scan timing and outcome', () => {
+  assert.equal(shouldRunSavedReelsWatcher({
+    watchEnabled: true,
+    now: 60_000,
+    nextAllowedAt: 30_000
+  }), true);
+  assert.equal(shouldRunSavedReelsWatcher({
+    watchEnabled: true,
+    now: 20_000,
+    nextAllowedAt: 30_000
+  }), false);
+  assert.equal(shouldRunSavedReelsWatcher({
+    watchEnabled: false,
+    now: 60_000,
+    nextAllowedAt: 30_000
+  }), false);
+  assert.throws(() => shouldRunSavedReelsWatcher({
+    watchEnabled: 'yes',
+    now: 1,
+    nextAllowedAt: 0
+  }), /boolean/);
 });
 
 test('live iteration publishes due work before and after discovery', async () => {
