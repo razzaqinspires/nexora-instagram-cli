@@ -1536,6 +1536,10 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
     if (uploadConfirmed) {
       job.status = 'published';
       job.publishedAt = new Date().toISOString();
+      if (drainAllQueued) {
+        job.backlogDrained = true;
+        job.backlogDrainedAt = job.publishedAt;
+      }
       job.lastError = '';
       history.data.uploaded = [...(history.data.uploaded || []), job.url];
       try {
