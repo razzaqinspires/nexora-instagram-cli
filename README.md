@@ -153,6 +153,14 @@ Jalankan `npm start` atau `node src/cli.js` untuk membuka Control Center. Sepulu
 | Autopilot LIVE satu siklus | Menjalankan satu iterasi discovery dan worker untuk job yang sudah jatuh tempo. Setelah selesai, Control Center tampil kembali. |
 | Autopilot LIVE berkelanjutan | Discovery hashtag berkala, Saved Reels watcher, dan pemeriksaan jadwal upload terus berjalan sampai Ctrl+C. |
 
+### Kontrol LIVE secara manual
+
+Pada `npm start`, pilih `5. Autopilot & Scheduler` lalu `10. Kontrol setelan LIVE`. Menu ini menampilkan status Permission Gate, scheduler, publish, dan auto-upload.
+
+Pengaturan dapat diaktifkan atau dinonaktifkan satu per satu. Pengaktifan semua kontrol sekaligus hanya tersedia bila Permission Gate sudah `ENABLED` dan membutuhkan dua konfirmasi berurutan: `QUEUE REVIEWED` (pengakuan bahwa seluruh antrean telah ditinjau berdasarkan izin dan status job) lalu `ENABLE LIVE`. Menu tidak menjalankan worker secara otomatis setelah pengaturan disimpan; pengguna masih harus memilih mode LIVE dan mengetik `PUBLISH`.
+
+Jika LIVE tertahan oleh `scheduler.enabled=false` atau `publish.enabled=false`, Control Center menampilkan `[AUTOPILOT BLOCKED — SAFETY CONFIG]` alih-alih error menu umum. Percobaan yang tertahan serta perubahan kontrol dicatat lokal pada `data/autopilot-control-audit.jsonl` (mode file privat, diabaikan Git). Catatan ini adalah riwayat guard NEXORA di perangkat, bukan bukti Instagram mendeteksi, membatasi, atau menandai akun.
+
 ### Cara menjalankan worker
 
 ```bash
