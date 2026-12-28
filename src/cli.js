@@ -2297,6 +2297,14 @@ async function runIdleMode(config) {
 }
 
 async function runAutopilot(config, args = []) {
+  if (args.includes('--saved-reels-backfill')) {
+    if (args.length !== 1) throw new Error('--saved-reels-backfill tidak dapat digabung dengan mode Autopilot lain.');
+    return runSavedReelsBackfill(config);
+  }
+  const queueDrain = args.includes('--queue-drain');
+  if (queueDrain && args.some(argument => argument !== '--queue-drain')) {
+    throw new Error('--queue-drain adalah mode satu-kali yang tidak dapat digabung dengan argumen lain.');
+  }
   if (args.includes('--idle')) {
     if (args.some(argument => argument !== '--idle')) {
       throw new Error('--idle tidak dapat digabung dengan mode Autopilot lain.');
@@ -2308,12 +2316,13 @@ async function runAutopilot(config, args = []) {
     printQueue(queue, config);
     return;
   }
-  const once = args.includes('--once');
-  const queueOnly = args.includes('--queue-only');
+  const once = args.includes('--once') || queueDrain;
+  const queueOnly = args.includes('--queue-only') || queueDrain;
   const dryRun = args.includes('--dry-run') || args.includes('--prepare-only');
+  if (queueDrain && dryRun) throw new Error('--queue-drain tidak dapat berjalan dalam DRY RUN.');
   if (!dryRun) {
     const blockedBy = [];
-    if (config.scheduler.enabled !== true) blockedBy.push('scheduler.enabled=false');
+    if (!queueDrain && config.scheduler.enabled !== true) blockedBy.push('scheduler.enabled=false');
     if (config.publish.enabled !== true) blockedBy.push('publish.enabled=false');
     if (blockedBy.length) return reportAutopilotLiveBlocked(config, args, blockedBy);
   }
@@ -2323,6 +2332,12 @@ async function runAutopilot(config, args = []) {
     throw new Error('--only-job hanya menerima ID job valid pada queue-only --once.');
   }
   const permissionGateEnabled = refreshPermissionGateState(config);
+  if (queueDrain && !permissionGateEnabled) {
+    print('\n[QUEUE DRAIN BLOCKED — PERMISSION GATE]');
+    print('Queue Backlog Drain membutuhkan Permission Gate ENABLED.');
+    print('Aktifkan Gate melalui menu 6, pastikan setiap Reel memiliki izin eksplisit, lalu ulangi menu 5 > 12.');
+    return;
+  }
   const pollArgIndex = args.indexOf('--poll-seconds');
   const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
   if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) throw new Error('--poll-seconds harus berupa bilangan bulat 5 sampai 3600.');
@@ -2408,7 +2423,9 @@ async function runAutopilot(config, args = []) {
     }
     return publishDueQueueJobs(config, queue, history, {
       onlyJobId,
-      onAccountSafetyStop: applyAccountSafetyStop
+      onAccountSafetyStop: applyAccountSafetyStop,
+      drainAllQueued: queueDrain,
+      minIntervalMs: DEFAULT_QUEUE_DRAIN_INTERVAL_MS
     });
   };
   const discover = ({ dryRun: prepareOnly }) => {
@@ -2424,7 +2441,9 @@ async function runAutopilot(config, args = []) {
     });
   };
 
-  if (dryRun) {
+  if (queueDrain) {
+    printAutopilotProgress('MODE', 'QUEUE BACKLOG DRAIN LIVE: hanya job QUEUED yang diproses; jadwal asal diabaikan; jeda minimum 5 menit setelah setiap upaya upload selesai; Permission Gate wajib aktif.', config.scheduler.timeZone);
+  } else if (dryRun) {
     printAutopilotProgress('MODE', 'DRY RUN aktif: pencarian, pemeriksaan izin, download, watermark, dan antrean persiapan berjalan; upload Instagram dimatikan.', config.scheduler.timeZone);
   } else {
     printAutopilotProgress('MODE', 'LIVE aktif: pekerjaan queued yang jatuh tempo dapat dikirim ke Instagram.', config.scheduler.timeZone);
