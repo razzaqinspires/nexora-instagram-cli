@@ -236,7 +236,29 @@ function printAutopilotControlStatus(config) {
     print('[AUDIT WARNING] Riwayat pengaman tidak dapat dibaca: ' + safeConsoleText(error.message, 240));
   }
 
-  print('Catatan: catatan ini menunjukkan guard NEXORA lokal, bukan deteksi/blokir dari Instagram.');
+  const accountSafetyPath = assertProjectStoragePath(
+    path.join(ROOT, 'data', 'instagram-account-safety.json'),
+    'instagram-account-safety.json'
+  );
+  try {
+    const accountSafety = loadAccountSafetyState(accountSafetyPath);
+    if (accountSafety.triggeredAt) {
+      const pauseActive = accountSafety.pausedUntil > Date.now();
+      print('[INSTAGRAM SAFETY SIGNAL — LOCAL RECORD] TERCATAT');
+      print('[SIGNAL] category=' + safeConsoleText(accountSafety.category, 32)
+        + ' | source=' + safeConsoleText(accountSafety.source, 32)
+        + ' | at=' + safeConsoleText(accountSafety.triggeredAt, 40));
+      print('[PAUSE STATUS] ' + (pauseActive
+        ? 'ACTIVE until ' + new Date(accountSafety.pausedUntil).toISOString()
+        : 'EXPIRED'));
+    } else {
+      print('[INSTAGRAM SAFETY SIGNAL — LOCAL RECORD] Belum ada sinyal yang dikenali tersimpan di file lokal ini.');
+    }
+  } catch (error) {
+    print('[INSTAGRAM SAFETY STATE WARNING] ' + safeConsoleText(error.message, 240));
+  }
+
+  print('Pemisahan status: LOCAL GUARD HISTORY = percobaan LIVE yang ditahan konfigurasi NEXORA. INSTAGRAM SAFETY SIGNAL = respons rate-limit/challenge/login/session yang pernah dikenali NEXORA. Keduanya bukan bukti formal status penalti akun Instagram.');
 }
 
 function commitAutopilotControlChange(config, nextConfig, details) {
