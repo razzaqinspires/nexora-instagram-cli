@@ -1396,7 +1396,20 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
   }
   let lastUploadFinishedAt = null;
   let accountSafetyStop = null;
+  const queueDrainControlsStillEnabled = () => {
+    if (config.permission?.enabled !== true || config.publish?.enabled !== true) return false;
+    try {
+      const persisted = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+      return persisted.permission?.enabled === true && persisted.publish?.enabled === true;
+    } catch {
+      return false;
+    }
+  };
   for (const job of due) {
+    if (drainAllQueued && !queueDrainControlsStillEnabled()) {
+      print('[QUEUE DRAIN STOP] Permission Gate atau publish tidak lagi aktif pada config lokal; tidak ada upload berikutnya yang dimulai.');
+      break;
+    }
     let rawFile;
     let editedFile;
     try {
@@ -1446,6 +1459,10 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       if (waitMs > 0) {
         printAutopilotProgress('QUEUE DRAIN COOLDOWN', `Upload berikutnya ditahan ${Math.ceil(waitMs / 1000)} detik agar jeda minimum tetap ${Math.ceil(minIntervalMs / 60000)} menit setelah upaya sebelumnya selesai.`, config.scheduler.timeZone);
         await sleep(waitMs);
+      }
+      if (!queueDrainControlsStillEnabled()) {
+        print('[QUEUE DRAIN STOP] Pengaman lokal berubah selama cooldown; tidak ada upload berikutnya yang dimulai.');
+        break;
       }
     }
 
