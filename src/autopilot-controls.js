@@ -121,7 +121,7 @@ export function readAutopilotControlAudit(filePath, limit = 100) {
     throw new Error('File audit Autopilot harus berupa file reguler, bukan symlink.');
   }
 
-  const lines = fs.readFileSync(filePath, 'utf8').split(/\\r?\\n/).filter(Boolean).slice(-limit);
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/).filter(Boolean).slice(-limit);
   const events = [];
   for (const line of lines) {
     try {
