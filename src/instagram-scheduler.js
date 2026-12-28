@@ -86,7 +86,7 @@ export function zonedDateTimeToEpoch(dateKey, time, timeZone = 'Asia/Jakarta') {
 
 function getOccupiedSlots(jobs) {
   const occupied = new Set();
-  for (const job of jobs.filter(item => item?.status !== 'cancelled')) {
+  for (const job of jobs.filter(item => item?.status !== 'cancelled' && item?.backlogDrained !== true)) {
     if (job.slotKey) occupied.add(job.slotKey);
     for (const key of Array.isArray(job.slotHistory) ? job.slotHistory : []) occupied.add(key);
   }
@@ -263,6 +263,9 @@ export function validatePublishingQueue(data, { windowMinutes = 120, slots = ['0
     }
     if (job.manualSchedule !== undefined && typeof job.manualSchedule !== 'boolean') throw new Error(`${label} memiliki penanda manualSchedule yang tidak valid.`);
     if (job.preserveFiles !== undefined && typeof job.preserveFiles !== 'boolean') throw new Error(`${label} memiliki penanda preserveFiles yang tidak valid.`);
+    if (job.backlogDrained !== undefined && typeof job.backlogDrained !== 'boolean') throw new Error(`${label} memiliki penanda backlogDrained yang tidak valid.`);
+    if (job.backlogDrained === true && job.status !== 'published') throw new Error(`${label} hanya boleh menandai backlogDrained setelah upload berstatus published.`);
+    if (job.backlogDrainedAt !== undefined && (typeof job.backlogDrainedAt !== 'string' || !Number.isFinite(Date.parse(job.backlogDrainedAt)))) throw new Error(`${label} memiliki timestamp backlogDrainedAt yang tidak valid.`);
     if (job.manualPublishRequestId !== undefined || job.manualPublishRequestedAt !== undefined) {
       if (typeof job.manualPublishRequestId !== 'string'
         || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(job.manualPublishRequestId)
@@ -306,7 +309,7 @@ export function validatePublishingQueue(data, { windowMinutes = 120, slots = ['0
     if (job.manualSchedule === true && job.slotHistory !== undefined && (!Array.isArray(job.slotHistory) || job.slotHistory.length > 0)) throw new Error(`${label} adalah jadwal manual dan tidak boleh memiliki slotHistory rutin.`);
     if (job.manualSchedule !== true && job.slotHistory !== undefined && !validateSlotHistory(job.slotHistory, configuredSlots)) throw new Error(`${label} memiliki slotHistory yang tidak valid, duplikat, atau menggunakan waktu yang bukan slot resmi.`);
     if (job.slotHistory?.includes(job.slotKey)) throw new Error(`${label} memakai slot saat ini sekaligus sebagai slot riwayat.`);
-    if (job.status !== 'cancelled') {
+    if (job.status !== 'cancelled' && job.backlogDrained !== true) {
       if (slotOwners.has(job.slotKey) || historicalSlotOwners.has(job.slotKey)) throw new Error(`${label} berbenturan dengan slot ${job.slotKey} yang sudah dipakai atau dicatat dalam riwayat.`);
       slotOwners.add(job.slotKey);
       for (const historyKey of job.slotHistory || []) {
