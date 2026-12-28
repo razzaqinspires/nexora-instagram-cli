@@ -1530,6 +1530,10 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         print(`[RETRY] Persiapan/upload gagal sebelum request publikasi dimulai (${job.attempts}/${config.scheduler.maxRetries}). Slot baru: ${job.date} ${job.time} ${job.timeZone}. ${error.message}`);
       }
       savePublishingQueue(queue, config);
+      if (drainAllQueued && job.status === 'needs_review') {
+        print('[QUEUE DRAIN STOP] Hasil upload perlu pemeriksaan manual; batch dihentikan agar tidak melanjutkan publikasi dengan status yang ambigu.');
+        break;
+      }
       continue;
     }
 
@@ -1607,7 +1611,9 @@ async function discoverAndQueue(config, queue, history, {
     : `Siklus dimulai; ${hashtags.length} hashtag aktif; maksimal ${config.discovery.maxAgeDays} hari.`, config.scheduler.timeZone);
   printAutopilotProgress('MODE', dryRun
     ? 'PREPARE-ONLY: unduh dan watermark hanya untuk sumber berizin; publikasi dinonaktifkan.'
-    : 'LIVE: pekerjaan yang sudah disetujui dan jatuh tempo dapat dipublikasikan.', config.scheduler.timeZone);
+    : savedReelsBackfill
+      ? 'SAVED REELS BACKFILL: unduh, watermark, dan masukkan job ke antrean; worker upload tidak dijalankan.'
+      : 'LIVE: pekerjaan yang sudah disetujui dan jatuh tempo dapat dipublikasikan.', config.scheduler.timeZone);
 
   let authenticatedSearch = null;
   if (!savedReelsOnly && !skipHashtagSource) {
