@@ -26,10 +26,6 @@ export function setAutopilotControl(config, key, enabled) {
   if (typeof enabled !== 'boolean') {
     throw new TypeError('Status kontrol harus boolean.');
   }
-  if (enabled && config?.permission?.enabled !== true) {
-    throw new Error('Permission Gate wajib ENABLED sebelum kontrol LIVE dapat diaktifkan.');
-  }
-
   const next = cloneConfig(config);
   if (key === 'scheduler') next.scheduler.enabled = enabled;
   if (key === 'publish') next.publish.enabled = enabled;
@@ -41,10 +37,6 @@ export function setAllAutopilotControls(config, enabled) {
   if (typeof enabled !== 'boolean') {
     throw new TypeError('Status kontrol harus boolean.');
   }
-  if (enabled && config?.permission?.enabled !== true) {
-    throw new Error('Permission Gate wajib ENABLED sebelum seluruh kontrol LIVE dapat diaktifkan.');
-  }
-
   const next = cloneConfig(config);
   next.scheduler.enabled = enabled;
   next.publish.enabled = enabled;
