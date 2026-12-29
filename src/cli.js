@@ -2161,7 +2161,7 @@ async function runSavedReelsBackfill(config) {
     printQueue(queue, config);
     printAutopilotProgress(
       'SAVED REELS BACKFILL COMPLETE',
-      'Selesai menyiapkan semua kandidat dalam batas snapshot. Hanya job QUEUED dengan izin eksplisit yang dapat diproses oleh Queue Backlog Drain; status pending/review tetap ditahan.',
+      'Selesai menyiapkan kandidat dalam batas snapshot. Saat Permission Gate ENABLED, publikasi mensyaratkan izin per-Reel yang valid; saat DISABLED, seluruh pemeriksaan izin/approval Gate dilewati. Validasi media dan Global Account Safety Guard tetap berlaku.',
       config.scheduler.timeZone
     );
     return result;
@@ -3939,12 +3939,16 @@ async function interactiveMenu(config) {
         } else if (sub === '9') {
           action = async () => refreshSavedReels(config);
         } else if (sub === '11') {
-          if (config.permission.enabled !== true) {
-            menuError = 'Backfill diblokir: aktifkan Permission Gate melalui menu 6. DEBUG BYPASS tidak diterima.';
-          } else if (config.publish.enabled !== true || config.download.uploadAfterDownload !== true) {
+          if (config.publish.enabled !== true || config.download.uploadAfterDownload !== true) {
             menuError = 'Aktifkan publish dan auto-upload melalui menu 5 > 10 sebelum backfill Saved Reels.';
           } else {
-            print('[BACKFILL] Mengambil daftar Saved Reels yang sudah ada, termasuk simpanan lama. Kandidat tanpa izin eksplisit tidak akan diunduh atau dimasukkan sebagai job siap upload.');
+            const gateEnabled = refreshPermissionGateState(config);
+            print('[BACKFILL] Mengambil daftar Saved Reels lama. Operasi ini hanya download, watermark, dan queue; tidak memublikasikan.');
+            if (gateEnabled) {
+              print('[PERMISSION GATE] ENABLED: hanya Reel dengan izin valid dan scope lengkap yang akan diproses.');
+            } else {
+              print('[PERMISSION BYPASS] DISABLED: pemeriksaan izin per-Reel dan approval dilewati; bypass dicatat ke audit lokal.');
+            }
             const confirmation = (await rl.question('Backfill menyiapkan download, watermark, dan queue; tidak memublikasikan. Ketik PREPARE BACKFILL: ')).trim();
             if (confirmation === 'PREPARE BACKFILL') {
               action = async () => runAutopilot(config, ['--saved-reels-backfill']);
@@ -3991,22 +3995,22 @@ async function interactiveMenu(config) {
           if (controlChoice === '1') {
             action = async () => printAutopilotControlStatus(config);
           } else if (controlChoice === '2') {
-            if (config.permission.enabled !== true) {
-              menuError = 'Tidak dapat mengaktifkan LIVE: aktifkan Permission Gate terlebih dahulu melalui menu 6.';
+            const gateEnabled = refreshPermissionGateState(config);
+            print(gateEnabled
+              ? '[LIVE ARM] Permission Gate ENABLED: seluruh izin per-Reel tetap wajib saat LIVE.'
+              : '[LIVE ARM] Permission Gate DISABLED: semua pemeriksaan izin/approval dilewati sesuai owner override.');
+            const review = (await rl.question('Pastikan antrean sudah ditinjau sesuai mode Gate saat ini. Ketik QUEUE REVIEWED: ')).trim();
+            const confirmation = review === 'QUEUE REVIEWED'
+              ? (await rl.question('Ini mengaktifkan scheduler, publish, dan auto-upload. Ketik ENABLE LIVE: ')).trim()
+              : '';
+            if (review === 'QUEUE REVIEWED' && confirmation === 'ENABLE LIVE') {
+              const nextConfig = setAllAutopilotControls(config, true);
+              action = async () => commitAutopilotControlChange(config, nextConfig, {
+                type: 'controls_armed',
+                reason: 'manual_control_center_enable_live'
+              });
             } else {
-              const review = (await rl.question('Pastikan seluruh job antrean telah ditinjau dan izin repost valid. Ketik QUEUE REVIEWED: ')).trim();
-              const confirmation = review === 'QUEUE REVIEWED'
-                ? (await rl.question('Ini mengaktifkan scheduler, publish, dan auto-upload. Ketik ENABLE LIVE: ')).trim()
-                : '';
-              if (review === 'QUEUE REVIEWED' && confirmation === 'ENABLE LIVE') {
-                const nextConfig = setAllAutopilotControls(config, true);
-                action = async () => commitAutopilotControlChange(config, nextConfig, {
-                  type: 'controls_armed',
-                  reason: 'manual_control_center_enable_live'
-                });
-              } else {
-                menuError = 'Pengaktifan LIVE dibatalkan; semua pengaman tetap pada status sebelumnya.';
-              }
+              menuError = 'Pengaktifan LIVE dibatalkan; semua pengaman tetap pada status sebelumnya.';
             }
           } else if (['3', '4', '5', '7', '8', '9'].includes(controlChoice)) {
             const map = {
@@ -4018,21 +4022,17 @@ async function interactiveMenu(config) {
               '9': { key: 'uploadAfterDownload', enabled: false, token: 'DISABLE AUTO-UPLOAD' }
             };
             const selected = map[controlChoice];
-            if (selected.enabled && config.permission.enabled !== true) {
-              menuError = 'Tidak dapat mengaktifkan kontrol LIVE: Permission Gate harus ENABLED melalui menu 6.';
+            const confirmation = (await rl.question('Konfirmasi perubahan ' + selected.key + '. Ketik ' + selected.token + ': ')).trim();
+            if (confirmation === selected.token) {
+              const nextConfig = setAutopilotControl(config, selected.key, selected.enabled);
+              action = async () => commitAutopilotControlChange(config, nextConfig, {
+                type: 'control_changed',
+                setting: selected.key,
+                enabled: selected.enabled,
+                reason: 'manual_control_center'
+              });
             } else {
-              const confirmation = (await rl.question('Konfirmasi perubahan ' + selected.key + '. Ketik ' + selected.token + ': ')).trim();
-              if (confirmation === selected.token) {
-                const nextConfig = setAutopilotControl(config, selected.key, selected.enabled);
-                action = async () => commitAutopilotControlChange(config, nextConfig, {
-                  type: 'control_changed',
-                  setting: selected.key,
-                  enabled: selected.enabled,
-                  reason: 'manual_control_center'
-                });
-              } else {
-                menuError = 'Perubahan kontrol dibatalkan; konfigurasi tidak berubah.';
-              }
+              menuError = 'Perubahan kontrol dibatalkan; konfigurasi tidak berubah.';
             }
           } else if (controlChoice === '6') {
             const confirmation = (await rl.question('Scheduler, publish, dan auto-upload akan dimatikan. Ketik DISABLE LIVE: ')).trim();
