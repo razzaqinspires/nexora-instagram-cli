@@ -393,3 +393,24 @@ test('formats non-hashtag source labels without inventing hashtag metadata', () 
   assert.deepEqual(getQueueAttribution(candidate), { source: 'saved_reels' });
   assert.equal(getQueueAttributionLabel(candidate), 'Saved Reels');
 });
+
+
+test('queue validator accepts valid migrated backlog and pre-slot metadata', () => {
+  const job = validQueueJob({
+    backlogOriginalSlotKey: '2026-12-25@09:00',
+    backlogOriginalSlotAt: zonedDateTimeToEpoch('2026-12-25', '09:00', 'Asia/Jakarta'),
+    backlogRecoveryStatus: 'pending',
+    backlogNextAttemptAt: '2026-12-29T08:00:00.000Z',
+    preparationCycleKey: '2026-12-30@09:00'
+  });
+  assert.equal(validatePublishingQueue({ jobs: [job] }, options).jobs[0].backlogRecoveryStatus, 'pending');
+});
+
+test('queue validator rejects inconsistent migrated backlog metadata', () => {
+  const job = validQueueJob({
+    backlogOriginalSlotKey: '2026-12-25@09:00',
+    backlogOriginalSlotAt: zonedDateTimeToEpoch('2026-12-25', '12:00', 'Asia/Jakarta'),
+    backlogRecoveryStatus: 'pending'
+  });
+  assert.throws(() => validatePublishingQueue({ jobs: [job] }, options), /slot backlog/i);
+});
