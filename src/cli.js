@@ -25,6 +25,9 @@ import {
 import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers, searchInstagramHashtagReels, listInstagramSavedReels } from './instagram-media.js';
 import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
 import { DEFAULT_DAILY_PUBLISH_LIMIT, getDailyPublishingQuota } from './instagram-publishing-quota.js';
+import { migrateLegacyBacklogJobs, getBacklogOriginalSlotAt } from './instagram-backlog-recovery.js';
+import { reconcilePublishingQueue } from './instagram-queue-reconciliation.js';
+import { createPreparationState, validatePreparationState, getDuePreparationSlot, upsertPreparationCycle } from './instagram-preparation-scheduler.js';
 import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
@@ -1148,6 +1151,45 @@ function saveDiscoveryHistory(history) {
   writeJsonAtomically(history.file, { uploaded, updatedAt: new Date().toISOString() });
 }
 
+function loadPreparationState(config) {
+  const relative = config.scheduler.preparationStateFile || './data/preparation-cycles.json';
+  const file = assertProjectStoragePath(resolveFromRoot(relative), 'scheduler.preparationStateFile');
+  if (!fs.existsSync(file)) return { file, data: createPreparationState() };
+  let parsed;
+  try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (error) {
+    throw new Error(`Preparation state rusak/tidak dapat dibaca (${file}); file tidak dihapus. Autopilot dihentikan agar slot tidak diproses berulang. Detail: ${error.message}`);
+  }
+  try { return { file, data: validatePreparationState(parsed) }; }
+  catch (error) { throw new Error(`Preparation state tidak valid (${file}); file tidak diubah. Detail: ${error.message}`); }
+}
+
+function savePreparationState(preparation) {
+  assertProjectStoragePath(preparation.file, 'scheduler.preparationStateFile');
+  writeJsonAtomically(preparation.file, preparation.data);
+}
+
+function reconcileAndMigrateQueue(queue, history, config, phase = 'runtime') {
+  const priorHistory = [...(history.data.uploaded || [])];
+  const reconciled = reconcilePublishingQueue(queue.data.jobs, priorHistory);
+  queue.data.jobs = reconciled.jobs;
+  history.data.uploaded = reconciled.uploadedUrls;
+  if (reconciled.changed) savePublishingQueue(queue, config);
+  if (history.data.uploaded.length !== priorHistory.length
+    || history.data.uploaded.some((url, index) => url !== priorHistory[index])) {
+    saveDiscoveryHistory(history);
+  }
+  const migrated = migrateLegacyBacklogJobs(queue.data.jobs, {
+    windowMinutes: config.scheduler.windowMinutes
+  });
+  if (migrated.migrated) savePublishingQueue(queue, config);
+  if (reconciled.publishedFromHistory || reconciled.restoredHistoryFromQueue
+    || reconciled.unresolvedAmbiguous || migrated.migrated) {
+    print(`[QUEUE RECONCILIATION] phase=${phase} history→published=${reconciled.publishedFromHistory} queue→history=${reconciled.restoredHistoryFromQueue} ambiguous-held=${reconciled.unresolvedAmbiguous} legacy-backlog-migrated=${migrated.migrated}.`);
+  }
+  return { reconciliation: reconciled, migrated: migrated.migrated };
+}
+
 function loadSavedReelsWatchState(config) {
   const file = assertProjectStoragePath(resolveFromRoot(config.discovery.savedReels.watchStateFile), 'discovery.savedReels.watchStateFile');
   if (!fs.existsSync(file)) return { file, data: createSavedReelsWatchState() };
@@ -1202,13 +1244,33 @@ function relativeProjectPath(file) {
   return path.relative(ROOT, file).split(path.sep).join('/');
 }
 
-function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption, { status = 'queued' } = {}) {
-  const existing = queue.data.jobs.filter(job => job.status !== 'cancelled');
-  const slot = scheduleNextSlot(Date.now(), existing, {
-    timeZone: config.scheduler.timeZone,
-    slots: config.scheduler.slots,
-    windowMinutes: config.scheduler.windowMinutes
-  });
+function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption, { status = 'queued', targetSlot = null } = {}) {
+  const existing = queue.data.jobs.filter(job => job.status !== 'cancelled' && job.backlogDrained !== true);
+  let slot;
+  if (targetSlot) {
+    if (existing.some(job => job.slotKey === targetSlot.slotKey || job.slotHistory?.includes(targetSlot.slotKey))) {
+      throw new Error(`Slot persiapan ${targetSlot.slotKey} sudah digunakan atau tercatat dalam riwayat job lain.`);
+    }
+    const expectedSlotAt = zonedDateTimeToEpoch(targetSlot.date, targetSlot.time, targetSlot.timeZone || config.scheduler.timeZone);
+    if (expectedSlotAt !== targetSlot.slotAt || targetSlot.slotKey !== `${targetSlot.date}@${targetSlot.time}`) {
+      throw new Error('Target slot persiapan tidak konsisten dengan tanggal, waktu, atau zona waktu.');
+    }
+    slot = {
+      date: targetSlot.date,
+      time: targetSlot.time,
+      slotKey: targetSlot.slotKey,
+      slotAt: targetSlot.slotAt,
+      scheduledAt: targetSlot.slotAt,
+      timeZone: targetSlot.timeZone || config.scheduler.timeZone,
+      lateStart: false
+    };
+  } else {
+    slot = scheduleNextSlot(Date.now(), existing, {
+      timeZone: config.scheduler.timeZone,
+      slots: config.scheduler.slots,
+      windowMinutes: config.scheduler.windowMinutes
+    });
+  }
   const job = {
     id: randomUUID(),
     url: candidate.url,
@@ -1221,6 +1283,7 @@ function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption
     status,
     attempts: 0,
     createdAt: new Date().toISOString(),
+    ...(targetSlot ? { preparationCycleKey: targetSlot.slotKey } : {}),
     ...slot
   };
   queue.data.jobs.push(job);
@@ -1424,7 +1487,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       return false;
     }
   };
-  for (const job of due) {
+  for (const [dueIndex, job] of due.entries()) {
     let dailyQuota;
     try {
       dailyQuota = getDailyPublishingQuota({
@@ -1528,9 +1591,17 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         print
       });
       lastUploadFinishedAt = Date.now();
+      if (backlogDrain && due[dueIndex + 1]?.status === 'queued') {
+        due[dueIndex + 1].backlogNextAttemptAt = new Date(lastUploadFinishedAt + minIntervalMs).toISOString();
+      }
       uploadConfirmed = true;
     } catch (error) {
-      if (backlogDrain) lastUploadFinishedAt = Date.now();
+      if (backlogDrain && error.code !== 'DAILY_PUBLISH_LIMIT_REACHED') {
+        lastUploadFinishedAt = Date.now();
+        if (due[dueIndex + 1]?.status === 'queued') {
+          due[dueIndex + 1].backlogNextAttemptAt = new Date(lastUploadFinishedAt + minIntervalMs).toISOString();
+        }
+      }
       if (error.code === 'DAILY_PUBLISH_LIMIT_REACHED') {
         job.status = 'queued';
         job.lastError = error.message;
@@ -1584,7 +1655,11 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         print(`[RETRY] Persiapan/upload gagal sebelum request publikasi dimulai (${job.attempts}/${config.scheduler.maxRetries}). Slot baru: ${job.date} ${job.time} ${job.timeZone}. ${error.message}`);
       }
       savePublishingQueue(queue, config);
+      if (backlogDrain && job.status === 'queued' && lastUploadFinishedAt !== null) {
+        job.backlogNextAttemptAt = new Date(lastUploadFinishedAt + minIntervalMs).toISOString();
+      }
       if (backlogDrain && job.status === 'needs_review') {
+        job.backlogRecoveryStatus = 'needs_review';
         print('[QUEUE DRAIN STOP] Hasil upload perlu pemeriksaan manual; batch dihentikan agar tidak melanjutkan publikasi dengan status yang ambigu.');
         break;
       }
@@ -1597,6 +1672,8 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       if (backlogDrain) {
         job.backlogDrained = true;
         job.backlogDrainedAt = job.publishedAt;
+        job.backlogRecoveryStatus = 'published';
+        delete job.backlogNextAttemptAt;
       }
       job.lastError = '';
       history.data.uploaded = [...(history.data.uploaded || []), job.url];
@@ -1637,6 +1714,7 @@ async function discoverAndQueue(config, queue, history, {
   savedReelsOverride = null,
   includeSavedReels = true,
   maxCandidatesOverride = null,
+  targetSlot = null,
   onAccountSafetyStop = null
 } = {}) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
@@ -1995,12 +2073,13 @@ async function discoverAndQueue(config, queue, history, {
       }
       const sourceHashtags = Array.isArray(result.hashtags) ? result.hashtags.length : 0;
       printAutopilotProgress('CAPTION', `Metadata caption diambil; ${sourceHashtags} hashtag sumber ditemukan.`, config.scheduler.timeZone);
-      for (const [videoIndex, rawFile] of videos.entries()) {
+      const videosToQueue = targetSlot ? videos.slice(0, 1) : videos;
+      for (const [videoIndex, rawFile] of videosToQueue.entries()) {
         printAutopilotProgress('WATERMARK', `Memproses watermark XARVIONEX untuk file ${videoIndex + 1}/${videos.length}.`, config.scheduler.timeZone);
         const editedFile = await renderXarvionexWatermark(rawFile, config, ROOT, { print });
         printAutopilotProgress('WATERMARK', `Selesai: ${path.basename(editedFile)}.`, config.scheduler.timeZone);
         const status = getDiscoveryQueueStatus({ dryRun });
-        const job = scheduleQueueJob(queue, config, item, rawFile, editedFile, result.caption || '', { status });
+        const job = scheduleQueueJob(queue, config, item, rawFile, editedFile, result.caption || '', { status, targetSlot });
         queuedCount += 1;
         savedItemQueued = true;
         printAutopilotProgress('QUEUE', `Job ${job.id} tersimpan dengan status ${job.status.toUpperCase()} pada ${job.date} ${job.time} ${job.timeZone}.`, config.scheduler.timeZone);
@@ -2231,11 +2310,12 @@ function printQueue(queue, config) {
   const now = Date.now();
   for (const job of jobs) {
     const safeTitle = safeConsoleText(job.title || job.url);
-    const missed = job.status === 'queued' && Number.isSafeInteger(job.slotAt)
-      && now >= job.slotAt + config.scheduler.windowMinutes * 60_000;
-    const status = missed ? (job.manualSchedule ? 'MISSED→REVIEW' : 'MISSED→MOVE') : job.status.toUpperCase();
+    const originalBacklogAt = job.status === 'queued' ? getBacklogOriginalSlotAt(job) : null;
+    const missed = job.status === 'queued' && Number.isSafeInteger(originalBacklogAt)
+      && now >= originalBacklogAt + config.scheduler.windowMinutes * 60_000;
+    const status = missed ? (job.manualSchedule ? 'MISSED→REVIEW' : 'BACKLOG') : job.status.toUpperCase();
     print(`${status.padEnd(16)} ${job.date} ${job.time} ${job.timeZone || config.scheduler.timeZone} · ${safeConsoleText(job.hashtag, 60)} · ${safeTitle} · ID ${job.id}`);
-    if (missed) print(job.manualSchedule ? '  Jadwal manual sudah terlewat; tidak akan dipindahkan otomatis.' : '  Slot asal sudah lewat; akan dipindahkan ke slot kosong berikutnya saat autopilot dijalankan.');
+    if (missed) print(job.manualSchedule ? '  Jadwal manual sudah terlewat; perlu pemeriksaan manual.' : '  Slot asli sudah terlewat; job dipertahankan sebagai backlog dan diproses FIFO saat Autopilot LIVE aktif.');
     if (job.status === 'needs_review' && job.lastError) print(`  Perlu pemeriksaan: ${safeConsoleText(job.lastError, 400)}`);
   }
   const local = getZonedParts(now, config.scheduler.timeZone);
@@ -2449,7 +2529,8 @@ async function runAutopilot(config, args = []) {
   const lockFile = acquireAutopilotLock(config);
   let queue;
   let history;
-  let savedReelsWatcher = null;
+  let preparation = null;
+  const continuousPreparation = !once && !queueOnly && !queueDrain;
   const accountSafetyStatePath = assertProjectStoragePath(path.join(ROOT, 'data', 'instagram-account-safety.json'), 'accountSafetyState');
   let accountSafetyState = createAccountSafetyState();
   let savedReelsWatchNextAt = 0;
@@ -2459,11 +2540,8 @@ async function runAutopilot(config, args = []) {
     accountSafetyState = loadAccountSafetyState(accountSafetyStatePath);
     queue = loadPublishingQueue(config);
     history = loadDiscoveryHistory(config);
-    if (!once && !dryRun && !queueOnly
-      && config.discovery.savedReels.enabled === true
-      && config.discovery.savedReels.watchEnabled === true) {
-      savedReelsWatcher = loadSavedReelsWatchState(config);
-    }
+    reconcileAndMigrateQueue(queue, history, config, 'startup');
+    if (continuousPreparation) preparation = loadPreparationState(config);
     recoverInterruptedUploads(queue, config);
     if (!dryRun && !permissionGateEnabled) releasePendingApprovalJobsForBypass(queue, config);
   } catch (error) {
@@ -2584,107 +2662,106 @@ async function runAutopilot(config, args = []) {
   const stop = () => { stopping = true; print('\n[STOP] Menyelesaikan langkah aktif. Antrean tersimpan.'); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  let lastScan = queueOnly ? Date.now() : 0;
   try {
-    // Missed scheduled jobs are drained by the first continuous Autopilot
-    // publication phase before routine slot reconciliation can move them.
-    const savedWatchEnabled = Boolean(savedReelsWatcher);
-    const savedWatchIntervalMs = config.discovery.savedReels.watchIntervalSeconds * 1000;
-    print(`\n[AUTOPILOT] Berjalan terus-menerus. ${dryRun ? 'Mode DRY RUN: upload dimatikan.' : queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan hashtag setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
-    if (savedWatchEnabled) {
-      print(`[SAVED REELS WATCH] AKTIF · polling independen setiap ${config.discovery.savedReels.watchIntervalSeconds} detik; tidak menunggu hashtag berhasil · baseline di ${path.relative(ROOT, savedReelsWatcher.file)}. Backfill Reel lama tersedia lewat menu 5 > 11.`);
+    print(`\n[AUTOPILOT] Berjalan terus-menerus. ${dryRun ? 'Mode DRY RUN: upload dimatikan.' : queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Persiapan konten dilakukan 3 jam sebelum setiap slot posting.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
+    if (continuousPreparation) {
+      const leadMinutes = config.scheduler.prepareLeadMinutes ?? 180;
+      print(`[PRE-SLOT PREPARATION] AKTIF · H-${Math.floor(leadMinutes / 60)} jam; hashtag + Reels + metadata + download + watermark; Saved Reels ikut diperiksa bila diaktifkan.`);
+      print('[PRE-SLOT WINDOWS] 09:00 → 06:00 · 12:00 → 09:00 · 18:00 → 15:00 Asia/Jakarta (mengikuti zona waktu scheduler).');
     }
-    print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} posting per hari.`);
-    if (continuousAutopilot) print('[AUTOPILOT BACKLOG] Pemeriksaan job QUEUED yang melewati jendela slot berjalan otomatis sebelum discovery; setiap upaya upload backlog dipisahkan jeda minimum 5 menit.');
+    print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} slot normal per hari; batas publikasi global ${config.scheduler.dailyPublishLimit ?? DEFAULT_DAILY_PUBLISH_LIMIT} per hari.`);
+    if (continuousAutopilot) print('[AUTOPILOT BACKLOG] Job backlog lama direkonsiliasi dari slotHistory lalu dicoba lebih dahulu; jeda minimum 5 menit setelah setiap percobaan upload selesai.');
     print(`[WINDOW] Setiap slot aktif ${config.scheduler.windowMinutes} menit sejak jam slot; slot yang jendelanya tutup tidak akan dipakai ulang hari itu.`);
-    if (dryRun) print('[DRY RUN] Antrean yang sudah ada tidak dipublikasikan atau dijadwalkan ulang. Job discovery baru disimpan sebagai pending_approval.');
+    if (dryRun) print('[DRY RUN] Tidak ada upload Instagram. Siklus H-3 hanya menyiapkan media dan job pending_approval.');
     const localNow = Date.now();
     const localParts = getZonedParts(localNow, config.scheduler.timeZone);
     print(`[LOCAL TIME] ${localParts.date} ${localParts.time} ${config.scheduler.timeZone}`);
     for (const slot of inspectDailySlots(localNow, queue.data.jobs, config.scheduler)) {
       const end = getZonedParts(slot.slotEnd, config.scheduler.timeZone).time;
-      const detail = slot.status === 'expired' ? 'lewat — dilewati' : slot.status === 'reserved' ? 'sudah terisi — tidak dipakai ulang' : slot.status === 'active' ? `aktif sampai ${end} — dapat dipakai sekarang` : 'belum tiba — menunggu';
+      const detail = slot.status === 'expired' ? 'lewat — backlog dipertahankan, bukan dihapus'
+        : slot.status === 'reserved' ? 'sudah terisi — tidak dipakai ulang'
+        : slot.status === 'active' ? `aktif sampai ${end} — dapat dipakai sekarang`
+        : 'belum tiba — menunggu';
       print(`[SLOT CHECK] ${slot.time}: ${detail}.`);
     }
     while (!stopping && !safetyStatePersistenceFailed) {
       queue = loadPublishingQueue(config);
       history = loadDiscoveryHistory(config);
+      reconcileAndMigrateQueue(queue, history, config, 'continuous');
       if (stopping) break;
       const now = Date.now();
       const safetyRemainingMs = Math.max(0, accountSafetyState.pausedUntil - now);
-      const shouldScan = !queueOnly
-        && !safetyStatePersistenceFailed
-        && safetyRemainingMs === 0
-        && now - lastScan >= config.scheduler.scanIntervalMinutes * 60_000;
-      const shouldWatchSavedReels = savedWatchEnabled
-        && safetyRemainingMs === 0
-        && shouldRunSavedReelsWatcher({
-          watchEnabled: savedWatchEnabled,
-          now,
-          nextAllowedAt: savedReelsWatchNextAt
-        });
-      const iterationDiscovery = shouldScan || shouldWatchSavedReels
+      const preparationSlot = continuousPreparation && preparation && safetyRemainingMs === 0
+        ? getDuePreparationSlot(now, {
+            timeZone: config.scheduler.timeZone,
+            slots: config.scheduler.slots,
+            leadMinutes: config.scheduler.prepareLeadMinutes ?? 180,
+            state: preparation.data,
+            jobs: queue.data.jobs
+          })
+        : null;
+      const iterationDiscovery = preparationSlot
         ? async options => {
-            let discoveryResult = null;
-            let sharedPipelineError = null;
-
-            if (shouldScan) {
-              try {
-                discoveryResult = await discoverAndQueue(config, queue, history, {
-                  ...options,
-                  includeSavedReels: false,
-                  onAccountSafetyStop: applyAccountSafetyStop
-                });
-              } catch (error) {
-                sharedPipelineError = error;
-                print(`[WARN] Prasyarat hashtag discovery gagal: ${safeConsoleText(error.message, 500)}. Saved Reels watcher tetap berjalan secara independen.`);
-              }
-              lastScan = Date.now();
+            if (preparationSlot.existingJob) {
+              upsertPreparationCycle(preparation.data, preparationSlot, {
+                status: 'skipped_existing',
+                now: Date.now(),
+                jobId: preparationSlot.existingJob.id,
+                reason: 'slot_already_reserved'
+              });
+              savePreparationState(preparation);
+              printAutopilotProgress('PRE-SLOT SKIP', `${preparationSlot.slotKey} sudah memiliki job ${preparationSlot.existingJob.id.slice(0, 8)}; tidak mencari atau menambah duplikat.`, config.scheduler.timeZone);
+              return 0;
             }
 
-            if (discoveryResult?.accountSafetyStop || Date.now() < accountSafetyState.pausedUntil) {
-              savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
-              return discoveryResult || { accountSafetyStop: true, source: 'shared_account_guard' };
-            }
-
-            if (shouldWatchSavedReels) {
-              if (sharedPipelineError) {
-                printAutopilotProgress('SAVED REELS WATCH', 'Hashtag discovery mengalami kegagalan lokal; pemeriksaan Saved Reels tetap dicoba secara terpisah.', config.scheduler.timeZone);
+            upsertPreparationCycle(preparation.data, preparationSlot, { status: 'running', now: Date.now() });
+            savePreparationState(preparation);
+            printAutopilotProgress('PRE-SLOT START', `Memulai persiapan H-3 untuk slot ${preparationSlot.slotKey}; target hanya satu job pada slot ini.`, config.scheduler.timeZone);
+            try {
+              const result = await discoverAndQueue(config, queue, history, {
+                ...options,
+                dryRun,
+                includeSavedReels: config.discovery.savedReels.enabled === true && config.discovery.savedReels.watchEnabled !== false,
+                maxCandidatesOverride: 1,
+                targetSlot: preparationSlot,
+                onAccountSafetyStop: applyAccountSafetyStop
+              });
+              if (result?.accountSafetyStop || Date.now() < accountSafetyState.pausedUntil) {
+                printAutopilotProgress('PRE-SLOT HOLD', `${preparationSlot.slotKey} dihentikan oleh Global Account Safety Guard; siklus tetap running agar dapat dilanjutkan sebelum slot.`, config.scheduler.timeZone);
+                return result || { accountSafetyStop: true, source: 'preparation_account_guard' };
               }
-              const watchCycle = await runIndependentInstagramSource(
-                'saved_reels_cycle',
-                () => pollSavedReelsWatch(config, queue, history, savedReelsWatcher, {
-                  onAccountSafetyStop: applyAccountSafetyStop
-                }),
-                { onAccountSafetyStop: applyAccountSafetyStop }
+              const preparedJob = queue.data.jobs.find(job =>
+                job.slotKey === preparationSlot.slotKey
+                && job.preparationCycleKey === preparationSlot.slotKey
+                && job.status !== 'cancelled'
               );
-
-              if (watchCycle.status === 'account_safety_stop') {
-                savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
-                printAutopilotProgress('GLOBAL ACCOUNT SAFETY PAUSE', `Saved Reels cycle memicu ${watchCycle.safety.category}; hashtag dan publisher ditahan.`, config.scheduler.timeZone);
-                return { accountSafetyStop: true, source: 'saved_reels_cycle', safety: watchCycle.safety };
+              upsertPreparationCycle(preparation.data, preparationSlot, {
+                status: preparedJob ? 'prepared' : 'empty',
+                now: Date.now(),
+                jobId: preparedJob?.id,
+                reason: preparedJob ? 'media_prepared_and_queued' : 'no_eligible_candidate'
+              });
+              savePreparationState(preparation);
+              printAutopilotProgress('PRE-SLOT COMPLETE', preparedJob
+                ? `Job ${preparedJob.id.slice(0, 8)} siap untuk slot ${preparationSlot.slotKey}; tidak dipublikasikan sebelum waktu jadwal.`
+                : `Tidak ada kandidat valid untuk ${preparationSlot.slotKey}; slot dibiarkan kosong tanpa publikasi paksa.`, config.scheduler.timeZone);
+              return result;
+            } catch (error) {
+              const safety = classifyInstagramAccountSafetyError(error);
+              if (safety.scope !== 'source') {
+                applyAccountSafetyStop(safety, 'pre_slot_preparation');
+                printAutopilotProgress('PRE-SLOT HOLD', `${preparationSlot.slotKey} ditahan oleh Global Account Safety Guard (${safety.category}).`, config.scheduler.timeZone);
+                return { accountSafetyStop: true, source: 'pre_slot_preparation', safety };
               }
-
-              if (watchCycle.status === 'source_error') {
-                const retryDelayMs = getSavedReelsWatchDelayMs(watchCycle.error, config.discovery.savedReels.watchIntervalSeconds);
-                savedReelsWatchNextAt = Date.now() + retryDelayMs;
-                printAutopilotProgress('SAVED REELS WATCH RETRY', `Kegagalan lokal pada pemrosesan Saved Reels; item belum diakui. Pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik: ${safeConsoleText(watchCycle.error.message, 400)}`, config.scheduler.timeZone);
-              } else {
-                const watcherResult = watchCycle.value;
-                if (watcherResult.accountSafetyStop || Date.now() < accountSafetyState.pausedUntil) {
-                  savedReelsWatchNextAt = Math.max(savedReelsWatchNextAt, accountSafetyState.pausedUntil);
-                  return watcherResult;
-                }
-                if (watcherResult.sourceError) {
-                  const retryDelayMs = getSavedReelsWatchDelayMs(watcherResult.error, config.discovery.savedReels.watchIntervalSeconds);
-                  savedReelsWatchNextAt = Date.now() + retryDelayMs;
-                  printAutopilotProgress('SAVED REELS WATCH RETRY', `Kegagalan lokal pada daftar Saved Reels; sumber hashtag tetap aktif. Pemeriksaan berikutnya dalam ${Math.ceil(retryDelayMs / 1000)} detik.`, config.scheduler.timeZone);
-                } else {
-                  savedReelsWatchNextAt = Date.now() + savedWatchIntervalMs;
-                }
-              }
+              upsertPreparationCycle(preparation.data, preparationSlot, {
+                status: 'failed',
+                now: Date.now(),
+                reason: safeConsoleText(error.message, 240)
+              });
+              savePreparationState(preparation);
+              printAutopilotProgress('PRE-SLOT ERROR', `${preparationSlot.slotKey}: ${safeConsoleText(error.message, 400)}. Siklus slot ini tidak diulang otomatis.`, config.scheduler.timeZone);
+              return { preparationError: error.message };
             }
-            return discoveryResult;
           }
         : null;
       await runAutopilotIteration({
@@ -2694,15 +2771,12 @@ async function runAutopilot(config, args = []) {
       });
       if (!stopping) {
         const remainingSafetyMs = Math.max(0, accountSafetyState.pausedUntil - Date.now());
-        const scanRemainingMs = Math.max(0, config.scheduler.scanIntervalMinutes * 60_000 - (Date.now() - lastScan));
         const scanWait = queueOnly
           ? 'nonaktif'
           : remainingSafetyMs > 0
             ? `ditahan Global Safety Guard ${Math.ceil(remainingSafetyMs / 1000)} detik lagi`
-            : `sekitar ${Math.ceil(scanRemainingMs / 60_000)} menit lagi`;
-        const watchRemainingMs = Math.max(0, savedReelsWatchNextAt - Date.now());
-        const watchWait = savedWatchEnabled ? `Saved Reels ${Math.ceil(watchRemainingMs / 1000)} detik lagi` : 'Saved Reels watcher nonaktif';
-        printAutopilotProgress('HEARTBEAT', `Proses aktif; polling antrean berikutnya ${pollSeconds} detik; discovery hashtag ${scanWait}; ${watchWait}.`, config.scheduler.timeZone);
+            : 'menunggu jendela persiapan H-3 untuk slot berikutnya';
+        printAutopilotProgress('HEARTBEAT', `Proses aktif; polling antrean berikutnya ${pollSeconds} detik; persiapan konten ${scanWait}; Saved Reels diperiksa di dalam siklus H-3, bukan polling 60 detik.`, config.scheduler.timeZone);
         await sleep(pollSeconds * 1000);
       }
     }

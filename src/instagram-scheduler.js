@@ -176,7 +176,7 @@ export function rescheduleMissedJobs(jobs = [], now = Date.now(), options = {}) 
   const updated = jobs.map(job => ({ ...job }));
   const window = (options.windowMinutes ?? 120) * 60_000;
   for (const job of updated) {
-    if (job.status !== 'queued') continue;
+    if (job.status !== 'queued' || job.backlogRecoveryStatus === 'pending') continue;
     const manualRequestAt = Date.parse(job.manualPublishRequestedAt || '');
     if (typeof job.manualPublishRequestId === 'string' && Number.isFinite(manualRequestAt) && manualRequestAt <= now) {
       continue; // An explicit manual request takes precedence over routine missed-slot reconciliation.
@@ -266,6 +266,25 @@ export function validatePublishingQueue(data, { windowMinutes = 120, slots = ['0
     if (job.backlogDrained !== undefined && typeof job.backlogDrained !== 'boolean') throw new Error(`${label} memiliki penanda backlogDrained yang tidak valid.`);
     if (job.backlogDrained === true && job.status !== 'published') throw new Error(`${label} hanya boleh menandai backlogDrained setelah upload berstatus published.`);
     if (job.backlogDrainedAt !== undefined && (typeof job.backlogDrainedAt !== 'string' || !Number.isFinite(Date.parse(job.backlogDrainedAt)))) throw new Error(`${label} memiliki timestamp backlogDrainedAt yang tidak valid.`);
+    if (job.backlogOriginalSlotKey !== undefined || job.backlogOriginalSlotAt !== undefined) {
+      if (typeof job.backlogOriginalSlotKey !== 'string'
+        || !/^\d{4}-\d{2}-\d{2}@([01]\d|2[0-3]):[0-5]\d$/.test(job.backlogOriginalSlotKey)
+        || !isValidDateKey(job.backlogOriginalSlotKey.slice(0, 10))
+        || !Number.isSafeInteger(job.backlogOriginalSlotAt)) {
+        throw new Error(`${label} memiliki metadata slot backlog asal yang tidak valid.`);
+      }
+      const originalExpected = zonedDateTimeToEpoch(job.backlogOriginalSlotKey.slice(0, 10), job.backlogOriginalSlotKey.slice(11), job.timeZone);
+      if (Math.abs(originalExpected - job.backlogOriginalSlotAt) > 1000) throw new Error(`${label} memiliki timestamp slot backlog yang tidak cocok dengan zona waktunya.`);
+    }
+    if (job.backlogRecoveryStatus !== undefined && !['pending', 'needs_review', 'published'].includes(job.backlogRecoveryStatus)) {
+      throw new Error(`${label} memiliki status backlogRecoveryStatus yang tidak dikenal.`);
+    }
+    if (job.backlogNextAttemptAt !== undefined && (typeof job.backlogNextAttemptAt !== 'string' || !Number.isFinite(Date.parse(job.backlogNextAttemptAt)))) {
+      throw new Error(`${label} memiliki timestamp backlogNextAttemptAt yang tidak valid.`);
+    }
+    if (job.preparationCycleKey !== undefined && (typeof job.preparationCycleKey !== 'string' || job.preparationCycleKey !== job.slotKey)) {
+      throw new Error(`${label} memiliki preparationCycleKey yang tidak cocok dengan slot target.`);
+    }
     if (job.manualPublishRequestId !== undefined || job.manualPublishRequestedAt !== undefined) {
       if (typeof job.manualPublishRequestId !== 'string'
         || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(job.manualPublishRequestId)
