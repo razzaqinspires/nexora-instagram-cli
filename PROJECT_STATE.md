@@ -2345,3 +2345,55 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - DISABLED = semua pemeriksaan milik Permission Gate dilewati di seluruh workflow CLI. Jangan meminta pengguna mengaktifkan Gate untuk melewati aturan Gate.
 - ENABLED = seluruh pemeriksaan izin per-Reel dan approval milik Gate wajib diberlakukan secara ketat.
 - Kontrol operasional yang bukan bagian dari Permission Gate tetap terpisah dan tidak boleh digunakan sebagai alasan untuk mengaktifkan Gate.
+
+
+## 29 Desember 2026 — Verifikasi final bypass Permission Gate global
+
+### Status Git dan merge
+- PR #23 `fix: make Permission Gate OFF bypass global across CLI` telah merged ke `main`.
+- Commit merge/main kode: `e90e14b335fb4a6ba01207b27aa1e94ec65213e6`.
+- Branch utama untuk pengguna: `main`.
+- PR #22 sebelumnya tetap menjadi perubahan Queue Backlog Drain yang sudah terintegrasi; PR #23 melengkapi bypass pada seluruh workflow CLI.
+
+### Cakupan final yang terverifikasi di source
+- Gate DISABLED melewati pemeriksaan izin per-Reel, evidence, reuse scope, approval/konfirmasi antrean, dan seluruh blokir workflow yang dimiliki Permission Gate.
+- Queue add langsung membuat job QUEUED saat Gate OFF.
+- Legacy pending_approval dilepas menjadi QUEUED ketika Autopilot LIVE berjalan dengan Gate OFF.
+- Queue Backlog Drain, direct download auto-upload, Saved Reels Backfill, dan pengaktifan scheduler/publish/auto-upload tidak lagi mensyaratkan Gate ON.
+- Gate ENABLED tetap menjalankan pemeriksaan izin secara ketat.
+- Kontrol di luar Gate tetap berlaku: publish.enabled, konfigurasi auto-upload, validasi URL/path/file/media, queue integrity, session, lock, hasil upload ambigu, cooldown, dan Global Account Safety Guard.
+
+### File final perubahan PR #23
+- `src/cli.js`
+- `src/autopilot-controls.js`
+- `tests/autopilot-controls.test.js`
+- `tests/instagram-autopilot-backlog-wiring.test.js`
+- `tests/instagram-permission-toggle.integration.test.js`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Hasil CI
+- PR CI run #300 (`52471563560`) pada head `e0b37de792a11b9df5437efc282d220d0fa37d76`: SUCCESS, seluruh lima job lulus.
+- Post-merge main CI run #301 (`52471673722`) pada merge commit `e90e14b335fb4a6ba01207b27aa1e94ec65213e6`: SUCCESS, seluruh lima job lulus.
+- Node.js 20 dan 22: syntax check, TypeScript SDK consumer contract, embedded-host integration, unit tests, offline authentication diagnostics, dan dependency audit lulus.
+- Python 3.11, 3.12, dan 3.13: dependency install, compile, offline unit tests, dan `pip check` lulus.
+- Integration fixture tidak menjalankan Instagram download atau upload nyata; file media yang dipakai sengaja tidak valid agar worker berhenti sebelum publikasi.
+- Verifikasi perangkat Termux/PRoot pengguna masih menunggu fast-forward pull dan test lokal.
+
+### Langkah pengguna
+1. Jalankan `git status -sb` dan pastikan backup lokal tetap ada.
+2. Fast-forward pull dari `origin main`.
+3. Jalankan `npm run check` dan `npm test`.
+4. Periksa `node src/cli.js permission status`.
+5. Pastikan Gate DISABLED/ENABLED menghasilkan perilaku sesuai kontrak sebelum mengaktifkan workflow LIVE. LIVE dapat memublikasikan postingan sungguhan.
+
+### Aturan mutlak final
+- Permission Gate DISABLED berarti seluruh pemeriksaan milik Permission Gate dilewati di semua workflow CLI. Jangan pernah meminta Gate diaktifkan untuk melewati pemeriksaan Gate.
+- Permission Gate ENABLED berarti seluruh pemeriksaan izin per-Reel, evidence, scope, dan approval milik Gate diberlakukan secara ketat.
+- Gate OFF tidak otomatis mengaktifkan kontrol LIVE lain; `publish.enabled`, scheduler, auto-upload, validasi media, dan Global Account Safety Guard tetap berdiri sendiri.
+- Setiap pembaruan wajib menjelaskan apa saja yang terbaru.
+- Setiap rekomendasi peningkatan proyek wajib menyertakan tepat lima saran peningkatan tingkat lanjut.
+- Sebelum mengubah kode, periksa branch, commit terbaru, dan Git status; jangan menghapus backup atau data pengguna tanpa persetujuan.
+- Setelah perubahan penting, perbarui bagian paling bawah `PROJECT_STATE.md` dengan perubahan, file, commit, verifikasi, status, dan langkah berikutnya.
+- Jangan menyatakan pekerjaan selesai sebelum hasil test/CI terverifikasi. Jangan menjalankan publikasi Instagram nyata dalam pengujian tanpa instruksi eksplisit.
+- Standar tata kerja dan rekomendasi ini menjadi acuan sesi proyek berikutnya; perubahan terhadap standar harus dibahas dahulu dengan pengguna.
