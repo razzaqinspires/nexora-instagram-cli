@@ -2187,3 +2187,8 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 
 ### Koreksi regresi wiring test — 29 Desember 2026
 - Static regression test disesuaikan untuk memeriksa urutan runtime dalam scope runAutopilot: tidak boleh ada rekonsiliasi slot sebelum callback missed-backlog pertama. Definisi publisher berada lebih awal dalam file, sehingga perbandingan indeks global antarfungsi tidak valid.
+
+
+### Koreksi test wiring — CI run #292
+- CI #292 pada commit 738ee883 gagal hanya pada Unit tests Node 20/22. Penyebabnya adalah literal pencarian newline pada static test memiliki satu level escape berlebih sehingga batas fungsi runAutopilot tidak ditemukan.
+- Test diperbaiki menjadi pencarian newline JavaScript yang benar; tiga job Python pada run tersebut sukses. Hasil final menunggu CI commit koreksi ini.
