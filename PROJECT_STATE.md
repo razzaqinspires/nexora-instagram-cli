@@ -2399,7 +2399,7 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Standar tata kerja dan rekomendasi ini menjadi acuan sesi proyek berikutnya; perubahan terhadap standar harus dibahas dahulu dengan pengguna.
 
 
-## 29 Desember 2026 — Daily Capped Catch-up Recovery (implementasi kandidat)
+## 29 Desember 2026 — Daily Capped Catch-up Recovery (merged ke main)
 
 ### Keputusan permanen
 - Missed Schedule Recovery memproses job rutin `QUEUED` yang telah melewati jendela slot asli; job masa depan, `pending_approval`, `needs_review`, dan jadwal manual satu-kali tetap dikecualikan.
@@ -2408,7 +2408,7 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Ketika kuota habis, worker berhenti dan job tersisa tetap di antrean. Kuota reset pada tengah malam zona waktu konfigurasi.
 - Ledger kuota disimpan di `data/daily-publishing-ledger.json`; ledger rusak/tidak dapat dibaca menyebabkan publikasi ditahan (fail closed).
 
-### Implementasi pada branch kandidat
+### Implementasi yang terintegrasi
 - `src/instagram-publishing-quota.js`: ledger persisten, reservasi kuota sebelum request Instagram, perhitungan tanggal zona waktu, validasi dan fail-closed.
 - `src/instagram-upload.js`: enforce kuota pada satu titik upload sehingga semua workflow upload ikut dibatasi.
 - `src/cli.js`: worker antrean memeriksa kuota sebelum setiap job dan menghentikan batch tanpa mengubah job tersisa ketika kuota habis.
@@ -2418,8 +2418,10 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - `README.md`: mendokumentasikan kebijakan dan perilaku recovery.
 
 ### Status Git dan verifikasi
-- Branch kandidat: `feat/daily-capped-backlog-recovery`.
+- Branch kerja: `feat/daily-capped-backlog-recovery`.
 - Base: `main` pada `59404e706355216b45ad2566438a3655a12a149e`.
+- PR #24 telah merged ke `main`; merge commit: `9bb37cf3f78557a06cff83bc2685d3fb805cfadd`.
+- PR CI run #52480824132: seluruh 5 job SUCCESS. Node.js 20/22 syntax, TypeScript contract, embedded-host integration, unit tests, offline auth diagnostics, dependency audit; Python 3.11/3.12/3.13 compile, offline tests, dan pip check.
+- Post-merge main CI run #52480913699 sedang queued saat catatan ini diperbarui; status akhir masih harus diperiksa.
 - Checkout Termux pengguna saat audit: `main`, sinkron dengan `origin/main`, hanya memiliki tiga backup lokal untracked; ketiganya tidak disentuh.
-- Implementasi belum di-merge. Menunggu review source dan GitHub Actions CI sebelum dinyatakan selesai.
 - Tidak ada login, download, atau publikasi Instagram nyata yang dijalankan.
