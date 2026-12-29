@@ -58,3 +58,24 @@ test('Queue Backlog Drain retains strict per-Reel permission checks when Permiss
   assert.match(publisher, /job\.status\s*=\s*'pending_approval'/);
   assert.match(publisher, /queueDrainPublishingStillEnabled\(\)/);
 });
+
+
+test('Permission Gate DISABLED does not block direct download upload, Saved Reels backfill, or LIVE controls', () => {
+  assert.doesNotMatch(cli, /bypass hanya untuk debugging tanpa publikasi/);
+  assert.doesNotMatch(cli, /Saved Reels backfill diblokir: aktifkan Permission Gate/);
+  assert.doesNotMatch(cli, /Backfill diblokir: aktifkan Permission Gate/);
+  assert.doesNotMatch(cli, /Tidak dapat mengaktifkan LIVE: aktifkan Permission Gate/);
+  assert.doesNotMatch(cli, /Tidak dapat mengaktifkan kontrol LIVE: Permission Gate harus ENABLED/);
+
+  const queueAddStart = cli.indexOf('function scheduleLocalUpload(');
+  const queueAddEnd = cli.indexOf('\nfunction cleanupUploadedJob', queueAddStart);
+  assert.ok(queueAddStart >= 0 && queueAddEnd > queueAddStart);
+  const queueAdd = cli.slice(queueAddStart, queueAddEnd);
+  assert.match(queueAdd, /status:\s*'queued'/);
+  assert.doesNotMatch(queueAdd, /status:\s*sourcePermission\.bypassed\s*\?/);
+
+  const backfillStart = cli.indexOf('async function runSavedReelsBackfill(config)');
+  const backfillEnd = cli.indexOf('\nfunction getReadyQueueJobs', backfillStart);
+  assert.ok(backfillStart >= 0 && backfillEnd > backfillStart);
+  assert.match(cli.slice(backfillStart, backfillEnd), /refreshPermissionGateState\(config\)/);
+});
