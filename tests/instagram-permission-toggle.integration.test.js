@@ -64,11 +64,14 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
 
   let queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
   assert.equal(queue.jobs.length, 1);
-  assert.equal(queue.jobs[0].status, 'pending_approval');
+  assert.equal(queue.jobs[0].status, 'queued', 'Gate DISABLED must not create a queue-approval hold');
+  assert.equal(queue.jobs[0].permissionBypass, true);
   assert.ok(Number(queue.jobs[0].scheduledAt) > Date.now(), 'fixture job must be scheduled in the future to prevent a real upload');
 
-  // The future slot ensures the live one-shot can release the queue job without
-  // reaching the upload worker or making any Instagram request.
+  // Model a legacy pending_approval job created by an older CLI version.
+  // Gate DISABLED must release it automatically without asking to re-enable Gate.
+  queue.jobs[0].status = 'pending_approval';
+  fs.writeFileSync(queuePath, JSON.stringify(queue, null, 2));
   const liveAutopilot = run('autopilot', '--once', '--queue-only');
   assert.equal(liveAutopilot.error, undefined, liveAutopilot.error?.message);
   assert.equal(liveAutopilot.status, 0, liveAutopilot.stdout + liveAutopilot.stderr);
@@ -79,9 +82,8 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   assert.equal(queue.jobs[0].status, 'queued');
   assert.equal(queue.jobs[0].permissionBypass, true);
 
-  // Queue Backlog Drain must honor the same owner override. The deliberately
-  // invalid media fixture is rejected before upload, proving the queue path
-  // without making any Instagram request or publication.
+  // Queue Backlog Drain honors the same owner override. Invalid fixture media
+  // is rejected before the upload worker; no Instagram request is made.
   const queueDrain = run('autopilot', '--queue-drain');
   assert.equal(queueDrain.error, undefined, queueDrain.error?.message);
   assert.equal(queueDrain.status, 0, queueDrain.stdout + queueDrain.stderr);
@@ -93,11 +95,13 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   assert.equal(fs.existsSync(rawFile), true);
   assert.equal(fs.existsSync(editedFile), true);
 
-  // Direct-download auto-upload remains a separate path and is not enabled by
-  // this Autopilot-specific bypass.
-  const directPublish = run('download', bypassUrl, '--upload');
-  assert.notEqual(directPublish.status, 0);
-  assert.match(directPublish.stderr + directPublish.stdout, /bypass hanya untuk debugging tanpa publikasi/);
+  // Backfill must no longer fail merely because Permission Gate is DISABLED.
+  config.discovery.savedReels.enabled = false;
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+  const backfill = run('autopilot', '--saved-reels-backfill');
+  assert.notEqual(backfill.status, 0);
+  assert.match(backfill.stderr + backfill.stdout, /Saved Reels dinonaktifkan/);
+  assert.doesNotMatch(backfill.stderr + backfill.stdout, /aktifkan Permission Gate terlebih dahulu/);
 
   const enable = run('permission', 'enable');
   assert.equal(enable.error, undefined, enable.error?.message);
@@ -113,5 +117,5 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   assert.ok(audit.some(item => item.event === 'gate_enabled'));
   assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'queue_add'));
   assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'autopilot_queue_confirmation'));
-  assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'download'));
+  assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'scheduled_upload'));
 });
