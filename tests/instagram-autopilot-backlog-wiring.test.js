@@ -32,3 +32,29 @@ test('continuous Autopilot does not reconcile missed slots before its initial ba
   assert.ok(runSource.indexOf('drainMissedQueued: true') >= 0);
   assert.doesNotMatch(runSource, /queue\.data\.jobs = rescheduleMissedJobs/);
 });
+
+
+test('Queue Backlog Drain treats Permission Gate DISABLED as an unconditional permission bypass', () => {
+  const drainStart = cli.indexOf("} else if (sub === '12') {");
+  const drainEnd = cli.indexOf("\n        } else if (sub === '10')", drainStart);
+  assert.ok(drainStart >= 0 && drainEnd > drainStart);
+  const menuDrain = cli.slice(drainStart, drainEnd);
+  assert.doesNotMatch(menuDrain, /config\.permission\.enabled\s*!==\s*true/);
+  assert.match(menuDrain, /refreshPermissionGateState\(config\)/);
+  assert.match(menuDrain, /DISABLED: seluruh pemeriksaan izin per-Reel dan approval/);
+
+  assert.doesNotMatch(cli, /if\s*\(queueDrain\s*&&\s*!permissionGateEnabled\)/);
+  assert.match(cli, /function assertVideoPermissionForUse[\s\S]*?if\s*\(!refreshPermissionGateState\(config\)\)[\s\S]*?return\s*\{\s*approved:\s*true,\s*bypassed:\s*true/);
+  assert.match(cli, /const queueDrainPublishingStillEnabled\s*=\s*\(\)\s*=>/);
+  assert.doesNotMatch(cli, /config\.permission\?\.enabled\s*!==\s*true\s*\|\|\s*config\.publish/);
+});
+
+test('Queue Backlog Drain retains strict per-Reel permission checks when Permission Gate is ENABLED', () => {
+  const publisherStart = cli.indexOf('async function publishDueQueueJobs(');
+  const publisherEnd = cli.indexOf('\nasync function ', publisherStart + 10);
+  assert.ok(publisherStart >= 0 && publisherEnd > publisherStart);
+  const publisher = cli.slice(publisherStart, publisherEnd);
+  assert.match(publisher, /assertVideoPermissionForUse\(config,\s*job\.url,\s*'scheduled_upload'\)/);
+  assert.match(publisher, /job\.status\s*=\s*'pending_approval'/);
+  assert.match(publisher, /queueDrainPublishingStillEnabled\(\)/);
+});

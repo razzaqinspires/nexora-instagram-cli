@@ -78,6 +78,18 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
   assert.equal(queue.jobs[0].status, 'queued');
   assert.equal(queue.jobs[0].permissionBypass, true);
+
+  // Queue Backlog Drain must honor the same owner override. The deliberately
+  // invalid media fixture is rejected before upload, proving the queue path
+  // without making any Instagram request or publication.
+  const queueDrain = run('autopilot', '--queue-drain');
+  assert.equal(queueDrain.error, undefined, queueDrain.error?.message);
+  assert.equal(queueDrain.status, 0, queueDrain.stdout + queueDrain.stderr);
+  assert.match(queueDrain.stdout, /PERMISSION BYPASS/);
+  assert.match(queueDrain.stdout, /QUEUE DRAIN/);
+  assert.doesNotMatch(queueDrain.stdout, /QUEUE DRAIN BLOCKED|membutuhkan Permission Gate ENABLED/);
+  queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+  assert.equal(queue.jobs[0].status, 'needs_review', 'invalid fixture media must be held before the upload worker');
   assert.equal(fs.existsSync(rawFile), true);
   assert.equal(fs.existsSync(editedFile), true);
 
