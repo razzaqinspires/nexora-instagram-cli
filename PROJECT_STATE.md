@@ -2129,3 +2129,9 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Menunggu: GitHub Actions untuk commit perbaikan.
 - Menunggu: pengguna melakukan fast-forward pull di Termux, menjalankan npm run check dan npm test, lalu menguji pembacaan PID lock dengan proses lokal tanpa menjalankan publikasi LIVE.
 - File backup, media, session, queue, dan data lokal pengguna tidak diubah atau dihapus.
+
+
+### Koreksi review sebelum CI
+- Review pasca-push menemukan escape berlebih pada template literal di source CLI dan fixture test yang dibentuk pada commit awal 5074c1f.
+- Kedua file dikoreksi pada commit lanjutan agar pesan lock dan newline JSON tetap valid JavaScript/runtime; commit awal tidak diperlakukan sebagai hasil terverifikasi.
+- CI harus dinilai berdasarkan commit koreksi terbaru, bukan commit awal.

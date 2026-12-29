@@ -32,7 +32,8 @@ function fixtureOptions({
       return {
         status: psStatus,
         error: psError,
-        stdout: \`USER PID PPID NAME\\n\${psPids.map(pid => \`u0_a123 \${pid} 1 node\`).join('\\n')}\\n\`
+        stdout: 'USER PID PPID NAME\n' +
+          psPids.map(pid => 'u0_a123 ' + pid + ' 1 node').join('\n') + '\n'
       };
     },
     selfPid,

@@ -2210,16 +2210,21 @@ function acquireAutopilotLock(config) {
   }
   if (lockText !== null) {
     let lock;
-    try { lock = JSON.parse(lockText); }
-    catch { throw new Error(\`Lock autopilot ada tetapi rusak (\${file}). Tidak dihapus otomatis; periksa apakah proses lain masih berjalan.\`); }
-    if (!Number.isInteger(lock.pid) || lock.pid <= 0) throw new Error(\`Lock autopilot tidak valid (\${file}). Periksa secara manual sebelum menghapusnya.\`);
+    try {
+      lock = JSON.parse(lockText);
+    } catch {
+      throw new Error('Lock autopilot ada tetapi rusak (' + file + '). Tidak dihapus otomatis; periksa apakah proses lain masih berjalan.');
+    }
+    if (!Number.isInteger(lock.pid) || lock.pid <= 0) {
+      throw new Error('Lock autopilot tidak valid (' + file + '). Periksa secara manual sebelum menghapusnya.');
+    }
 
     const pidState = inspectProcessLiveness(lock.pid);
     if (pidState === 'alive') {
-      throw new Error(\`Autopilot sudah berjalan dengan PID \${lock.pid}. Hentikan proses tersebut sebelum menjalankan instance lain.\`);
+      throw new Error('Autopilot sudah berjalan dengan PID ' + lock.pid + '. Hentikan proses tersebut sebelum menjalankan instance lain.');
     }
     if (pidState !== 'dead') {
-      throw new Error(\`Tidak dapat memvalidasi PID lock \${lock.pid}; bukti dari procfs/ps tidak cukup, autopilot tidak dijalankan demi keamanan.\`);
+      throw new Error('Tidak dapat memvalidasi PID lock ' + lock.pid + '; bukti dari procfs/ps tidak cukup, autopilot tidak dijalankan demi keamanan.');
     }
 
     // Do not quarantine a lock that another process replaced while PID checks ran.
@@ -2233,15 +2238,15 @@ function acquireAutopilotLock(config) {
       if (currentLockText !== lockText) {
         throw new Error('Lock autopilot berubah selama validasi PID. Tidak ada file yang dipindahkan; periksa instance aktif lalu coba lagi.');
       }
-      const stale = \`\${file}.stale-\${Date.now()}-\${randomUUID()}\`;
+      const stale = file + '.stale-' + Date.now() + '-' + randomUUID();
       fs.renameSync(file, stale);
-      print(\`[LOCK] PID \${lock.pid} terkonfirmasi tidak aktif; lock lama dipindahkan ke \${path.basename(stale)}.\`);
+      print('[LOCK] PID ' + lock.pid + ' terkonfirmasi tidak aktif; lock lama dipindahkan ke ' + path.basename(stale) + '.');
     }
   }
   let descriptor;
   try {
     descriptor = fs.openSync(file, 'wx', 0o600);
-    fs.writeFileSync(descriptor, \`\${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\\n\`);
+    fs.writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }) + '\n');
     fs.fsyncSync(descriptor);
   } catch (error) {
     if (error.code === 'EEXIST') throw new Error('Instance autopilot lain baru saja mengambil lock. Coba lagi setelah memeriksa proses aktif.');
