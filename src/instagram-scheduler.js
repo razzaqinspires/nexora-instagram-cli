@@ -176,7 +176,7 @@ export function rescheduleMissedJobs(jobs = [], now = Date.now(), options = {}) 
   const updated = jobs.map(job => ({ ...job }));
   const window = (options.windowMinutes ?? 120) * 60_000;
   for (const job of updated) {
-    if (job.status !== 'queued') continue;
+    if (job.status !== 'queued' || job.backlogRecoveryStatus === 'pending') continue;
     const manualRequestAt = Date.parse(job.manualPublishRequestedAt || '');
     if (typeof job.manualPublishRequestId === 'string' && Number.isFinite(manualRequestAt) && manualRequestAt <= now) {
       continue; // An explicit manual request takes precedence over routine missed-slot reconciliation.
