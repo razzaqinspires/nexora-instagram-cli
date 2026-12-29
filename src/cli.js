@@ -45,6 +45,7 @@ import { getRequestedAuthProvider, getAuthUsername, resolveVerificationProvider 
 import { getPythonSessionPath } from './python-instagram-provider.js';
 import { withInstagramSessionLock } from './instagram-session-lock.js';
 import { startRemoteControlServer, takeRemoteControlToken } from './remote-control-server.js';
+import { inspectProcessLiveness } from './autopilot-process.js';
 import { formatTerminalLine, formatCommandForLog } from './terminal-logger.js';
 import { appendAutopilotControlAudit, createAutopilotControlEvent, getAutopilotControlSnapshot, readAutopilotControlAudit, setAllAutopilotControls, setAutopilotControl } from './autopilot-controls.js';
 import {
@@ -2201,26 +2202,46 @@ function printQueue(queue, config) {
 function acquireAutopilotLock(config) {
   const file = assertProjectStoragePath(resolveFromRoot(config.scheduler.lockFile), 'scheduler.lockFile');
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  if (fs.existsSync(file)) {
+  let lockText = null;
+  try {
+    lockText = fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (lockText !== null) {
     let lock;
-    try { lock = JSON.parse(fs.readFileSync(file, 'utf8')); }
-    catch { throw new Error(`Lock autopilot ada tetapi rusak (${file}). Tidak dihapus otomatis; periksa apakah proses lain masih berjalan.`); }
-    if (!Number.isInteger(lock.pid) || lock.pid <= 0) throw new Error(`Lock autopilot tidak valid (${file}). Periksa secara manual sebelum menghapusnya.`);
-    try {
-      process.kill(lock.pid, 0);
-      throw new Error(`Autopilot sudah berjalan dengan PID ${lock.pid}. Hentikan proses tersebut sebelum menjalankan instance lain.`);
-    } catch (error) {
-      if (error.message.startsWith('Autopilot sudah berjalan')) throw error;
-      if (error.code !== 'ESRCH') throw new Error(`Tidak dapat memvalidasi PID lock ${lock.pid}; autopilot tidak dijalankan demi keamanan.`);
+    try { lock = JSON.parse(lockText); }
+    catch { throw new Error(\`Lock autopilot ada tetapi rusak (\${file}). Tidak dihapus otomatis; periksa apakah proses lain masih berjalan.\`); }
+    if (!Number.isInteger(lock.pid) || lock.pid <= 0) throw new Error(\`Lock autopilot tidak valid (\${file}). Periksa secara manual sebelum menghapusnya.\`);
+
+    const pidState = inspectProcessLiveness(lock.pid);
+    if (pidState === 'alive') {
+      throw new Error(\`Autopilot sudah berjalan dengan PID \${lock.pid}. Hentikan proses tersebut sebelum menjalankan instance lain.\`);
     }
-    const stale = `${file}.stale-${Date.now()}`;
-    fs.renameSync(file, stale);
-    print(`[LOCK] Lock lama dari PID ${lock.pid} dipindahkan ke ${path.basename(stale)}.`);
+    if (pidState !== 'dead') {
+      throw new Error(\`Tidak dapat memvalidasi PID lock \${lock.pid}; bukti dari procfs/ps tidak cukup, autopilot tidak dijalankan demi keamanan.\`);
+    }
+
+    // Do not quarantine a lock that another process replaced while PID checks ran.
+    let currentLockText = null;
+    try {
+      currentLockText = fs.readFileSync(file, 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (currentLockText !== null) {
+      if (currentLockText !== lockText) {
+        throw new Error('Lock autopilot berubah selama validasi PID. Tidak ada file yang dipindahkan; periksa instance aktif lalu coba lagi.');
+      }
+      const stale = \`\${file}.stale-\${Date.now()}-\${randomUUID()}\`;
+      fs.renameSync(file, stale);
+      print(\`[LOCK] PID \${lock.pid} terkonfirmasi tidak aktif; lock lama dipindahkan ke \${path.basename(stale)}.\`);
+    }
   }
   let descriptor;
   try {
     descriptor = fs.openSync(file, 'wx', 0o600);
-    fs.writeFileSync(descriptor, `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`);
+    fs.writeFileSync(descriptor, \`\${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\\n\`);
     fs.fsyncSync(descriptor);
   } catch (error) {
     if (error.code === 'EEXIST') throw new Error('Instance autopilot lain baru saja mengambil lock. Coba lagi setelah memeriksa proses aktif.');

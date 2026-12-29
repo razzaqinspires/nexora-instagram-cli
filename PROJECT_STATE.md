@@ -2094,3 +2094,38 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - **Tertunda:** setelah Git pull di Termux, jalankan `npm run check` dan `npm test`; jalankan menu 11 untuk menyiapkan Saved Reels lama tanpa upload; tinjau queue; jalankan menu 12 hanya setelah semua job QUEUED yang layak dipublikasikan sudah disetujui secara eksplisit.
 - **Tertunda:** diagnosis sertifikat TLS untuk DuckDuckGo di Termux. Jangan menonaktifkan TLS certificate verification atau menggunakan DEBUG BYPASS untuk mengatasi error ini.
 - Backup lokal pengguna dan semua media/session/queue runtime wajib dipertahankan. Jangan menjalankan `git clean`, menghapus file stale lock, atau menghapus media secara massal.
+
+
+## 29 Desember 2026 — Perbaikan Autopilot PID lock untuk Termux/PRoot
+
+### Diagnosis
+- Perangkat melaporkan process.kill(5310, 0) menghasilkan EPERM, sementara /proc/5310 tidak ditemukan di Termux maupun Debian PRoot dan ps -A tidak menampilkan PID 5310.
+- Sebelumnya acquireAutopilotLock() hanya menganggap ESRCH sebagai PID tidak aktif. Semua error lain, termasuk EPERM, menghentikan Autopilot tanpa memeriksa procfs atau daftar proses.
+- Pemeriksaan EPERM tidak boleh otomatis dianggap PID mati; proses yang aktif tetapi tidak memiliki izin pemeriksaan tetap harus memblokir instance kedua.
+
+### Perubahan implementasi
+- Tambah src/autopilot-process.js dengan inspectProcessLiveness(pid).
+- Alur pemeriksaan:
+  - process.kill(pid, 0) berhasil → alive.
+  - ESRCH → dead.
+  - EPERM pada Linux/Android → validasi /proc/self/stat, /proc/<pid>/stat, lalu ps -A.
+  - PID target yang terlihat pada procfs atau ps tetap alive.
+  - PID dianggap dead hanya jika procfs aktif, target tidak ada (ENOENT), ps -A sukses, dan PID proses Node pemanggil sendiri terlihat di output ps.
+  - Jika procfs/ps tidak tersedia atau hasil tidak lengkap, status unknown dan Autopilot tetap fail-closed.
+- src/cli.js menggunakan hasil tiga status tersebut. Lock rusak/tidak valid tetap tidak disentuh.
+- Sebelum memindahkan lock, isi file dibaca ulang dan dibandingkan untuk mencegah pemindahan lock yang berubah selama validasi.
+- Lock stale dipindahkan ke nama karantina unik .stale-<timestamp>-<uuid>; file karantina tidak dihapus.
+- package.json memasukkan modul baru ke npm run check.
+- Tambah tests/autopilot-process.test.js untuk 10 skenario termasuk PID aktif, ESRCH, EPERM Termux, proses target yang masih terlihat, procfs tidak tersedia, ps gagal, dan PID tidak valid.
+
+### Verifikasi
+- Test terisolasi Node.js 22: 10/10 test lulus; node --check src/autopilot-process.js lulus.
+- Belum ada hasil test penuh atau CI untuk commit implementasi ini saat catatan ini ditulis.
+- Perubahan tidak mengubah Permission Gate, queue, watermark, kredensial, session Instagram, atau worker upload.
+- Tidak ada Instagram login, download, maupun publikasi Instagram nyata yang dijalankan.
+
+### Status berikutnya
+- Selesai di source: fallback validasi PID berbasis procfs/ps, fail-closed untuk kondisi tidak pasti, karantina stale lock, test unit.
+- Menunggu: GitHub Actions untuk commit perbaikan.
+- Menunggu: pengguna melakukan fast-forward pull di Termux, menjalankan npm run check dan npm test, lalu menguji pembacaan PID lock dengan proses lokal tanpa menjalankan publikasi LIVE.
+- File backup, media, session, queue, dan data lokal pengguna tidak diubah atau dihapus.
