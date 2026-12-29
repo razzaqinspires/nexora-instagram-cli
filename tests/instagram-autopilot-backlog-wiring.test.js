@@ -103,7 +103,7 @@ test('continuous Autopilot uses persisted three-hour pre-slot preparation instea
   assert.match(runSource, /getDuePreparationSlot\(now/);
   assert.match(runSource, /leadMinutes:\s*config\.scheduler\.prepareLeadMinutes\s*\?\?\s*180/);
   assert.match(runSource, /targetSlot:\s*preparationSlot/);
-  assert.match(runSource, /includeSavedReels:\s*true/);
+  assert.match(runSource, /includeSavedReels:\s*config\.discovery\.savedReels\.enabled\s*===\s*true\s*&&\s*config\.discovery\.savedReels\.watchEnabled\s*!==\s*false/);
   assert.match(runSource, /preparationState\s*=\s*loadPreparationState\(config\)/);
   assert.match(cli, /function reconcileAndMigrateQueue\([\s\S]*?migrateLegacyBacklogJobs/);
   assert.match(cli, /reconcileAndMigrateQueue\(queue, history, config, 'startup'\)/);
