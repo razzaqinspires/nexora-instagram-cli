@@ -1077,7 +1077,7 @@ function handlePermissionCommand(args, config) {
     else {
       print('[PERMISSION GATE] DISABLED — DEBUG BYPASS AKTIF.');
       print('[WARNING] Pemeriksaan izin per Reel dan konfirmasi antrean Autopilot akan dilewati. Gunakan hanya untuk konten milik sendiri atau yang sudah mendapat izin publikasi.');
-      print('[AUTOPILOT] Permission bypass aktif: Autopilot LIVE akan melewati pemeriksaan izin per Reel dan konfirmasi antrean, lalu mencatat setiap bypass ke audit lokal.');
+      print('[PERMISSION BYPASS] Semua workflow CLI melewati pemeriksaan izin per-Reel dan approval milik Gate; setiap bypass dicatat ke audit lokal.');
       print('[NOTICE] Gate OFF juga melewati pemeriksaan izin pada direct download dan auto-upload; publish.enabled, konfigurasi upload, validasi media, serta konfirmasi upload yang terpisah tetap berlaku.');
     }
     print('[AUDIT] ' + path.relative(ROOT, auditFile));
@@ -1089,7 +1089,7 @@ function handlePermissionCommand(args, config) {
     print('[PERMISSION GATE] ' + (enabled ? 'ENABLED' : 'DISABLED — DEBUG BYPASS'));
     print('[PERMISSION] ' + store.data.records.length + ' catatan izin video.');
     print('[AUDIT] ' + path.relative(ROOT, getPermissionAuditFile(config)));
-    if (!enabled) print('[WARNING] Permission checks dan konfirmasi antrean dilewati pada Autopilot LIVE; setiap bypass dicatat.');
+    if (!enabled) print('[WARNING] Seluruh pemeriksaan izin dan approval milik Permission Gate dilewati di semua workflow CLI; setiap bypass dicatat.');
     for (const item of store.data.records) {
       const result = findVideoPermission(store.data.records, item.url);
       print(item.status.toUpperCase().padEnd(9) + ' ' + item.url + ' · ' + result.reason);
@@ -1896,7 +1896,7 @@ async function discoverAndQueue(config, queue, history, {
       continue;
     }
     if (item.source === 'saved_reels') {
-      printAutopilotProgress('SAVED REELS POLICY', `${item.url} · filter relevansi dan batas usia dilewati; ${permissionGateEnabled ? 'pemeriksaan izin tetap wajib.' : 'Permission Gate bypass aktif untuk debugging.'}`, config.scheduler.timeZone);
+      printAutopilotProgress('SAVED REELS POLICY', `${item.url} · filter relevansi dan batas usia dilewati; ${permissionGateEnabled ? 'pemeriksaan izin tetap wajib.' : 'Permission Gate bypass owner aktif.'}`, config.scheduler.timeZone);
     } else {
       printAutopilotProgress(
         'RELEVANCE OK',
@@ -2197,7 +2197,7 @@ function printReadyQueue(queue, config) {
     print(`    ID: ${job.id}`);
   });
   print(`[NOT ELIGIBLE] pending_approval=${pending} · needs_review=${review}`);
-  print('[INFO] Hanya job QUEUED yang dapat dipilih. Pemeriksaan izin mengikuti status Permission Gate; validasi file dan upload tetap dijalankan.');
+  print('[INFO] Hanya job QUEUED yang dapat dipilih. Gate DISABLED melewati seluruh pemeriksaan izin; Gate ENABLED memeriksa izin secara ketat. Validasi file/upload tetap dijalankan.');
   return ready;
 }
 
@@ -3634,21 +3634,21 @@ function printMenuGuide(title) {
       'Queue-only LIVE berkelanjutan adalah worker untuk antrean yang sudah ada; tidak mencari Reel baru dan terus memeriksa jadwal sampai Ctrl+C.',
       'Autopilot LIVE satu siklus menjalankan satu iterasi: memproses job due, discovery, persiapan kandidat, lalu memeriksa job due lagi. Sesudah selesai, menu kembali.',
       'Kandidat selalu dideduplikasi dan metadata videonya divalidasi. Hashtag discovery melewati filter relevansi/usia; Saved Reels mengikuti kebijakan khusus yang saat ini melewati filter relevansi/usia. Pemeriksaan izin per-Reel adalah tahap terpisah.',
-      'Saat job jatuh tempo, worker memeriksa izin per-Reel lagi. Jika Gate aktif dan izin tidak valid, job ditahan ke PENDING_APPROVAL; jika Gate DISABLED, bypass dicatat di audit lokal.',
+      'Saat job jatuh tempo, worker memeriksa izin per-Reel lagi. Jika Gate ENABLED dan izin tidak valid, job ditahan ke PENDING_APPROVAL; jika Gate DISABLED, seluruh pemeriksaan Gate dilewati dan bypass dicatat di audit lokal.',
       'Autopilot LIVE berkelanjutan memeriksa queue dan menjalankan hashtag discovery berkala. Saved Reels watcher sekarang memiliki polling independen sesuai discovery.savedReels.watchIntervalSeconds (30–900 detik), sehingga tetap berjalan ketika hashtag fallback tidak tersedia.',
-      'Baseline watcher tetap sengaja tidak menganggap simpanan lama sebagai Reel baru. Gunakan pilihan 11 (Backfill Saved Reels) untuk memeriksa koleksi yang sudah tersimpan dan menyiapkan job tanpa upload.',
+      'Baseline watcher tetap sengaja tidak menganggap simpanan lama sebagai Reel baru. Gunakan pilihan 11 (Backfill Saved Reels) untuk memeriksa koleksi yang sudah tersimpan dan menyiapkan job tanpa upload; izin per-Reel mengikuti status Gate ON/OFF.',
       'Saat watcher mulai, daftar simpan yang sudah ada menjadi baseline. Reel baru yang terdeteksi diproses melalui pipeline Saved Reels; Permission Gate dan deduplikasi tetap berlaku.',
       'IDLE MODE mempertahankan terminal dan prompt manual, tetapi tidak menjalankan scheduler, upload, discovery, atau watcher. Jadwal upload berhenti selama IDLE MODE aktif.',
       'Perintah saved-reels refresh membaca daftar Saved Reels saat ini tanpa mengubah watcher baseline, queue, mengunduh, atau memublikasikan konten.',
       'Watcher memakai polling sesi Instagram, bukan webhook push. Ia hanya aktif pada Autopilot LIVE berkelanjutan; tidak aktif pada once, dry-run, atau queue-only.',
       'Perintah terminal: npm run autopilot:once (satu siklus), npm run autopilot (LIVE berkelanjutan), node src/cli.js autopilot --queue-only (worker queue-only), dan node src/cli.js autopilot --queue-only --once (queue-only satu kali).',
-      'Kontrol setelan LIVE tersedia pada submenu 10: status, pengaktifan/pematian scheduler, publish, dan auto-upload. Pengaktifan semua kontrol memerlukan Permission Gate ENABLED, pengakuan QUEUE REVIEWED, dan konfirmasi ENABLE LIVE.',
+      'Kontrol setelan LIVE tersedia pada submenu 10: status, pengaktifan/pematian scheduler, publish, dan auto-upload. Pengaktifan semua kontrol memerlukan pengakuan QUEUE REVIEWED dan konfirmasi ENABLE LIVE; Permission Gate mengikuti status ON/OFF dan bukan syarat untuk mengaktifkan kontrol LIVE.',
       'Percobaan LIVE yang diblokir disimpan pada data/autopilot-control-audit.jsonl. Catatan tersebut hanya menunjukkan guard lokal NEXORA, bukan deteksi atau penalti dari Instagram.',
-      'Pilihan 12 (Queue Backlog Drain LIVE) memproses semua job QUEUED tanpa menunggu scheduledAt, dengan jeda minimum 5 menit setelah setiap upaya upload selesai. Hanya job dengan izin eksplisit yang dapat diunggah.',
+      'Pilihan 12 (Queue Backlog Drain LIVE) memproses semua job QUEUED tanpa menunggu scheduledAt, dengan jeda minimum 5 menit setelah setiap upaya upload selesai. Gate ENABLED mewajibkan izin per-Reel; Gate DISABLED melewati seluruh pemeriksaan Permission Gate.',
       'Queue Backlog Drain mengikuti status Permission Gate: ENABLED memeriksa izin per-Reel secara ketat; DISABLED melewati seluruh pemeriksaan Gate dan melepaskan pending_approval. publish.enabled, validasi media/path, cooldown, dan Global Account Safety Guard tetap berlaku.',
       'Job yang sukses melalui Backlog Drain ditandai backlogDrained sehingga slot kalender asal dilepas untuk penjadwalan berikutnya. Informasi tanggal/jadwal asal tetap disimpan pada job.',
 
-      'Backfill Saved Reels mengambil semua item dalam snapshot koleksi saat ini (hingga discovery.savedReels.limit), memproses kandidat yang memiliki izin eksplisit, lalu menyimpan hasilnya ke queue. Proses backfill tidak melakukan upload.',
+      'Backfill Saved Reels mengambil semua item dalam snapshot koleksi saat ini (hingga discovery.savedReels.limit), memproses kandidat sesuai status Permission Gate, lalu menyimpan hasilnya ke queue. Proses backfill tidak melakukan upload.',
       'Queue Backlog Drain LIVE memproses semua job QUEUED tanpa menunggu scheduledAt, satu per satu dengan jeda minimum 5 menit setelah setiap upaya upload selesai. Gate ENABLED mewajibkan izin per-Reel; Gate DISABLED melewati seluruh aturan Permission Gate.',
       'Job PENDING_APPROVAL dan NEEDS_REVIEW tidak termasuk backlog drain. Periksa status publikasi yang ambigu pada profil Instagram; jangan retry sebelum statusnya dipastikan.',
       'Backlog drain dapat memublikasikan lebih cepat daripada jadwal asal. Gunakan hanya setelah meninjau queue dan memilih DRAIN QUEUE secara eksplisit; hentikan dengan Ctrl+C bila diperlukan.',
@@ -4075,7 +4075,7 @@ async function interactiveMenu(config) {
         } else if (sub === '2') {
           action = async () => handlePermissionCommand(['enable'], config);
         } else if (sub === '3') {
-          print('[WARNING] DEBUG BYPASS melewati pemeriksaan izin dan konfirmasi antrean pada Autopilot LIVE.');
+          print('[WARNING] DEBUG BYPASS melewati seluruh pemeriksaan izin dan approval milik Permission Gate di semua workflow CLI.');
           const confirmation = (await rl.question('Gunakan hanya untuk konten milik sendiri/berizin. Ketik DISABLE GATE: ')).trim();
           if (confirmation === 'DISABLE GATE') action = async () => handlePermissionCommand(['disable'], config);
           else menuError = 'Permission Gate tetap aktif.';
