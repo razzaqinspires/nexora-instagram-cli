@@ -1531,6 +1531,13 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       uploadConfirmed = true;
     } catch (error) {
       if (backlogDrain) lastUploadFinishedAt = Date.now();
+      if (error.code === 'DAILY_PUBLISH_LIMIT_REACHED') {
+        job.status = 'queued';
+        job.lastError = error.message;
+        savePublishingQueue(queue, config);
+        print(`[DAILY QUOTA HOLD] ${job.id.slice(0, 8)} tetap QUEUED; kuota harian telah habis. Job berikutnya tidak dimulai.`);
+        break;
+      }
       const safety = classifyInstagramAccountSafetyError(error);
       if (safety.scope !== 'source') {
         job.attempts = Number(job.attempts || 0) + 1;
