@@ -93,3 +93,45 @@ test('missed backlog selector validates its input and configured slot window', (
   assert.throws(() => getMissedQueueDrainJobs([], 1000, 0), /windowMinutes/);
   assert.throws(() => getMissedQueueDrainJobs([], 1000, 241), /windowMinutes/);
 });
+
+
+test('missed backlog selector recovers jobs migrated by older schedulers with an upcoming slotAt', () => {
+  const jobs = [
+    {
+      id: 'legacy-future',
+      status: 'queued',
+      scheduledAt: 9000,
+      slotAt: 9000,
+      slotHistory: ['2026-12-25@09:00'],
+      timeZone: 'Asia/Jakarta',
+      backlogOriginalSlotAt: 1_000_000,
+      backlogOriginalSlotKey: '2026-12-25@09:00',
+      backlogRecoveryStatus: 'pending'
+    },
+    { id: 'ordinary-future', status: 'queued', scheduledAt: 9000, slotAt: 9000 },
+    { id: 'review', status: 'needs_review', scheduledAt: 100, backlogRecoveryStatus: 'pending' }
+  ];
+  assert.deepEqual(getMissedQueueDrainJobs(jobs, 10_000_000, 120).map(job => job.id), ['legacy-future']);
+});
+
+test('missed backlog selector retains original schedule priority after rescheduling', () => {
+  const jobs = [
+    { id: 'older', status: 'queued', scheduledAt: 9000, slotAt: 9000, backlogOriginalSlotAt: 1000, backlogRecoveryStatus: 'pending' },
+    { id: 'newer', status: 'queued', scheduledAt: 8000, slotAt: 8000, backlogOriginalSlotAt: 2000, backlogRecoveryStatus: 'pending' }
+  ];
+  assert.deepEqual(getMissedQueueDrainJobs(jobs, 10000, 120).map(job => job.id), ['older', 'newer']);
+});
+
+test('missed backlog selector honors a persisted five-minute retry cooldown', () => {
+  const jobs = [{
+    id: 'cooldown',
+    status: 'queued',
+    scheduledAt: 100,
+    slotAt: 100,
+    backlogOriginalSlotAt: 100,
+    backlogRecoveryStatus: 'pending',
+    backlogNextAttemptAt: new Date(10_000 + 300_000).toISOString()
+  }];
+  assert.deepEqual(getMissedQueueDrainJobs(jobs, 10_000, 120), []);
+  assert.deepEqual(getMissedQueueDrainJobs(jobs, 310_000, 120).map(job => job.id), ['cooldown']);
+});
