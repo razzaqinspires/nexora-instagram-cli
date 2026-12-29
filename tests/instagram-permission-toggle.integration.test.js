@@ -10,7 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'src', 'cli.js');
 const relative = file => path.relative(ROOT, file).split(path.sep).join('/');
 
-test('disabled Permission Gate bypasses Autopilot permission checks and queue confirmation with an audit trail', t => {
+test('disabled Permission Gate bypasses permission checks across CLI workflows with an audit trail', t => {
   const suffix = randomUUID();
   const dataDir = path.join(ROOT, 'data');
   const mediaDir = path.join(ROOT, 'downloads', 'instagram');
@@ -95,6 +95,7 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   assert.equal(fs.existsSync(editedFile), true);
 
   // Backfill must no longer fail merely because Permission Gate is DISABLED.
+  config.permission.enabled = false;
   config.discovery.savedReels.enabled = false;
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
   const backfill = run('autopilot', '--saved-reels-backfill');
