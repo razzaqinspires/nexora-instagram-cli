@@ -147,7 +147,8 @@
     "queueFile": "./data/publishing-queue.json",
     "lockFile": "./data/autopilot.lock",
     "manualPublishRequestDir": "./data/manual-publish-requests",
-    "windowMinutes": 120
+    "windowMinutes": 120,
+    "dailyPublishLimit": 5
   },
   "permission": {
     "enabled": true,

@@ -83,3 +83,13 @@ test('Permission Gate DISABLED does not block direct download upload, Saved Reel
   assert.ok(backfillStart >= 0 && backfillEnd > backfillStart);
   assert.match(cli.slice(backfillStart, backfillEnd), /refreshPermissionGateState\(config\)/);
 });
+
+
+test('daily publishing quota is checked by the queue worker and shared upload entry point', () => {
+  const upload = fs.readFileSync(fileURLToPath(new URL('../src/instagram-upload.js', import.meta.url)), 'utf8');
+  const quota = fs.readFileSync(fileURLToPath(new URL('../src/instagram-publishing-quota.js', import.meta.url)), 'utf8');
+  assert.match(cli, /getDailyPublishingQuota\(\{[\s\S]*?dailyPublishLimit/);
+  assert.match(cli, /DAILY_PUBLISH_LIMIT_REACHED/);
+  assert.match(upload, /reserveDailyPublishingAttempt\(\{/);
+  assert.match(quota, /DEFAULT_DAILY_PUBLISH_LIMIT = 5/);
+});

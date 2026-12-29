@@ -5,6 +5,7 @@ import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 import { getPythonSessionPath, runPythonInstagram } from './python-instagram-provider.js';
 import { formatBytes } from './instagram-utils.js';
+import { DEFAULT_DAILY_PUBLISH_LIMIT, reserveDailyPublishingAttempt } from './instagram-publishing-quota.js';
 
 const execFile = promisify(execFileCallback);
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm']);
@@ -196,6 +197,13 @@ export async function uploadInstagramVideo(filePath, config, root, { caption = '
     const finalCaption = String(caption || config.publish.defaultCaption || '');
     print(`[UPLOAD] Provider: instagrapi CAA · mode: ${mediaType}`);
     print(`[UPLOAD] Durasi: ${info.duration.toFixed(1)} detik · Resolusi: ${info.width}x${info.height}`);
+    const quota = reserveDailyPublishingAttempt({
+      root,
+      timeZone: config.scheduler?.timeZone || 'Asia/Jakarta',
+      limit: config.scheduler?.dailyPublishLimit ?? DEFAULT_DAILY_PUBLISH_LIMIT,
+      source: 'instagram-upload'
+    });
+    print(`[DAILY QUOTA] ${quota.used}/${quota.limit} publikasi digunakan untuk ${quota.dateKey} (${quota.timeZone}); sisa ${quota.remaining}.`);
     print('[UPLOAD] Mengirim video ke Instagram. Jangan mengulang jika status publikasi belum dipastikan.');
 
     const result = await runPythonInstagram('upload', [
