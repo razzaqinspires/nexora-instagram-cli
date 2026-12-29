@@ -268,7 +268,7 @@ export function validatePublishingQueue(data, { windowMinutes = 120, slots = ['0
     if (job.backlogDrainedAt !== undefined && (typeof job.backlogDrainedAt !== 'string' || !Number.isFinite(Date.parse(job.backlogDrainedAt)))) throw new Error(`${label} memiliki timestamp backlogDrainedAt yang tidak valid.`);
     if (job.backlogOriginalSlotKey !== undefined || job.backlogOriginalSlotAt !== undefined) {
       if (typeof job.backlogOriginalSlotKey !== 'string'
-        || !/^\\d{4}-\\d{2}-\\d{2}@([01]\\d|2[0-3]):[0-5]\\d$/.test(job.backlogOriginalSlotKey)
+        || !/^\d{4}-\d{2}-\d{2}@([01]\d|2[0-3]):[0-5]\d$/.test(job.backlogOriginalSlotKey)
         || !isValidDateKey(job.backlogOriginalSlotKey.slice(0, 10))
         || !Number.isSafeInteger(job.backlogOriginalSlotAt)) {
         throw new Error(`${label} memiliki metadata slot backlog asal yang tidak valid.`);
