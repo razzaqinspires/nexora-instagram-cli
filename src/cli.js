@@ -1647,7 +1647,11 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         print(`[RETRY] Persiapan/upload gagal sebelum request publikasi dimulai (${job.attempts}/${config.scheduler.maxRetries}). Slot baru: ${job.date} ${job.time} ${job.timeZone}. ${error.message}`);
       }
       savePublishingQueue(queue, config);
+      if (backlogDrain && job.status === 'queued' && lastUploadFinishedAt !== null) {
+        job.backlogNextAttemptAt = new Date(lastUploadFinishedAt + minIntervalMs).toISOString();
+      }
       if (backlogDrain && job.status === 'needs_review') {
+        job.backlogRecoveryStatus = 'needs_review';
         print('[QUEUE DRAIN STOP] Hasil upload perlu pemeriksaan manual; batch dihentikan agar tidak melanjutkan publikasi dengan status yang ambigu.');
         break;
       }
@@ -1660,6 +1664,8 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       if (backlogDrain) {
         job.backlogDrained = true;
         job.backlogDrainedAt = job.publishedAt;
+        job.backlogRecoveryStatus = 'published';
+        delete job.backlogNextAttemptAt;
       }
       job.lastError = '';
       history.data.uploaded = [...(history.data.uploaded || []), job.url];
@@ -2296,11 +2302,12 @@ function printQueue(queue, config) {
   const now = Date.now();
   for (const job of jobs) {
     const safeTitle = safeConsoleText(job.title || job.url);
-    const missed = job.status === 'queued' && Number.isSafeInteger(job.slotAt)
-      && now >= job.slotAt + config.scheduler.windowMinutes * 60_000;
-    const status = missed ? (job.manualSchedule ? 'MISSED→REVIEW' : 'MISSED→MOVE') : job.status.toUpperCase();
+    const originalBacklogAt = job.status === 'queued' ? getBacklogOriginalSlotAt(job) : null;
+    const missed = job.status === 'queued' && Number.isSafeInteger(originalBacklogAt)
+      && now >= originalBacklogAt + config.scheduler.windowMinutes * 60_000;
+    const status = missed ? (job.manualSchedule ? 'MISSED→REVIEW' : 'BACKLOG') : job.status.toUpperCase();
     print(`${status.padEnd(16)} ${job.date} ${job.time} ${job.timeZone || config.scheduler.timeZone} · ${safeConsoleText(job.hashtag, 60)} · ${safeTitle} · ID ${job.id}`);
-    if (missed) print(job.manualSchedule ? '  Jadwal manual sudah terlewat; tidak akan dipindahkan otomatis.' : '  Slot asal sudah lewat; akan dipindahkan ke slot kosong berikutnya saat autopilot dijalankan.');
+    if (missed) print(job.manualSchedule ? '  Jadwal manual sudah terlewat; perlu pemeriksaan manual.' : '  Slot asli sudah terlewat; job dipertahankan sebagai backlog dan diproses FIFO saat Autopilot LIVE aktif.');
     if (job.status === 'needs_review' && job.lastError) print(`  Perlu pemeriksaan: ${safeConsoleText(job.lastError, 400)}`);
   }
   const local = getZonedParts(now, config.scheduler.timeZone);
