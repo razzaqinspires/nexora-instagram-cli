@@ -33,7 +33,10 @@ export function reconcilePublishingQueue(jobs = [], uploadedUrls = [], { now = D
       job.status = 'published';
       job.reconciledAt = new Date(now).toISOString();
       job.reconciliationReason = 'uploaded_history_match';
-      if (job.backlogOriginalSlotAt) job.backlogRecoveryStatus = 'published';
+      if (job.backlogOriginalSlotAt) {
+        job.backlogRecoveryStatus = 'published';
+        job.backlogDrained = true;
+      }
       delete job.manualPublishRequestId;
       delete job.manualPublishRequestedAt;
       job.lastError = '';
@@ -43,7 +46,10 @@ export function reconcilePublishingQueue(jobs = [], uploadedUrls = [], { now = D
       reconciled.add(job.url);
       job.reconciledAt = new Date(now).toISOString();
       job.reconciliationReason = 'queue_published_history_restored';
-      if (job.backlogOriginalSlotAt) job.backlogRecoveryStatus = 'published';
+      if (job.backlogOriginalSlotAt) {
+        job.backlogRecoveryStatus = 'published';
+        job.backlogDrained = true;
+      }
       report.changed = true;
       report.restoredHistoryFromQueue += 1;
     } else if (job.status === 'uploading' || job.status === 'needs_review') {
@@ -51,6 +57,7 @@ export function reconcilePublishingQueue(jobs = [], uploadedUrls = [], { now = D
     }
     if (job.status === 'published' && job.backlogOriginalSlotAt && job.backlogRecoveryStatus !== 'published') {
       job.backlogRecoveryStatus = 'published';
+      job.backlogDrained = true;
       report.changed = true;
     }
   }
