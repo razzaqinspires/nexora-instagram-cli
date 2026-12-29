@@ -2245,3 +2245,55 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 5. Jangan mengklaim selesai sebelum hasil test/CI yang relevan terverifikasi; jangan menjalankan publikasi Instagram nyata saat pengujian tanpa instruksi eksplisit.
 6. Kontrak Permission Gate tidak boleh diubah diam-diam: DISABLED melewati seluruh pemeriksaan yang dimiliki Permission Gate; ENABLED memberlakukan seluruh pemeriksaan izin secara ketat. Kontrol operasional di luar Permission Gate tetap terpisah.
 7. Aturan tata kerja dan format rekomendasi di atas menjadi standar proyek untuk sesi berikutnya; perubahan terhadap standar ini harus dibahas terlebih dahulu dengan pengguna.
+
+
+## 29 Desember 2026 — Finalisasi Permission Gate bypass Queue Backlog Drain
+
+### Status GitHub
+- Branch implementasi: `fix/permission-gate-absolute-bypass-queue-drain`.
+- Base branch: `main` pada `a60e191f617215b4ac94da5f35c9eca147d574a3`.
+- Pull request #22: merged ke `main` menggunakan squash.
+- Commit merge/main terbaru saat finalisasi: `6bf7f3f6aef6dd7d552f6da5fa5175ab1ea3d628`.
+- Branch utama yang menjadi target pull pengguna: `main`.
+
+### Perubahan final
+- Gate DISABLED tidak lagi memblokir menu 5 > 12 atau argumen `autopilot --queue-drain`.
+- Semua pemeriksaan yang dimiliki Permission Gate dilewati saat Gate DISABLED: izin per-Reel, evidence reference, reuse scope, dan queue approval/confirmation.
+- Job `pending_approval` dilepas menjadi `queued` oleh owner override ketika Autopilot LIVE dimulai; bypass dicatat ke audit lokal.
+- Gate ENABLED tetap mewajibkan validasi izin per-Reel. Gate dibaca ulang setelah cooldown agar perubahan toggle saat proses berjalan diterapkan sebelum upload berikutnya.
+- Pemeriksaan kelanjutan backlog hanya mewajibkan `publish.enabled=true` dan config lokal yang valid; status Gate bukan lagi syarat worker.
+- Menu 12 menampilkan penjelasan sesuai status Gate, sehingga operator tahu apakah strict enforcement atau bypass sedang berlaku.
+
+### File final yang berubah
+- `src/cli.js`
+- `tests/instagram-autopilot-backlog-wiring.test.js`
+- `tests/instagram-permission-toggle.integration.test.js`
+- `README.md`
+- `PROJECT_STATE.md`
+
+### Verifikasi
+- GitHub Actions CI run #296 (`52470573508`) pada head PR `1b81ae47a413dbc79762156eadd12a6f844ce791` selesai SUCCESS.
+- Semua lima job sukses: Node.js 20, Node.js 22, Python 3.11, Python 3.12, dan Python 3.13.
+- Node 20/22 melewati syntax check, TypeScript SDK contract, embedded-host integration, unit tests, offline auth diagnostics, dan dependency audit.
+- Python 3.11/3.12/3.13 melewati dependency install, compile, offline unit tests, dan `pip check`.
+- Integration test Queue Backlog Drain menggunakan file media fixture yang sengaja tidak valid; worker berhenti pada validasi media sebelum upload. Tidak ada request atau publikasi Instagram nyata.
+- Hasil CI pada PR head terverifikasi; workflow push pasca-merge ke main belum terlihat pada saat catatan ini diperbarui.
+- Pengujian perangkat Termux/PRoot pengguna masih menunggu pull dan test lokal.
+
+### Langkah berikutnya
+1. Pengguna melakukan fast-forward pull dari `origin main`.
+2. Jalankan `npm run check` dan `npm test`.
+3. Periksa `node src/cli.js permission status`.
+4. Verifikasi menu 5 > 12 pada fixture/dry-run atau antrean aman terlebih dahulu; LIVE dapat memublikasikan konten nyata jika antrean berisi job valid.
+5. Jangan hapus backup lokal, session, file media, atau data queue.
+
+### Aturan mutlak proyek untuk sesi berikutnya
+- Selalu jelaskan daftar perubahan terbaru pada setiap update.
+- Selalu sertakan tepat lima saran peningkatan tingkat lanjut ketika memberikan rekomendasi peningkatan proyek.
+- Selalu periksa branch, commit terbaru, dan status Git sebelum perubahan; jangan menghapus backup atau data pengguna tanpa persetujuan.
+- Selalu perbarui bagian paling bawah `PROJECT_STATE.md` setelah perubahan penting, termasuk branch, commit, file, fitur, verifikasi, masalah, dan langkah berikutnya.
+- Jangan menyatakan pekerjaan terverifikasi sebelum bukti test/CI tersedia; jangan melakukan publikasi Instagram nyata selama pengujian tanpa instruksi eksplisit.
+- Permission Gate DISABLED wajib melewati seluruh pemeriksaan yang berasal dari Permission Gate tanpa meminta Gate diaktifkan kembali.
+- Permission Gate ENABLED wajib menerapkan seluruh pemeriksaan izin secara ketat.
+- Kontrol operasional di luar Permission Gate tetap berdiri sendiri dan tidak boleh disamarkan sebagai pemeriksaan Permission Gate.
+- Aturan tata kerja dan rekomendasi ini menjadi standar proyek berikutnya; perubahan standar dibahas terlebih dahulu dengan pengguna.
