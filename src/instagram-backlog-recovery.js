@@ -1,6 +1,6 @@
 import { zonedDateTimeToEpoch } from './instagram-scheduler.js';
 
-const SLOT_KEY_PATTERN = /^(\d{4}-\d{2}-\d{2})@([01]\d|2[0-3]):[0-5]\d$/;
+const SLOT_KEY_PATTERN = /^(\d{4}-\d{2}-\d{2})@((?:[01]\d|2[0-3]):[0-5]\d)$/;
 
 function getSlotTimestamp(slotKey, timeZone) {
   if (typeof slotKey !== 'string') return null;
