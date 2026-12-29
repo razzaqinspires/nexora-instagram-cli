@@ -24,6 +24,7 @@ import {
 } from './instagram-session.js';
 import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers, searchInstagramHashtagReels, listInstagramSavedReels } from './instagram-media.js';
 import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
+import { DEFAULT_DAILY_PUBLISH_LIMIT, getDailyPublishingQuota } from './instagram-publishing-quota.js';
 import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
@@ -1424,6 +1425,21 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
     }
   };
   for (const job of due) {
+    let dailyQuota;
+    try {
+      dailyQuota = getDailyPublishingQuota({
+        root: ROOT,
+        timeZone: config.scheduler.timeZone || 'Asia/Jakarta',
+        limit: config.scheduler.dailyPublishLimit ?? DEFAULT_DAILY_PUBLISH_LIMIT
+      });
+    } catch (error) {
+      print(`[DAILY QUOTA HOLD] Ledger kuota tidak dapat diverifikasi; publikasi dihentikan: ${safeConsoleText(error.message, 300)}`);
+      break;
+    }
+    if (dailyQuota.remaining <= 0) {
+      print(`[DAILY QUOTA HOLD] Batas harian ${dailyQuota.limit} publikasi tercapai untuk ${dailyQuota.dateKey} (${dailyQuota.timeZone}); ${due.length} job tidak diproses lebih lanjut dan tetap mengikuti status antreannya.`);
+      break;
+    }
     if (backlogDrain && !queueDrainPublishingStillEnabled()) {
       print('[QUEUE DRAIN STOP] publish.enabled tidak aktif atau config lokal tidak dapat diverifikasi; tidak ada upload berikutnya yang dimulai.');
       break;
