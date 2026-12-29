@@ -1244,13 +1244,33 @@ function relativeProjectPath(file) {
   return path.relative(ROOT, file).split(path.sep).join('/');
 }
 
-function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption, { status = 'queued' } = {}) {
-  const existing = queue.data.jobs.filter(job => job.status !== 'cancelled');
-  const slot = scheduleNextSlot(Date.now(), existing, {
-    timeZone: config.scheduler.timeZone,
-    slots: config.scheduler.slots,
-    windowMinutes: config.scheduler.windowMinutes
-  });
+function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption, { status = 'queued', targetSlot = null } = {}) {
+  const existing = queue.data.jobs.filter(job => job.status !== 'cancelled' && job.backlogDrained !== true);
+  let slot;
+  if (targetSlot) {
+    if (existing.some(job => job.slotKey === targetSlot.slotKey || job.slotHistory?.includes(targetSlot.slotKey))) {
+      throw new Error(`Slot persiapan ${targetSlot.slotKey} sudah digunakan atau tercatat dalam riwayat job lain.`);
+    }
+    const expectedSlotAt = zonedDateTimeToEpoch(targetSlot.date, targetSlot.time, targetSlot.timeZone || config.scheduler.timeZone);
+    if (expectedSlotAt !== targetSlot.slotAt || targetSlot.slotKey !== `${targetSlot.date}@${targetSlot.time}`) {
+      throw new Error('Target slot persiapan tidak konsisten dengan tanggal, waktu, atau zona waktu.');
+    }
+    slot = {
+      date: targetSlot.date,
+      time: targetSlot.time,
+      slotKey: targetSlot.slotKey,
+      slotAt: targetSlot.slotAt,
+      scheduledAt: targetSlot.slotAt,
+      timeZone: targetSlot.timeZone || config.scheduler.timeZone,
+      lateStart: false
+    };
+  } else {
+    slot = scheduleNextSlot(Date.now(), existing, {
+      timeZone: config.scheduler.timeZone,
+      slots: config.scheduler.slots,
+      windowMinutes: config.scheduler.windowMinutes
+    });
+  }
   const job = {
     id: randomUUID(),
     url: candidate.url,
@@ -1263,6 +1283,7 @@ function scheduleQueueJob(queue, config, candidate, rawFile, editedFile, caption
     status,
     attempts: 0,
     createdAt: new Date().toISOString(),
+    ...(targetSlot ? { preparationCycleKey: targetSlot.slotKey } : {}),
     ...slot
   };
   queue.data.jobs.push(job);
@@ -1679,6 +1700,7 @@ async function discoverAndQueue(config, queue, history, {
   savedReelsOverride = null,
   includeSavedReels = true,
   maxCandidatesOverride = null,
+  targetSlot = null,
   onAccountSafetyStop = null
 } = {}) {
   if (config.discovery?.enabled !== true) throw new Error('discovery.enabled=false. Aktifkan melalui config/config.json.');
@@ -2037,12 +2059,13 @@ async function discoverAndQueue(config, queue, history, {
       }
       const sourceHashtags = Array.isArray(result.hashtags) ? result.hashtags.length : 0;
       printAutopilotProgress('CAPTION', `Metadata caption diambil; ${sourceHashtags} hashtag sumber ditemukan.`, config.scheduler.timeZone);
-      for (const [videoIndex, rawFile] of videos.entries()) {
+      const videosToQueue = targetSlot ? videos.slice(0, 1) : videos;
+      for (const [videoIndex, rawFile] of videosToQueue.entries()) {
         printAutopilotProgress('WATERMARK', `Memproses watermark XARVIONEX untuk file ${videoIndex + 1}/${videos.length}.`, config.scheduler.timeZone);
         const editedFile = await renderXarvionexWatermark(rawFile, config, ROOT, { print });
         printAutopilotProgress('WATERMARK', `Selesai: ${path.basename(editedFile)}.`, config.scheduler.timeZone);
         const status = getDiscoveryQueueStatus({ dryRun });
-        const job = scheduleQueueJob(queue, config, item, rawFile, editedFile, result.caption || '', { status });
+        const job = scheduleQueueJob(queue, config, item, rawFile, editedFile, result.caption || '', { status, targetSlot });
         queuedCount += 1;
         savedItemQueued = true;
         printAutopilotProgress('QUEUE', `Job ${job.id} tersimpan dengan status ${job.status.toUpperCase()} pada ${job.date} ${job.time} ${job.timeZone}.`, config.scheduler.timeZone);
