@@ -148,7 +148,9 @@
     "lockFile": "./data/autopilot.lock",
     "manualPublishRequestDir": "./data/manual-publish-requests",
     "windowMinutes": 120,
-    "dailyPublishLimit": 5
+    "dailyPublishLimit": 5,
+    "prepareLeadMinutes": 180,
+    "preparationStateFile": "./data/preparation-cycles.json"
   },
   "permission": {
     "enabled": true,
