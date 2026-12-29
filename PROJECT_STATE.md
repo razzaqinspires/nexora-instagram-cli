@@ -2178,3 +2178,8 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 ### Koreksi import missed-backlog — 29 Desember 2026
 - Pemeriksaan final integrasi menemukan bahwa helper getMissedQueueDrainJobs belum ditambahkan pada daftar import src/cli.js. Import diperbaiki sebelum pengguna diminta pull.
 - CI pada commit koreksi import menjadi acuan final; tidak ada publikasi Instagram yang dijalankan.
+
+
+### Wiring regression tests dan status log menu 7 — 29 Desember 2026
+- Tambah tests/instagram-autopilot-backlog-wiring.test.js untuk memastikan named import selector ada, menu 7 menjalankan missed-only drain sebelum discovery, menu 12 tetap drain semua QUEUED, dan backlog recovery mendahului slot reconciliation.
+- Log MODE pada menu 7 kini menyatakan pemeriksaan backlog otomatis dan jeda 5 menit agar perilaku operasional terlihat jelas.

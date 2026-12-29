@@ -172,7 +172,7 @@ Operasi manual terpisah tetap tersedia dari `npm start` → `5. Autopilot & Sche
 
 Menu 12 dapat mengunggah lebih awal daripada jadwal asal dan melewati batas slot rutin harian; gunakan hanya setelah meninjau setiap job dan memastikan hak publikasi. Integrasi otomatis menu 7 berbeda: ia hanya mengambil job yang benar-benar melewati jendela slot, bukan seluruh antrean. Jeda lima menit adalah throttle lokal, bukan jaminan bahwa Instagram tidak akan menerapkan rate limit atau challenge. Global Account Safety Guard tetap menghentikan publikasi ketika sinyal rate limit, challenge, autentikasi, atau integritas session dikenali.
 
-Job yang sukses melalui Backlog Drain ditandai `backlogDrained`. Reservasi slot asal dilepas untuk penjadwalan selanjutnya; tanggal, jam, dan timestamp job tetap dipertahankan sebagai jejak jadwal awal.
+Job yang sukses melalui Backlog Drain menu 12 atau missed-backlog drain otomatis menu 7 ditandai `backlogDrained`. Reservasi slot asal dilepas untuk penjadwalan selanjutnya; tanggal, jam, dan timestamp job tetap dipertahankan sebagai jejak jadwal awal.
 
 Perintah terminal setara:
 

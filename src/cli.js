@@ -2520,7 +2520,7 @@ async function runAutopilot(config, args = []) {
   } else if (dryRun) {
     printAutopilotProgress('MODE', 'DRY RUN aktif: pencarian, pemeriksaan izin, download, watermark, dan antrean persiapan berjalan; upload Instagram dimatikan.', config.scheduler.timeZone);
   } else {
-    printAutopilotProgress('MODE', 'LIVE aktif: pekerjaan queued yang jatuh tempo dapat dikirim ke Instagram.', config.scheduler.timeZone);
+    printAutopilotProgress('MODE', continuousAutopilot ? 'LIVE aktif: backlog QUEUED yang melewati jendela slot diperiksa dan diproses sebelum discovery; jeda backlog minimum 5 menit.' : 'LIVE aktif: pekerjaan queued yang jatuh tempo dapat dikirim ke Instagram.', config.scheduler.timeZone);
   }
 
   if (once) {
