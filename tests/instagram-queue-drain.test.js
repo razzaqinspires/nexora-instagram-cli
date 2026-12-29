@@ -108,7 +108,7 @@ test('missed backlog selector recovers jobs migrated by older schedulers with an
       backlogOriginalSlotKey: '2026-12-25@09:00',
       backlogRecoveryStatus: 'pending'
     },
-    { id: 'ordinary-future', status: 'queued', scheduledAt: 9000, slotAt: 9000 },
+    { id: 'ordinary-future', status: 'queued', scheduledAt: 10_060_000, slotAt: 10_060_000 },
     { id: 'review', status: 'needs_review', scheduledAt: 100, backlogRecoveryStatus: 'pending' }
   ];
   assert.deepEqual(getMissedQueueDrainJobs(jobs, 10_000_000, 120).map(job => job.id), ['legacy-future']);
