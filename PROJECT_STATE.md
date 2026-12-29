@@ -2425,3 +2425,42 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Post-merge main CI run #52480913699 sedang queued saat catatan ini diperbarui; status akhir masih harus diperiksa.
 - Checkout Termux pengguna saat audit: `main`, sinkron dengan `origin/main`, hanya memiliki tiga backup lokal untracked; ketiganya tidak disentuh.
 - Tidak ada login, download, atau publikasi Instagram nyata yang dijalankan.
+
+
+## 29 Desember 2026 — Backlog Migration, Publication Reconciliation, dan H-3 Content Preparation (candidate)
+
+### Keputusan implementasi
+- Backlog lama dimigrasikan dari slot asal paling awal pada `slotHistory` ke metadata persisten `backlogOriginalSlotKey`, `backlogOriginalSlotAt`, dan `backlogRecoveryStatus=pending`. Migrasi tidak menghapus job, file media, backup, atau riwayat.
+- Worker backlog memilih berdasarkan slot asal immutable, bukan hanya `slotAt` terkini. FIFO memakai timestamp jadwal asal. Job manual satu-kali, `pending_approval`, dan `needs_review` tetap tidak masuk batch otomatis.
+- Jeda lima menit setelah setiap percobaan backlog disimpan pada job berikutnya melalui `backlogNextAttemptAt`, sehingga restart terminal tidak menghilangkan cooldown. Job yang berhasil ditandai `published`, `backlogDrained=true`, dan backlog slot dibebaskan untuk penggunaan berikutnya.
+- Publication reconciliation membandingkan URL job dengan `history.data.uploaded`. Riwayat yang mengonfirmasi URL akan mengubah job menjadi `published`; job yang sudah berstatus published memulihkan URL yang hilang dari history. Status `uploading`/`needs_review` tanpa bukti konfirmasi tetap ditahan untuk pemeriksaan manual; tidak ada asumsi sukses dari HTTP error.
+- Continuous Autopilot menjalankan satu siklus persiapan per slot pada H-3. Default slot 09:00/12:00/18:00 menghasilkan jendela persiapan 06:00/09:00/15:00 di `scheduler.timeZone`. Jika terminal aktif setelah H-3 tetapi sebelum slot mulai, siklus yang belum selesai dikejar sekali. Setelah slot mulai, persiapan untuk slot tersebut tidak dijalankan.
+- Satu siklus H-3 mencari hashtag/Reels, memeriksa Saved Reels jika fitur Saved Reels aktif, memproses metadata/relevansi/Permission Gate, download dan watermark, lalu membuat maksimal satu job pada slot target. Tidak ada upload sebelum waktu slot. Slot tanpa kandidat tetap kosong.
+- Status persiapan disimpan pada `scheduler.preparationStateFile` (default `data/preparation-cycles.json`). Status `running` dapat dilanjutkan setelah restart; status terminal tidak diulang pada slot yang sama.
+- Global publishing cap tetap 5 percobaan per hari; cooldown backlog, Global Account Safety Guard, permission bypass contract, serta validasi media dan queue integrity tetap berlaku.
+
+### Implementasi kandidat
+- `src/instagram-backlog-recovery.js`: deteksi slot asal dari `slotHistory` dan migrasi idempotent untuk backlog lama.
+- `src/instagram-queue-reconciliation.js`: penyelarasan queue dengan upload history lokal, termasuk menahan hasil ambigu.
+- `src/instagram-preparation-scheduler.js`: penghitungan H-3 timezone-aware, persistence record per slot, resume siklus yang terputus.
+- `src/instagram-queue-drain.js`: seleksi backlog berdasar slot asal dan persisted cooldown.
+- `src/instagram-scheduler.js`: queue validator untuk metadata baru dan pengecualian backlog dari reschedule reguler.
+- `src/cli.js`: startup/loop reconciliation + migration, target slot assignment, H-3 prep orchestration, saved reels toggle respect, persisted cooldown, dan label backlog pada status queue.
+- `config/config.example.json`: `scheduler.prepareLeadMinutes=180`, `scheduler.preparationStateFile=./data/preparation-cycles.json`.
+- Tests baru: `tests/instagram-backlog-recovery.test.js`, `tests/instagram-queue-reconciliation.test.js`, `tests/instagram-preparation-scheduler.test.js`; regression updates pada queue-drain, scheduler, dan Autopilot wiring.
+- `README.md`: dokumentasi pipeline H-3, migrasi backlog, dan reconciliation.
+
+### Status Git dan verifikasi
+- Branch kandidat: `feat/backlog-reconcile-preslot-prep`.
+- Base branch `main`: `298147d97716c2aaf36366c8cbecb7ee97a12ce4`.
+- Candidate HEAD saat catatan: `c0c815b8f0c8b7470f20d681a26efd28f39fef88`; 30 commit ahead, 0 behind; belum dibuat PR/merge.
+- GitHub Actions dan test belum dijalankan untuk kandidat ini. Seluruh status fitur adalah candidate/under verification, bukan verified.
+- Tidak ada Instagram login, search, download, watermark processing terhadap konten live, atau publikasi nyata yang dijalankan oleh proses implementasi ini.
+- Pemeriksaan Git lokal Termux terbaru tidak tersedia dalam sesi ini. Jangan mengasumsikan checkout pengguna sudah berada pada branch/commit kandidat.
+
+### Pemeriksaan sebelum merge
+- Jalankan `npm run check`, `npm test`, CI Node.js 20/22 dan Python 3.11/3.12/3.13.
+- Periksa migration dan reconciliation fixtures; khususnya job `needs_review` ambiguous harus tetap tertahan, bukan dipaksa published.
+- Pastikan H-3 tidak mengeksekusi upload; publikasi hanya oleh scheduler setelah target slot jatuh tempo dan semua guard lulus.
+- Jangan menjalankan menu 7 LIVE atau menu 12 dalam tes integrasi.
+- Setelah CI lulus, tinjau PR dan merge; kemudian pengguna menjalankan fast-forward pull, check, dan test pada Termux tanpa menyentuh tiga file backup lokal.
