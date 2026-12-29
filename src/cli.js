@@ -1403,19 +1403,24 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
   }
   let lastUploadFinishedAt = null;
   let accountSafetyStop = null;
-  const queueDrainControlsStillEnabled = () => {
-    if (config.permission?.enabled !== true || config.publish?.enabled !== true) return false;
+  const queueDrainPublishingStillEnabled = () => {
     try {
       const safeConfigPath = assertProjectStoragePath(CONFIG_PATH, 'config/config.json');
       const persisted = JSON.parse(fs.readFileSync(safeConfigPath, 'utf8'));
-      return persisted.permission?.enabled === true && persisted.publish?.enabled === true;
+      const publishEnabled = persisted?.publish?.enabled;
+      const permissionEnabled = persisted?.permission?.enabled;
+      if (typeof publishEnabled !== 'boolean') return false;
+      if (permissionEnabled !== undefined && typeof permissionEnabled !== 'boolean') return false;
+      config.publish.enabled = publishEnabled;
+      config.permission.enabled = permissionEnabled === undefined ? true : permissionEnabled;
+      return publishEnabled;
     } catch {
       return false;
     }
   };
   for (const job of due) {
-    if (backlogDrain && !queueDrainControlsStillEnabled()) {
-      print('[QUEUE DRAIN STOP] Permission Gate atau publish tidak lagi aktif pada config lokal; tidak ada upload berikutnya yang dimulai.');
+    if (backlogDrain && !queueDrainPublishingStillEnabled()) {
+      print('[QUEUE DRAIN STOP] publish.enabled tidak aktif atau config lokal tidak dapat diverifikasi; tidak ada upload berikutnya yang dimulai.');
       break;
     }
     let rawFile;
@@ -1468,9 +1473,22 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         printAutopilotProgress('QUEUE DRAIN COOLDOWN', `Upload berikutnya ditahan ${Math.ceil(waitMs / 1000)} detik agar jeda minimum tetap ${Math.ceil(minIntervalMs / 60000)} menit setelah upaya sebelumnya selesai.`, config.scheduler.timeZone);
         await sleep(waitMs);
       }
-      if (!queueDrainControlsStillEnabled()) {
-        print('[QUEUE DRAIN STOP] Pengaman lokal berubah selama cooldown; tidak ada upload berikutnya yang dimulai.');
+      if (!queueDrainPublishingStillEnabled()) {
+        print('[QUEUE DRAIN STOP] publish.enabled nonaktif atau config lokal tidak valid setelah cooldown; tidak ada upload berikutnya yang dimulai.');
         break;
+      }
+      // Permission Gate is intentionally re-evaluated after cooldown. DISABLED
+      // bypasses every per-Reel permission/approval check; ENABLED remains strict.
+      try {
+        assertVideoPermissionForUse(config, job.url, 'scheduled_upload');
+      } catch (error) {
+        job.status = 'pending_approval';
+        delete job.manualPublishRequestId;
+        delete job.manualPublishRequestedAt;
+        job.lastError = 'Permission Gate menahan publikasi: ' + error.message;
+        savePublishingQueue(queue, config);
+        print('[PERMISSION HOLD] ' + job.id.slice(0, 8) + ' dipindahkan ke pending_approval; tidak diunggah.');
+        continue;
       }
     }
 
@@ -2396,12 +2414,6 @@ async function runAutopilot(config, args = []) {
     throw new Error('--only-job hanya menerima ID job valid pada queue-only --once.');
   }
   const permissionGateEnabled = refreshPermissionGateState(config);
-  if (queueDrain && !permissionGateEnabled) {
-    print('\n[QUEUE DRAIN BLOCKED — PERMISSION GATE]');
-    print('Queue Backlog Drain membutuhkan Permission Gate ENABLED.');
-    print('Aktifkan Gate melalui menu 6, pastikan setiap Reel memiliki izin eksplisit, lalu ulangi menu 5 > 12.');
-    return;
-  }
   const pollArgIndex = args.indexOf('--poll-seconds');
   const pollSeconds = pollArgIndex >= 0 ? Number(args[pollArgIndex + 1]) : config.scheduler.pollIntervalSeconds;
   if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) throw new Error('--poll-seconds harus berupa bilangan bulat 5 sampai 3600.');
@@ -3936,13 +3948,18 @@ async function interactiveMenu(config) {
             }
           }
         } else if (sub === '12') {
-          if (config.permission.enabled !== true) {
-            menuError = 'Queue Backlog Drain diblokir: aktifkan Permission Gate melalui menu 6. DEBUG BYPASS tidak diizinkan.';
-          } else if (config.publish.enabled !== true) {
+          if (config.publish.enabled !== true) {
             menuError = 'Queue Backlog Drain membutuhkan publish.enabled=true; aktifkan melalui menu 5 > 10.';
           } else {
+            const gateEnabled = refreshPermissionGateState(config);
             print('[QUEUE DRAIN WARNING] Mode ini mengabaikan waktu slot dan memproses semua job QUEUED satu per satu.');
-            print('[QUEUE DRAIN WARNING] Hanya Reel dengan izin publikasi eksplisit yang dapat dikirim. Pending approval dan needs review dikecualikan.');
+            if (gateEnabled) {
+              print('[PERMISSION GATE] ENABLED: setiap Reel wajib memiliki izin valid dan scope publikasi yang lengkap. Job tanpa izin tetap ditahan.');
+              print('[QUEUE DRAIN WARNING] Pending approval dan needs review tetap dikecualikan saat Gate ENABLED.');
+            } else {
+              print('[PERMISSION BYPASS] DISABLED: seluruh pemeriksaan izin per-Reel dan approval yang dikelola Permission Gate dilewati; setiap bypass dicatat ke audit lokal.');
+              print('[QUEUE DRAIN WARNING] Job pending_approval akan dilepas ke QUEUED oleh owner override. Validasi file, publish.enabled, cooldown, dan Global Account Safety Guard tetap berjalan.');
+            }
             print('[QUEUE DRAIN WARNING] Jeda minimum 5 menit dimulai setelah setiap upaya upload selesai. Ini bukan jaminan bebas rate-limit Instagram.');
             const confirmation = (await rl.question('Untuk memproses backlog sekarang, ketik DRAIN QUEUE: ')).trim();
             if (confirmation === 'DRAIN QUEUE') {
