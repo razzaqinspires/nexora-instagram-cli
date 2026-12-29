@@ -58,7 +58,7 @@ export async function runAutopilotIteration({
     throw new TypeError('discover must be a function or null.');
   }
 
-  const initialPublication = !dryRun ? await publishDueJobs() : null;
+  const initialPublication = !dryRun ? await publishDueJobs({ phase: 'before-discovery' }) : null;
   if (initialPublication?.accountSafetyStop === true) {
     return {
       dryRun,
@@ -78,7 +78,7 @@ export async function runAutopilotIteration({
     };
   }
 
-  const finalPublication = !dryRun && discover ? await publishDueJobs() : null;
+  const finalPublication = !dryRun && discover ? await publishDueJobs({ phase: 'after-discovery' }) : null;
   return {
     dryRun,
     publicationSkipped: dryRun,

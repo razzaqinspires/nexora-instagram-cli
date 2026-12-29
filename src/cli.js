@@ -1364,7 +1364,7 @@ function releasePendingApprovalJobsForBypass(queue, config) {
   return released;
 }
 
-async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, onAccountSafetyStop = null, drainAllQueued = false, minIntervalMs = DEFAULT_QUEUE_DRAIN_INTERVAL_MS } = {}) {
+async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, onAccountSafetyStop = null, drainAllQueued = false, drainMissedQueued = false, minIntervalMs = DEFAULT_QUEUE_DRAIN_INTERVAL_MS } = {}) {
   const manualRequestDirectory = assertProjectStoragePath(
     resolveFromRoot(config.scheduler.manualPublishRequestDir || './data/manual-publish-requests'),
     'scheduler.manualPublishRequestDir'
@@ -1378,13 +1378,19 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       print(`[MANUAL UPLOAD ${result.outcome.toUpperCase()}] ${subject} · ${safeConsoleText(result.reason, 200)}`);
     }
   });
+  const backlogDrain = drainAllQueued || drainMissedQueued;
   let due;
-  if (drainAllQueued) {
+  if (backlogDrain) {
     due = getQueueDrainJobs(queue.data.jobs).filter(job => !onlyJobId || job.id === onlyJobId);
     const pendingApproval = queue.data.jobs.filter(job => job.status === 'pending_approval').length;
     const needsReview = queue.data.jobs.filter(job => job.status === 'needs_review').length;
     print(`[QUEUE DRAIN] ${due.length} job QUEUED dipilih tanpa menunggu slot jadwal; pending_approval=${pendingApproval} dan needs_review=${needsReview} tetap dikecualikan.`);
     print(`[QUEUE DRAIN] Jeda minimum ${Math.ceil(minIntervalMs / 60000)} menit dihitung setelah setiap upaya upload selesai. Job tanpa izin/file valid tidak akan diunggah.`);
+  } else if (drainMissedQueued) {
+    due = getMissedQueueDrainJobs(queue.data.jobs, Date.now(), config.scheduler.windowMinutes)
+      .filter(job => !onlyJobId || job.id === onlyJobId);
+    print('[AUTOPILOT BACKLOG] ' + due.length + ' job QUEUED melewati jendela slot asli dipilih; job terjadwal di masa depan tidak disentuh.');
+    print('[AUTOPILOT BACKLOG] Jeda minimum ' + Math.ceil(minIntervalMs / 60000) + ' menit setelah setiap upaya upload selesai; pending_approval, needs_review, dan jadwal manual satu-kali dikecualikan.');
   } else {
     const now = Date.now();
     queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now, {
@@ -1408,7 +1414,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
     }
   };
   for (const job of due) {
-    if (drainAllQueued && !queueDrainControlsStillEnabled()) {
+    if (backlogDrain && !queueDrainControlsStillEnabled()) {
       print('[QUEUE DRAIN STOP] Permission Gate atau publish tidak lagi aktif pada config lokal; tidak ada upload berikutnya yang dimulai.');
       break;
     }
@@ -1456,7 +1462,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       print('[PERMISSION HOLD] ' + job.id.slice(0, 8) + ' dipindahkan ke pending_approval; tidak diunggah.');
       continue;
     }
-    if (drainAllQueued && lastUploadFinishedAt !== null) {
+    if (backlogDrain && lastUploadFinishedAt !== null) {
       const waitMs = getQueueDrainWaitMs(lastUploadFinishedAt, Date.now(), minIntervalMs);
       if (waitMs > 0) {
         printAutopilotProgress('QUEUE DRAIN COOLDOWN', `Upload berikutnya ditahan ${Math.ceil(waitMs / 1000)} detik agar jeda minimum tetap ${Math.ceil(minIntervalMs / 60000)} menit setelah upaya sebelumnya selesai.`, config.scheduler.timeZone);
@@ -1471,7 +1477,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
     job.status = 'uploading';
     job.startedAt = new Date().toISOString();
     savePublishingQueue(queue, config);
-    print(`\n[POSTING] ${drainAllQueued ? 'QUEUE DRAIN' : job.date + ' ' + job.time + ' ' + job.timeZone} · ${safeConsoleText(job.title || job.url)}`);
+    print(`\n[POSTING] ${backlogDrain ? 'AUTOPILOT BACKLOG' : job.date + ' ' + job.time + ' ' + job.timeZone} · ${safeConsoleText(job.title || job.url)}`);
     let uploadConfirmed = false;
     try {
       await uploadInstagramVideo(editedFile, config, ROOT, {
@@ -1485,7 +1491,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       lastUploadFinishedAt = Date.now();
       uploadConfirmed = true;
     } catch (error) {
-      if (drainAllQueued) lastUploadFinishedAt = Date.now();
+      if (backlogDrain) lastUploadFinishedAt = Date.now();
       const safety = classifyInstagramAccountSafetyError(error);
       if (safety.scope !== 'source') {
         job.attempts = Number(job.attempts || 0) + 1;
@@ -1532,7 +1538,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         print(`[RETRY] Persiapan/upload gagal sebelum request publikasi dimulai (${job.attempts}/${config.scheduler.maxRetries}). Slot baru: ${job.date} ${job.time} ${job.timeZone}. ${error.message}`);
       }
       savePublishingQueue(queue, config);
-      if (drainAllQueued && job.status === 'needs_review') {
+      if (backlogDrain && job.status === 'needs_review') {
         print('[QUEUE DRAIN STOP] Hasil upload perlu pemeriksaan manual; batch dihentikan agar tidak melanjutkan publikasi dengan status yang ambigu.');
         break;
       }
@@ -1542,7 +1548,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
     if (uploadConfirmed) {
       job.status = 'published';
       job.publishedAt = new Date().toISOString();
-      if (drainAllQueued) {
+      if (backlogDrain) {
         job.backlogDrained = true;
         job.backlogDrainedAt = job.publishedAt;
       }
@@ -2376,6 +2382,7 @@ async function runAutopilot(config, args = []) {
   const once = args.includes('--once') || queueDrain;
   const queueOnly = args.includes('--queue-only') || queueDrain;
   const dryRun = args.includes('--dry-run') || args.includes('--prepare-only');
+  const continuousAutopilot = !once && !queueOnly && !dryRun && !queueDrain;
   if (queueDrain && dryRun) throw new Error('--queue-drain tidak dapat berjalan dalam DRY RUN.');
   if (!dryRun) {
     const blockedBy = [];
@@ -2464,7 +2471,7 @@ async function runAutopilot(config, args = []) {
       config.scheduler.timeZone
     );
   }
-  const publishDue = () => {
+  const publishDue = async ({ phase = 'before-discovery' } = {}) => {
     const remainingMs = accountSafetyState.pausedUntil - Date.now();
     if (safetyStatePersistenceFailed) {
       printAutopilotProgress('PUBLISH HOLD', 'Global Account Safety state gagal disimpan; publikasi ditahan.', config.scheduler.timeZone);
@@ -2473,11 +2480,21 @@ async function runAutopilot(config, args = []) {
     if (remainingMs > 0) {
       printAutopilotProgress(
         'PUBLISH HOLD',
-        `Upload ditahan oleh Global Account Safety Guard selama ${Math.ceil(remainingMs / 1000)} detik lagi. Antrean lokal tetap dibaca.`,
+        'Upload ditahan oleh Global Account Safety Guard selama ' + Math.ceil(remainingMs / 1000) + ' detik lagi. Antrean lokal tetap dibaca.',
         config.scheduler.timeZone
       );
       return { accountSafetyStop: true, skipped: true, reason: 'account_safety_pause' };
     }
+
+    if (continuousAutopilot && phase === 'before-discovery') {
+      const backlogResult = await publishDueQueueJobs(config, queue, history, {
+        onAccountSafetyStop: applyAccountSafetyStop,
+        drainMissedQueued: true,
+        minIntervalMs: DEFAULT_QUEUE_DRAIN_INTERVAL_MS
+      });
+      if (backlogResult.accountSafetyStop) return backlogResult;
+    }
+
     return publishDueQueueJobs(config, queue, history, {
       onlyJobId,
       onAccountSafetyStop: applyAccountSafetyStop,
@@ -2528,16 +2545,8 @@ async function runAutopilot(config, args = []) {
   process.once('SIGTERM', stop);
   let lastScan = queueOnly ? Date.now() : 0;
   try {
-    if (!dryRun) {
-      // Reconcile queued jobs only in live mode. Prepare-only mode must not alter
-      // already scheduled work while it is observing and preparing new candidates.
-      queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, Date.now(), {
-        timeZone: config.scheduler.timeZone,
-        slots: config.scheduler.slots,
-        windowMinutes: config.scheduler.windowMinutes
-      });
-      savePublishingQueue(queue, config);
-    }
+    // Missed scheduled jobs are drained by the first continuous Autopilot
+    // publication phase before routine slot reconciliation can move them.
     const savedWatchEnabled = Boolean(savedReelsWatcher);
     const savedWatchIntervalMs = config.discovery.savedReels.watchIntervalSeconds * 1000;
     print(`\n[AUTOPILOT] Berjalan terus-menerus. ${dryRun ? 'Mode DRY RUN: upload dimatikan.' : queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Scan hashtag setiap ' + config.scheduler.scanIntervalMinutes + ' menit.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
@@ -2545,6 +2554,7 @@ async function runAutopilot(config, args = []) {
       print(`[SAVED REELS WATCH] AKTIF · polling independen setiap ${config.discovery.savedReels.watchIntervalSeconds} detik; tidak menunggu hashtag berhasil · baseline di ${path.relative(ROOT, savedReelsWatcher.file)}. Backfill Reel lama tersedia lewat menu 5 > 11.`);
     }
     print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} posting per hari.`);
+    if (continuousAutopilot) print('[AUTOPILOT BACKLOG] Pemeriksaan job QUEUED yang melewati jendela slot berjalan otomatis sebelum discovery; setiap upaya upload backlog dipisahkan jeda minimum 5 menit.');
     print(`[WINDOW] Setiap slot aktif ${config.scheduler.windowMinutes} menit sejak jam slot; slot yang jendelanya tutup tidak akan dipakai ulang hari itu.`);
     if (dryRun) print('[DRY RUN] Antrean yang sudah ada tidak dipublikasikan atau dijadwalkan ulang. Job discovery baru disimpan sebagai pending_approval.');
     const localNow = Date.now();
@@ -3893,7 +3903,7 @@ async function interactiveMenu(config) {
           '4. Queue-only LIVE satu siklus (proses antrean; tanpa discovery)',
           '5. Queue-only LIVE berkelanjutan (worker antrean; tanpa discovery)',
           '6. Autopilot LIVE satu siklus (discovery + worker)',
-          '7. Autopilot LIVE berkelanjutan (hashtag dahulu, Saved Reels setelahnya)',
+          '7. Autopilot LIVE berkelanjutan (backlog terlewat + hashtag + Saved Reels)',
           '8. IDLE MODE (terminal aktif; tanpa background request)',
           '9. Refresh Saved Reels sekarang (read-only)',
           '10. Kontrol setelan LIVE (status, aktifkan/nonaktifkan manual)',

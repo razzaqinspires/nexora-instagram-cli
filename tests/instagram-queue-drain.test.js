@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_QUEUE_DRAIN_INTERVAL_MS,
   getQueueDrainJobs,
+  getMissedQueueDrainJobs,
   getQueueDrainWaitMs
 } from '../src/instagram-queue-drain.js';
 
@@ -54,4 +55,41 @@ test('backlog cooldown validates unsafe time values and intervals', () => {
   assert.throws(() => getQueueDrainWaitMs(1000, Number.NaN), /now/);
   assert.throws(() => getQueueDrainWaitMs(1000, 1000, 0), /intervalMs/);
   assert.throws(() => getQueueDrainJobs({}), /array/);
+});
+
+
+test('continuous Autopilot backlog selects only queued routine jobs past their original slot window', () => {
+  const now = 10_000_000;
+  const windowMinutes = 120;
+  const expiredSlotAt = now - windowMinutes * 60_000 - 1;
+  const activeSlotAt = now - 30 * 60_000;
+  const futureSlotAt = now + 60 * 60_000;
+  const jobs = [
+    { id: 'missed-a', status: 'queued', slotAt: expiredSlotAt, scheduledAt: expiredSlotAt },
+    { id: 'active', status: 'queued', slotAt: activeSlotAt, scheduledAt: activeSlotAt },
+    { id: 'future', status: 'queued', slotAt: futureSlotAt, scheduledAt: futureSlotAt },
+    { id: 'manual', status: 'queued', manualSchedule: true, slotAt: expiredSlotAt, scheduledAt: expiredSlotAt },
+    { id: 'pending', status: 'pending_approval', slotAt: expiredSlotAt, scheduledAt: expiredSlotAt },
+    { id: 'review', status: 'needs_review', slotAt: expiredSlotAt, scheduledAt: expiredSlotAt }
+  ];
+
+  assert.deepEqual(getMissedQueueDrainJobs(jobs, now, windowMinutes).map(job => job.id), ['missed-a']);
+  assert.deepEqual(jobs.map(job => job.status), ['queued', 'queued', 'queued', 'queued', 'pending_approval', 'needs_review']);
+});
+
+test('continuous Autopilot backlog respects the exact end of the original slot window', () => {
+  const slotAt = 1_000_000;
+  const windowMinutes = 120;
+  const slotEnd = slotAt + windowMinutes * 60_000;
+  const job = { id: 'boundary', status: 'queued', slotAt, scheduledAt: slotAt };
+
+  assert.deepEqual(getMissedQueueDrainJobs([job], slotEnd - 1, windowMinutes), []);
+  assert.deepEqual(getMissedQueueDrainJobs([job], slotEnd, windowMinutes).map(item => item.id), ['boundary']);
+});
+
+test('missed backlog selector validates its input and configured slot window', () => {
+  assert.throws(() => getMissedQueueDrainJobs({}, 1000, 120), /array/);
+  assert.throws(() => getMissedQueueDrainJobs([], Number.NaN, 120), /now/);
+  assert.throws(() => getMissedQueueDrainJobs([], 1000, 0), /windowMinutes/);
+  assert.throws(() => getMissedQueueDrainJobs([], 1000, 241), /windowMinutes/);
 });

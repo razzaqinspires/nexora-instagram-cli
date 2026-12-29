@@ -2144,3 +2144,26 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Pada job Node 20 dan Node 22, syntax check, TypeScript SDK consumer contract, external host integration, unit tests, offline authentication diagnostics, dan dependency audit selesai tanpa kegagalan.
 - Perbaikan lock belum diuji langsung pada perangkat Termux/PRoot pengguna. Smoke test lokal tetap diperlukan setelah fast-forward pull.
 - Tidak ada publikasi Instagram yang dijalankan oleh implementasi atau pengujian CI.
+
+
+## 29 Desember 2026 — Integrasi missed backlog ke Autopilot LIVE utama (menu 7)
+
+### Keputusan alur
+- Menu 12 Queue Backlog Drain LIVE dipertahankan sebagai operasi manual satu-kali yang memproses seluruh job QUEUED, termasuk yang belum melewati slot asal.
+- Menu 7 Autopilot LIVE berkelanjutan menjadi jalur utama yang otomatis memeriksa backlog terlewat sebelum discovery hashtag/Saved Reels pada fase awal setiap iterasi.
+- Integrasi menu 7 tidak memproses seluruh queue secara membabi buta: hanya job rutin berstatus queued yang waktu saat ini sudah mencapai/melewati slotAt + windowMinutes.
+- Job future, jadwal manual satu-kali (manualSchedule), pending_approval, dan needs_review dikecualikan. Job yang tidak lolos upload tetap mengikuti transisi retry/review yang sudah ada.
+- Setiap upaya upload backlog berikutnya menunggu minimal lima menit setelah upaya sebelumnya selesai. Safety guard, pemeriksaan Permission Gate/publish lokal, dan penghentian batch saat hasil ambigu tetap berlaku.
+- Job backlog yang sukses tetap diberi backlogDrained/backlogDrainedAt agar slot lama dilepas dan jejak jadwal asli dipertahankan.
+
+### Implementasi
+- src/instagram-queue-drain.js: tambah getMissedQueueDrainJobs(jobs, now, windowMinutes) untuk memilih hanya job rutin yang jendela slot asalnya sudah berakhir.
+- src/cli.js: publisher mendukung drainMissedQueued; Autopilot continuous memanggilnya pada fase before-discovery, lalu menjalankan publisher jadwal normal. Reconciliation missed slots dipindahkan setelah fase backlog agar timestamp asli belum hilang saat seleksi.
+- src/instagram-autopilot-mode.js: callback publikasi menerima fase before-discovery dan after-discovery, menjaga drain backlog hanya di awal iterasi dan worker jadwal tetap berjalan setelah discovery.
+- Menu 7 dan README menjelaskan integrasi otomatis; menu 12 tidak dihapus dan tetap menjadi drain manual seluruh antrean.
+- Tests mencakup batas akhir jendela slot, eksklusi future/manual/review/pending, validasi input, dan urutan fase Autopilot.
+
+### Verifikasi
+- Perubahan ini belum dipull atau diuji pada perangkat pengguna.
+- Menunggu CI GitHub Actions pada commit implementasi.
+- Tidak ada Instagram login, download, atau publikasi nyata yang dijalankan oleh pengujian perubahan ini.

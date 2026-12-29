@@ -30,6 +30,27 @@ export function getQueueDrainJobs(jobs = []) {
  * The first attempt is immediate; subsequent attempts wait the full interval
  * from completion, not from request start.
  */
+/**
+ * Select only routine scheduled jobs whose original slot window has expired.
+ * Future jobs and one-off manual schedules are intentionally excluded.
+ */
+export function getMissedQueueDrainJobs(jobs = [], now = Date.now(), windowMinutes = 120) {
+  if (!Array.isArray(jobs)) throw new TypeError('jobs must be an array.');
+  if (!Number.isFinite(now) || now < 0) throw new TypeError('now must be a non-negative finite number.');
+  if (!Number.isInteger(windowMinutes) || windowMinutes < 1 || windowMinutes > 240) {
+    throw new RangeError('windowMinutes must be an integer between 1 and 240.');
+  }
+  const windowMs = windowMinutes * 60_000;
+  return jobs
+    .filter(job => job
+      && job.status === 'queued'
+      && job.manualSchedule !== true
+      && Number.isSafeInteger(job.slotAt)
+      && now >= job.slotAt + windowMs)
+    .slice()
+    .sort(compareQueuedJobs);
+}
+
 export function getQueueDrainWaitMs(lastUploadFinishedAt, now = Date.now(), intervalMs = DEFAULT_QUEUE_DRAIN_INTERVAL_MS) {
   if (!Number.isFinite(now) || now < 0) throw new TypeError('now must be a non-negative finite number.');
   if (!Number.isFinite(intervalMs) || intervalMs < 1 || intervalMs > 24 * 60 * 60 * 1000) {

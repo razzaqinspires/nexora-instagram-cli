@@ -167,3 +167,20 @@ test('publisher account safety stop after discovery is returned to the scheduler
   assert.equal(result.accountSafetyStop, true);
   assert.equal(result.discovered, 2);
 });
+
+
+test('continuous live iteration identifies its pre-discovery backlog phase and keeps post-discovery publication separate', async () => {
+  const phases = [];
+  const result = await runAutopilotIteration({
+    dryRun: false,
+    publishDueJobs: async ({ phase }) => {
+      phases.push(phase);
+      return { accountSafetyStop: false };
+    },
+    discover: async () => 'discovered'
+  });
+
+  assert.deepEqual(phases, ['before-discovery', 'after-discovery']);
+  assert.equal(result.discovered, 'discovered');
+  assert.equal(result.accountSafetyStop, false);
+});
