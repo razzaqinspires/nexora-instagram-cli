@@ -414,3 +414,16 @@ test('queue validator rejects inconsistent migrated backlog metadata', () => {
   });
   assert.throws(() => validatePublishingQueue({ jobs: [job] }, options), /slot backlog/i);
 });
+
+
+test('rescheduleMissedJobs preserves backlog jobs for the catch-up worker', () => {
+  const now = zonedDateTimeToEpoch('2026-12-29', '15:00', 'Asia/Jakarta');
+  const job = validQueueJob({
+    backlogOriginalSlotKey: '2026-12-25@09:00',
+    backlogOriginalSlotAt: zonedDateTimeToEpoch('2026-12-25', '09:00', 'Asia/Jakarta'),
+    backlogRecoveryStatus: 'pending'
+  });
+  const result = rescheduleMissedJobs([job], now, options);
+  assert.equal(result[0].slotKey, job.slotKey);
+  assert.equal(result[0].backlogRecoveryStatus, 'pending');
+});
