@@ -66,6 +66,10 @@ test('Permission Gate DISABLED does not block direct download upload, Saved Reel
   assert.doesNotMatch(cli, /Backfill diblokir: aktifkan Permission Gate/);
   assert.doesNotMatch(cli, /Tidak dapat mengaktifkan LIVE: aktifkan Permission Gate/);
   assert.doesNotMatch(cli, /Tidak dapat mengaktifkan kontrol LIVE: Permission Gate harus ENABLED/);
+  const liveControlStart = cli.indexOf("} else if (controlChoice === '2') {");
+  const liveControlEnd = cli.indexOf("\n          } else if (['3', '4', '5', '7', '8', '9']", liveControlStart);
+  assert.ok(liveControlStart >= 0 && liveControlEnd > liveControlStart);
+  assert.doesNotMatch(cli.slice(liveControlStart, liveControlEnd), /config\.permission\.enabled\s*!==\s*true/);
 
   const queueAddStart = cli.indexOf('function scheduleLocalUpload(');
   const queueAddEnd = cli.indexOf('\nfunction cleanupUploadedJob', queueAddStart);
