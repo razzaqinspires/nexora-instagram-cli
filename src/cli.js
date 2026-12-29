@@ -1487,7 +1487,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
       return false;
     }
   };
-  for (const job of due) {
+  for (const [dueIndex, job] of due.entries()) {
     let dailyQuota;
     try {
       dailyQuota = getDailyPublishingQuota({
@@ -1591,9 +1591,17 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
         print
       });
       lastUploadFinishedAt = Date.now();
+      if (backlogDrain && due[dueIndex + 1]?.status === 'queued') {
+        due[dueIndex + 1].backlogNextAttemptAt = new Date(lastUploadFinishedAt + minIntervalMs).toISOString();
+      }
       uploadConfirmed = true;
     } catch (error) {
-      if (backlogDrain) lastUploadFinishedAt = Date.now();
+      if (backlogDrain && error.code !== 'DAILY_PUBLISH_LIMIT_REACHED') {
+        lastUploadFinishedAt = Date.now();
+        if (due[dueIndex + 1]?.status === 'queued') {
+          due[dueIndex + 1].backlogNextAttemptAt = new Date(lastUploadFinishedAt + minIntervalMs).toISOString();
+        }
+      }
       if (error.code === 'DAILY_PUBLISH_LIMIT_REACHED') {
         job.status = 'queued';
         job.lastError = error.message;
