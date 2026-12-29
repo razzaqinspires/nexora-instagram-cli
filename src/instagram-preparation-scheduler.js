@@ -73,7 +73,9 @@ export function getDuePreparationSlot(now = Date.now(), {
       const slotKey = `${date}@${time}`;
       const previous = completed.get(slotKey);
       if (previous && TERMINAL_STATUSES.has(previous.status)) continue;
-      const existingJob = jobs.find(job => job?.slotKey === slotKey && job.status !== 'cancelled');
+      const existingJob = jobs.find(job => job
+        && job.status !== 'cancelled'
+        && (job.slotKey === slotKey || (job.backlogDrained !== true && job.slotHistory?.includes(slotKey))));
       due.push({
         date,
         time,
