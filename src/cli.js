@@ -25,6 +25,9 @@ import {
 import { downloadWithSavedSession, fetchInstagramSourceCaption, searchInstagramUsers, searchInstagramHashtagReels, listInstagramSavedReels } from './instagram-media.js';
 import { uploadInstagramVideo, isInstagramUploadVideo } from './instagram-upload.js';
 import { DEFAULT_DAILY_PUBLISH_LIMIT, getDailyPublishingQuota } from './instagram-publishing-quota.js';
+import { migrateLegacyBacklogJobs, getBacklogOriginalSlotAt } from './instagram-backlog-recovery.js';
+import { reconcilePublishingQueue } from './instagram-queue-reconciliation.js';
+import { createPreparationState, validatePreparationState, getDuePreparationSlot, upsertPreparationCycle } from './instagram-preparation-scheduler.js';
 import { getDownloadPublishMode } from './instagram-publish-policy.js';
 import { renderXarvionexWatermark, getPostUploadCleanupTargets } from './instagram-watermark.js';
 import { extractSourceCaption, chooseUploadCaption } from './instagram-caption.js';
@@ -1146,6 +1149,45 @@ function saveDiscoveryHistory(history) {
   const uploaded = [...new Set(history.data.uploaded || [])].slice(-20000);
   assertProjectStoragePath(history.file, 'discovery.historyFile');
   writeJsonAtomically(history.file, { uploaded, updatedAt: new Date().toISOString() });
+}
+
+function loadPreparationState(config) {
+  const relative = config.scheduler.preparationStateFile || './data/preparation-cycles.json';
+  const file = assertProjectStoragePath(resolveFromRoot(relative), 'scheduler.preparationStateFile');
+  if (!fs.existsSync(file)) return { file, data: createPreparationState() };
+  let parsed;
+  try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (error) {
+    throw new Error(`Preparation state rusak/tidak dapat dibaca (${file}); file tidak dihapus. Autopilot dihentikan agar slot tidak diproses berulang. Detail: ${error.message}`);
+  }
+  try { return { file, data: validatePreparationState(parsed) }; }
+  catch (error) { throw new Error(`Preparation state tidak valid (${file}); file tidak diubah. Detail: ${error.message}`); }
+}
+
+function savePreparationState(preparation) {
+  assertProjectStoragePath(preparation.file, 'scheduler.preparationStateFile');
+  writeJsonAtomically(preparation.file, preparation.data);
+}
+
+function reconcileAndMigrateQueue(queue, history, config, phase = 'runtime') {
+  const priorHistory = [...(history.data.uploaded || [])];
+  const reconciled = reconcilePublishingQueue(queue.data.jobs, priorHistory);
+  queue.data.jobs = reconciled.jobs;
+  history.data.uploaded = reconciled.uploadedUrls;
+  if (reconciled.changed) savePublishingQueue(queue, config);
+  if (history.data.uploaded.length !== priorHistory.length
+    || history.data.uploaded.some((url, index) => url !== priorHistory[index])) {
+    saveDiscoveryHistory(history);
+  }
+  const migrated = migrateLegacyBacklogJobs(queue.data.jobs, {
+    windowMinutes: config.scheduler.windowMinutes
+  });
+  if (migrated.migrated) savePublishingQueue(queue, config);
+  if (reconciled.publishedFromHistory || reconciled.restoredHistoryFromQueue
+    || reconciled.unresolvedAmbiguous || migrated.migrated) {
+    print(`[QUEUE RECONCILIATION] phase=${phase} history→published=${reconciled.publishedFromHistory} queue→history=${reconciled.restoredHistoryFromQueue} ambiguous-held=${reconciled.unresolvedAmbiguous} legacy-backlog-migrated=${migrated.migrated}.`);
+  }
+  return { reconciliation: reconciled, migrated: migrated.migrated };
 }
 
 function loadSavedReelsWatchState(config) {
