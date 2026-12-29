@@ -1,3 +1,5 @@
+import { getBacklogOriginalSlotAt } from './instagram-backlog-recovery.js';
+
 export const DEFAULT_QUEUE_DRAIN_INTERVAL_MS = 5 * 60 * 1000;
 
 function compareQueuedJobs(a, b) {
@@ -8,7 +10,9 @@ function compareQueuedJobs(a, b) {
 
   if (aManual !== bManual) return aManual ? -1 : 1;
   if (aManual && bManual && aRequestedAt !== bRequestedAt) return aRequestedAt - bRequestedAt;
-  return Number(a.scheduledAt || 0) - Number(b.scheduledAt || 0);
+  const aBacklogAt = getBacklogOriginalSlotAt(a);
+  const bBacklogAt = getBacklogOriginalSlotAt(b);
+  return Number(aBacklogAt ?? a.scheduledAt ?? 0) - Number(bBacklogAt ?? b.scheduledAt ?? 0);
 }
 
 /**
@@ -26,8 +30,8 @@ export function getQueueDrainJobs(jobs = []) {
 }
 
 /**
- * Select only routine scheduled jobs whose original slot window has expired.
- * Future jobs and one-off manual schedules are intentionally excluded.
+ * Select overdue jobs using immutable original-slot metadata, including jobs
+ * rescheduled by older versions. One-off manual schedules remain excluded.
  */
 export function getMissedQueueDrainJobs(jobs = [], now = Date.now(), windowMinutes = 120) {
   if (!Array.isArray(jobs)) throw new TypeError('jobs must be an array.');
@@ -40,8 +44,11 @@ export function getMissedQueueDrainJobs(jobs = [], now = Date.now(), windowMinut
     .filter(job => job
       && job.status === 'queued'
       && job.manualSchedule !== true
-      && Number.isSafeInteger(job.slotAt)
-      && now >= job.slotAt + windowMs)
+      && (job.backlogRecoveryStatus === 'pending'
+        || (Number.isSafeInteger(getBacklogOriginalSlotAt(job))
+          && now >= getBacklogOriginalSlotAt(job) + windowMs))
+      && (!job.backlogNextAttemptAt || !Number.isFinite(Date.parse(job.backlogNextAttemptAt))
+        || now >= Date.parse(job.backlogNextAttemptAt)))
     .slice()
     .sort(compareQueuedJobs);
 }
