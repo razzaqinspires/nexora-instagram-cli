@@ -2297,3 +2297,51 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Permission Gate ENABLED wajib menerapkan seluruh pemeriksaan izin secara ketat.
 - Kontrol operasional di luar Permission Gate tetap berdiri sendiri dan tidak boleh disamarkan sebagai pemeriksaan Permission Gate.
 - Aturan tata kerja dan rekomendasi ini menjadi standar proyek berikutnya; perubahan standar dibahas terlebih dahulu dengan pengguna.
+
+
+## 29 Desember 2026 — Audit menyeluruh Permission Gate DISABLED di seluruh CLI
+
+### Alasan lanjutan
+- Review setelah merge Queue Backlog Drain menemukan beberapa jalur lain yang masih memperlakukan Gate DISABLED sebagai alasan menolak workflow.
+- Kontrak diperluas agar konsisten pada semua jalur CLI yang memiliki pemeriksaan Permission Gate, bukan hanya menu 5 > 12.
+
+### Aturan final yang diterapkan
+- `permission.enabled=false` melewati semua pemeriksaan yang dimiliki Permission Gate pada Autopilot LIVE, queue-only, scheduled publishing, Queue Backlog Drain, Saved Reels Backfill, penambahan antrean, direct download dengan auto-upload, dan pengaktifan kontrol LIVE.
+- Job baru yang dibuat melalui queue add langsung berstatus `queued` saat Gate DISABLED dan diberi metadata bypass serta audit lokal.
+- Job lama `pending_approval` dilepas menjadi `queued` saat Autopilot LIVE dimulai ketika Gate DISABLED.
+- Direct download yang meminta auto-upload tidak lagi ditolak hanya karena Permission Gate OFF; publikasi tetap mengikuti kontrol LIVE/publish yang terpisah.
+- Saved Reels Backfill tidak lagi mewajibkan Gate ON. Pipeline memproses kandidat sesuai status Gate dan mencatat bypass.
+- Kontrol scheduler, publish, dan auto-upload dapat diaktifkan saat Gate OFF; status Gate tetap tidak diubah oleh operasi kontrol.
+- Saat Gate ENABLED, seluruh pemeriksaan izin per-Reel tetap ketat dan job tanpa izin valid ditahan ke `pending_approval`.
+
+### Kontrol terpisah yang tetap berlaku
+- `publish.enabled`, scheduler, dan `download.uploadAfterDownload` adalah kontrol LIVE tersendiri; Gate OFF tidak otomatis mengaktifkannya.
+- Validasi URL, metadata, path, file, media, integritas queue, session, deduplikasi, lock, hasil upload ambigu, cooldown, dan Global Account Safety Guard tetap berlaku.
+- Konfirmasi upload manual yang berdiri sendiri tetap berlaku sesuai konfigurasi. Bypass Permission Gate bukan penghapusan seluruh kontrol operasional CLI.
+
+### File yang diubah pada branch
+- `src/cli.js`: queue add langsung QUEUED saat bypass; hapus blok direct download auto-upload; izinkan Saved Reels Backfill; hapus syarat Gate dari menu LIVE control; selaraskan help/log untuk seluruh workflow.
+- `src/autopilot-controls.js`: hapus ketergantungan aktivasi scheduler/publish/auto-upload terhadap Permission Gate.
+- `tests/instagram-permission-toggle.integration.test.js`: uji job baru langsung QUEUED, pelepasan job legacy pending, Queue Backlog Drain Gate OFF, dan backfill yang tidak lagi ditolak oleh Gate.
+- `tests/instagram-autopilot-backlog-wiring.test.js`: tambah regression coverage direct download, backfill, queue add, dan LIVE control.
+- `tests/autopilot-controls.test.js`: ganti ekspektasi lama; aktivasi kontrol LIVE kini diperbolehkan saat Gate OFF dan tidak mengubah status Gate.
+- `README.md`: dokumentasikan cakupan bypass global serta pemisahan kontrol operasional.
+- `PROJECT_STATE.md`: catat keputusan dan status perubahan terbaru di bagian paling bawah.
+
+### Status Git
+- Branch kerja: `fix/permission-gate-global-off-bypass`.
+- Base branch: `main` pada commit `c9bbe33e8cdfc216e02c1fd34ec3b48ed33691ae`.
+- Commit implementasi dan test dibuat bertahap pada branch ini; belum di-merge.
+- Perubahan Queue Backlog Drain sebelumnya sudah berada di main melalui PR #22; branch ini menutup sisa ketidakkonsistenan Gate OFF di jalur lain.
+
+### Verifikasi dan langkah berikutnya
+- Regression tests telah diperbarui; GitHub Actions CI masih menunggu.
+- Belum ada test perangkat Termux/PRoot.
+- Tidak ada request download Instagram, login, maupun publikasi nyata yang dijalankan oleh perubahan ini.
+- Setelah CI lulus, merge ke main dan berikan fast-forward pull.
+- Pengguna menjalankan `npm run check` dan `npm test`; jangan menghapus backup, session, media, atau queue lokal.
+
+### Aturan mutlak Permission Gate
+- DISABLED = semua pemeriksaan milik Permission Gate dilewati di seluruh workflow CLI. Jangan meminta pengguna mengaktifkan Gate untuk melewati aturan Gate.
+- ENABLED = seluruh pemeriksaan izin per-Reel dan approval milik Gate wajib diberlakukan secara ketat.
+- Kontrol operasional yang bukan bagian dari Permission Gate tetap terpisah dan tidak boleh digunakan sebagai alasan untuk mengaktifkan Gate.
