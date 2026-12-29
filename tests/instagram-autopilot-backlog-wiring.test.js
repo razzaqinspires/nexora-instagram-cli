@@ -24,9 +24,11 @@ test('explicit menu 12 remains a separate all-QUEUED manual drain', () => {
   assert.match(cli, /runAutopilot\(config,\s*\[['"]--queue-drain['"]\]\)/);
 });
 
-test('missed-backlog selection is performed before regular missed-slot reconciliation', () => {
-  const backlogCall = cli.indexOf('drainMissedQueued: true');
-  const routineReconciliation = cli.indexOf('queue.data.jobs = rescheduleMissedJobs(queue.data.jobs, now');
-  assert.ok(backlogCall >= 0);
-  assert.ok(routineReconciliation > backlogCall);
+test('continuous Autopilot does not reconcile missed slots before its initial backlog phase', () => {
+  const runStart = cli.indexOf('async function runAutopilot(config, args = []) {');
+  const runEnd = cli.indexOf('\\nasync function getAvailableProviders', runStart);
+  assert.ok(runStart >= 0 && runEnd > runStart);
+  const runSource = cli.slice(runStart, runEnd);
+  assert.ok(runSource.indexOf('drainMissedQueued: true') >= 0);
+  assert.doesNotMatch(runSource, /queue\\.data\\.jobs = rescheduleMissedJobs/);
 });

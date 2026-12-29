@@ -2183,3 +2183,7 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 ### Wiring regression tests dan status log menu 7 — 29 Desember 2026
 - Tambah tests/instagram-autopilot-backlog-wiring.test.js untuk memastikan named import selector ada, menu 7 menjalankan missed-only drain sebelum discovery, menu 12 tetap drain semua QUEUED, dan backlog recovery mendahului slot reconciliation.
 - Log MODE pada menu 7 kini menyatakan pemeriksaan backlog otomatis dan jeda 5 menit agar perilaku operasional terlihat jelas.
+
+
+### Koreksi regresi wiring test — 29 Desember 2026
+- Static regression test disesuaikan untuk memeriksa urutan runtime dalam scope runAutopilot: tidak boleh ada rekonsiliasi slot sebelum callback missed-backlog pertama. Definisi publisher berada lebih awal dalam file, sehingga perbandingan indeks global antarfungsi tidak valid.
