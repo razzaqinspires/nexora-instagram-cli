@@ -2666,7 +2666,7 @@ async function runAutopilot(config, args = []) {
     print(`\n[AUTOPILOT] Berjalan terus-menerus. ${dryRun ? 'Mode DRY RUN: upload dimatikan.' : queueOnly ? 'Mode queue-only: discovery nonaktif.' : 'Persiapan konten dilakukan 3 jam sebelum setiap slot posting.'} Pemeriksaan jadwal setiap ${pollSeconds} detik.`);
     if (continuousPreparation) {
       const leadMinutes = config.scheduler.prepareLeadMinutes ?? 180;
-      print(`[PRE-SLOT PREPARATION] AKTIF · H-${Math.floor(leadMinutes / 60)} jam; hashtag + Reels + Saved Reels + metadata + download + watermark dijalankan satu kali untuk setiap slot.`);
+      print(`[PRE-SLOT PREPARATION] AKTIF · H-${Math.floor(leadMinutes / 60)} jam; hashtag + Reels + metadata + download + watermark; Saved Reels ikut diperiksa bila diaktifkan.`);
       print('[PRE-SLOT WINDOWS] 09:00 → 06:00 · 12:00 → 09:00 · 18:00 → 15:00 Asia/Jakarta (mengikuti zona waktu scheduler).');
     }
     print(`[SLOTS] ${config.scheduler.slots.join(' · ')} ${config.scheduler.timeZone}; maksimal ${config.scheduler.slots.length} slot normal per hari; batas publikasi global ${config.scheduler.dailyPublishLimit ?? DEFAULT_DAILY_PUBLISH_LIMIT} per hari.`);
@@ -2721,7 +2721,7 @@ async function runAutopilot(config, args = []) {
               const result = await discoverAndQueue(config, queue, history, {
                 ...options,
                 dryRun,
-                includeSavedReels: true,
+                includeSavedReels: config.discovery.savedReels.enabled === true && config.discovery.savedReels.watchEnabled !== false,
                 maxCandidatesOverride: 1,
                 targetSlot: preparationSlot,
                 onAccountSafetyStop: applyAccountSafetyStop
