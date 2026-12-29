@@ -2192,3 +2192,12 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 ### Koreksi test wiring — CI run #292
 - CI #292 pada commit 738ee883 gagal hanya pada Unit tests Node 20/22. Penyebabnya adalah literal pencarian newline pada static test memiliki satu level escape berlebih sehingga batas fungsi runAutopilot tidak ditemukan.
 - Test diperbaiki menjadi pencarian newline JavaScript yang benar; tiga job Python pada run tersebut sukses. Hasil final menunggu CI commit koreksi ini.
+
+
+### Verifikasi final integrasi menu 7 — 29 Desember 2026
+- Commit kode dan regression tests: c1532275c130bae307a9e786f27cca114392f48b.
+- GitHub Actions CI run #294 (`52468497829`) selesai SUCCESS.
+- Semua lima job berhasil: Node.js 20, Node.js 22, Python 3.11, Python 3.12, dan Python 3.13.
+- Regression tests memeriksa selector expired-slot, batas akhir jendela slot, eksklusi job future/manual/review/pending, fase before-discovery/after-discovery, wiring import CLI, integrasi menu 7, dan pemisahan menu 12.
+- Status selesai di source dan CI. Menunggu fast-forward pull serta smoke test pengguna pada perangkat Termux/PRoot. Jangan memilih LIVE sebelum pengguna memang siap melakukan publikasi nyata; uji source/queue melalui dry-run atau pemeriksaan status terlebih dahulu.
+- Tidak ada Instagram login, download, atau publikasi nyata yang dijalankan oleh CI.
