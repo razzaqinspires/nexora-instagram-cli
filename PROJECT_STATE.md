@@ -2397,3 +2397,29 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Setelah perubahan penting, perbarui bagian paling bawah `PROJECT_STATE.md` dengan perubahan, file, commit, verifikasi, status, dan langkah berikutnya.
 - Jangan menyatakan pekerjaan selesai sebelum hasil test/CI terverifikasi. Jangan menjalankan publikasi Instagram nyata dalam pengujian tanpa instruksi eksplisit.
 - Standar tata kerja dan rekomendasi ini menjadi acuan sesi proyek berikutnya; perubahan terhadap standar harus dibahas dahulu dengan pengguna.
+
+
+## 29 Desember 2026 — Daily Capped Catch-up Recovery (implementasi kandidat)
+
+### Keputusan permanen
+- Missed Schedule Recovery memproses job rutin `QUEUED` yang telah melewati jendela slot asli; job masa depan, `pending_approval`, `needs_review`, dan jadwal manual satu-kali tetap dikecualikan.
+- Batas publikasi global adalah maksimal 5 percobaan publikasi per hari kalender pada `scheduler.timeZone` (default `Asia/Jakarta`). Kuota ini mencakup backlog, jadwal reguler, manual queue drain, dan direct download auto-upload agar batas tidak dapat dihindari lewat jalur lain.
+- Backlog pertama dapat langsung dicoba; setiap percobaan berikutnya menunggu minimal 5 menit sejak percobaan sebelumnya selesai. Percobaan gagal atau ambigu tetap memakai satu kuota secara konservatif.
+- Ketika kuota habis, worker berhenti dan job tersisa tetap di antrean. Kuota reset pada tengah malam zona waktu konfigurasi.
+- Ledger kuota disimpan di `data/daily-publishing-ledger.json`; ledger rusak/tidak dapat dibaca menyebabkan publikasi ditahan (fail closed).
+
+### Implementasi pada branch kandidat
+- `src/instagram-publishing-quota.js`: ledger persisten, reservasi kuota sebelum request Instagram, perhitungan tanggal zona waktu, validasi dan fail-closed.
+- `src/instagram-upload.js`: enforce kuota pada satu titik upload sehingga semua workflow upload ikut dibatasi.
+- `src/cli.js`: worker antrean memeriksa kuota sebelum setiap job dan menghentikan batch tanpa mengubah job tersisa ketika kuota habis.
+- `config/config.example.json`: menambahkan `scheduler.dailyPublishLimit: 5`.
+- `tests/instagram-publishing-quota.test.js`: uji persistensi, batas lima, reset tengah malam Asia/Jakarta, ledger rusak, dan validasi.
+- `package.json`: syntax check memasukkan modul kuota baru.
+- `README.md`: mendokumentasikan kebijakan dan perilaku recovery.
+
+### Status Git dan verifikasi
+- Branch kandidat: `feat/daily-capped-backlog-recovery`.
+- Base: `main` pada `59404e706355216b45ad2566438a3655a12a149e`.
+- Checkout Termux pengguna saat audit: `main`, sinkron dengan `origin/main`, hanya memiliki tiga backup lokal untracked; ketiganya tidak disentuh.
+- Implementasi belum di-merge. Menunggu review source dan GitHub Actions CI sebelum dinyatakan selesai.
+- Tidak ada login, download, atau publikasi Instagram nyata yang dijalankan.
