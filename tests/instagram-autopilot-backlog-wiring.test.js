@@ -93,3 +93,18 @@ test('daily publishing quota is checked by the queue worker and shared upload en
   assert.match(upload, /reserveDailyPublishingAttempt\(\{/);
   assert.match(quota, /DEFAULT_DAILY_PUBLISH_LIMIT = 5/);
 });
+
+
+test('continuous Autopilot uses persisted three-hour pre-slot preparation instead of interval discovery', () => {
+  const runStart = cli.indexOf('async function runAutopilot(config, args = []) {');
+  const runEnd = cli.indexOf('\nasync function getAvailableProviders', runStart);
+  assert.ok(runStart >= 0 && runEnd > runStart);
+  const runSource = cli.slice(runStart, runEnd);
+  assert.match(runSource, /getDuePreparationSlot\(now/);
+  assert.match(runSource, /leadMinutes:\s*config\.scheduler\.prepareLeadMinutes\s*\?\?\s*180/);
+  assert.match(runSource, /targetSlot:\s*preparationSlot/);
+  assert.match(runSource, /includeSavedReels:\s*true/);
+  assert.match(runSource, /preparationState\s*=\s*loadPreparationState\(config\)/);
+  assert.match(cli, /function reconcileAndMigrateQueue\([\s\S]*?migrateLegacyBacklogJobs/);
+  assert.match(cli, /reconcileAndMigrateQueue\(queue, history, config, 'startup'\)/);
+});
