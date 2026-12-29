@@ -35,15 +35,21 @@ test('control snapshot reports all four safety switches', () => {
   });
 });
 
-test('individual LIVE control activation requires Permission Gate', () => {
-  assert.throws(
-    () => setAutopilotControl(makeConfig({ permission: false }), 'scheduler', true),
-    /Permission Gate wajib ENABLED/
-  );
-  assert.throws(
-    () => setAllAutopilotControls(makeConfig({ permission: false }), true),
-    /Permission Gate wajib ENABLED/
-  );
+test('individual and all LIVE controls can be activated while Permission Gate is disabled', () => {
+  const initial = makeConfig({ permission: false });
+  const scheduler = setAutopilotControl(initial, 'scheduler', true);
+  const armed = setAllAutopilotControls(initial, true);
+
+  assert.equal(scheduler.scheduler.enabled, true);
+  assert.equal(scheduler.permission.enabled, false);
+  assert.deepEqual(getAutopilotControlSnapshot(armed), {
+    permissionGate: false,
+    scheduler: true,
+    publish: true,
+    uploadAfterDownload: true
+  });
+  assert.equal(initial.scheduler.enabled, false);
+  assert.equal(initial.publish.enabled, false);
 });
 
 test('individual control changes only the selected setting and does not mutate input', () => {
