@@ -43,6 +43,10 @@ export function reconcilePublishingQueue(jobs = [], uploadedUrls = [], { now = D
       report.changed = true;
       report.publishedFromHistory += 1;
     } else if (queueConfirms && !historyConfirms) {
+      if (job.status !== 'published') {
+        job.status = 'published';
+        report.publishedFromHistory += 1;
+      }
       reconciled.add(job.url);
       job.reconciledAt = new Date(now).toISOString();
       job.reconciliationReason = 'queue_published_history_restored';
