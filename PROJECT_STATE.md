@@ -2464,3 +2464,43 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Pastikan H-3 tidak mengeksekusi upload; publikasi hanya oleh scheduler setelah target slot jatuh tempo dan semua guard lulus.
 - Jangan menjalankan menu 7 LIVE atau menu 12 dalam tes integrasi.
 - Setelah CI lulus, tinjau PR dan merge; kemudian pengguna menjalankan fast-forward pull, check, dan test pada Termux tanpa menyentuh tiga file backup lokal.
+
+
+## 29 Desember 2026 — Finalisasi PR #25: Backlog Migration, Publication Reconciliation, H-3 Preparation
+
+### Status final Git
+- PR #25 `feat: recover legacy backlog and prepare content three hours before slots` telah merged ke `main`.
+- Branch implementasi: `feat/backlog-reconcile-preslot-prep`.
+- PR head yang diverifikasi: `db2cc8a963873ee0ce6a225278f0c178b598bed8`.
+- Merge commit/main: `eaf7b3370e9846c66fa1366c8e940bc6724442d2`.
+- Base sebelum perubahan: `298147d97716c2aaf36366c8cbecb7ee97a12ce4`.
+
+### Hasil CI final PR #25
+- Seluruh 5 job SUCCESS: Node.js 20 dan 22; Python 3.11, 3.12, dan 3.13.
+- Node 20/22: syntax check, TypeScript SDK consumer contract, embedded-host integration, unit tests, offline authentication diagnostics, dependency audit.
+- Python 3.11/3.12/3.13: dependency install, compile, offline unit tests, dan pip check.
+- Unit suite kandidat menjalankan 279 test; setelah koreksi regex slot-history, seluruhnya lulus.
+- Tidak ada Instagram login, discovery, download, watermark processing terhadap akun live, atau upload nyata dalam CI.
+
+### Perilaku final terintegrasi
+- Legacy backlog QUEUED dimigrasikan dari timestamp slot paling awal di `slotHistory`; identitas slot asal disimpan dalam `backlogOriginalSlotKey` dan `backlogOriginalSlotAt`.
+- Backlog worker memilih dengan FIFO slot asal, bukan slot baru hasil reschedule lama. Backlog tidak lagi dipindahkan diam-diam ke tanggal depan oleh `rescheduleMissedJobs`.
+- Cooldown lima menit setelah setiap percobaan backlog ditulis pada job berikutnya melalui `backlogNextAttemptAt`, sehingga restart terminal tidak menghilangkan jeda.
+- Reconciliation membandingkan queue dan `history.data.uploaded`. Riwayat URL yang mengonfirmasi upload menandai job published; catatan queue published memulihkan URL history yang hilang. Status ambiguous tanpa bukti tetap needs_review/uploading dan tidak di-retry otomatis.
+- Continuous Autopilot menjalankan persiapan per slot pada H-3 sesuai timezone: default 06:00 untuk 09:00, 09:00 untuk 12:00, 15:00 untuk 18:00.
+- Siklus persiapan menjalankan discovery hashtag/Reels, Saved Reels bila diaktifkan, metadata/relevansi/Permission Gate, download, watermark, lalu menempatkan maksimal satu job pada slot target. H-3 preparation tidak memanggil publisher; upload menunggu waktu slot dan tetap tunduk pada seluruh guard.
+- Jika terminal mulai setelah waktu H-3 tetapi sebelum slot dimulai, siklus yang belum selesai dapat dikejar. Setelah slot mulai, siklus untuk slot tersebut tidak dijalankan.
+- State persiapan disimpan di `data/preparation-cycles.json` secara default. Siklus running dapat dilanjutkan setelah restart; siklus terminal tidak diproses ulang untuk slot sama.
+- Daily publishing cap lima dan cooldown backlog lima menit tetap menjadi kontrol global. Konfigurasi baru: `scheduler.prepareLeadMinutes=180`, `scheduler.preparationStateFile=./data/preparation-cycles.json`.
+
+### File utama yang berubah
+- Baru: `src/instagram-backlog-recovery.js`, `src/instagram-queue-reconciliation.js`, `src/instagram-preparation-scheduler.js`.
+- Diubah: `src/cli.js`, `src/instagram-queue-drain.js`, `src/instagram-scheduler.js`, `config/config.example.json`, `package.json`, `README.md`.
+- Tes baru/diubah mencakup migrasi slot-history, FIFO/cooldown backlog, queue-history reconciliation, H-3 scheduling/resume, validasi metadata, dan CLI wiring.
+
+### Langkah Termux
+- Checkout lokal belum diverifikasi sesudah merge. Jangan asumsikan terminal pengguna sudah pada merge commit.
+- Jalankan `git status -sb`, `git fetch origin`, pastikan branch `main` dan periksa tiga backup lokal tetap ada sebelum `git pull --ff-only origin main`.
+- Jalankan `npm run check` dan `npm test` sebelum Autopilot LIVE.
+- Jangan hapus/memindahkan backup, queue, session, media, atau `config/config.json`. Template baru tidak otomatis menimpa konfigurasi lokal; nilai H-3 default 180 menit digunakan bila key baru belum ada.
+- Pertama kali setelah pull, gunakan menu status/queue read-only dan cek `data/preparation-cycles.json` serta `data/daily-publishing-ledger.json` sebelum mengaktifkan LIVE. Menu 7 LIVE dapat memublikasikan konten ketika slot due; H-3 preparation sendiri tidak mengunggah.
