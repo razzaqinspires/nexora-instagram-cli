@@ -400,9 +400,9 @@ test('queue validator accepts valid migrated backlog and pre-slot metadata', () 
     backlogOriginalSlotKey: '2026-12-25@09:00',
     backlogOriginalSlotAt: zonedDateTimeToEpoch('2026-12-25', '09:00', 'Asia/Jakarta'),
     backlogRecoveryStatus: 'pending',
-    backlogNextAttemptAt: '2026-12-29T08:00:00.000Z',
-    preparationCycleKey: '2026-12-30@09:00'
+    backlogNextAttemptAt: '2026-12-29T08:00:00.000Z'
   });
+  job.preparationCycleKey = job.slotKey;
   assert.equal(validatePublishingQueue({ jobs: [job] }, options).jobs[0].backlogRecoveryStatus, 'pending');
 });
 
