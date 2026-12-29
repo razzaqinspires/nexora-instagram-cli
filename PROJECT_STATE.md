@@ -2167,3 +2167,9 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Perubahan ini belum dipull atau diuji pada perangkat pengguna.
 - Menunggu CI GitHub Actions pada commit implementasi.
 - Tidak ada Instagram login, download, atau publikasi nyata yang dijalankan oleh pengujian perubahan ini.
+
+
+### Koreksi review implementasi missed-backlog — 29 Desember 2026
+- Review source setelah commit awal menemukan urutan kondisi publisher yang membuat cabang missed-only tertutup oleh kondisi drain manual. Diperbaiki: menu 12 tetap memilih semua job QUEUED; integrasi menu 7 hanya memilih getMissedQueueDrainJobs.
+- Dokumentasi JSDoc fungsi cooldown juga dipindahkan agar melekat pada fungsi yang benar.
+- Verifikasi akhir wajib menunggu CI untuk commit koreksi ini.

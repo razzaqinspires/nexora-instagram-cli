@@ -26,11 +26,6 @@ export function getQueueDrainJobs(jobs = []) {
 }
 
 /**
- * Calculate the remaining cooldown after a previous upload attempt finished.
- * The first attempt is immediate; subsequent attempts wait the full interval
- * from completion, not from request start.
- */
-/**
  * Select only routine scheduled jobs whose original slot window has expired.
  * Future jobs and one-off manual schedules are intentionally excluded.
  */
@@ -51,6 +46,11 @@ export function getMissedQueueDrainJobs(jobs = [], now = Date.now(), windowMinut
     .sort(compareQueuedJobs);
 }
 
+/**
+ * Calculate the remaining cooldown after a previous upload attempt finished.
+ * The first attempt is immediate; subsequent attempts wait the full interval
+ * from completion, not from request start.
+ */
 export function getQueueDrainWaitMs(lastUploadFinishedAt, now = Date.now(), intervalMs = DEFAULT_QUEUE_DRAIN_INTERVAL_MS) {
   if (!Number.isFinite(now) || now < 0) throw new TypeError('now must be a non-negative finite number.');
   if (!Number.isFinite(intervalMs) || intervalMs < 1 || intervalMs > 24 * 60 * 60 * 1000) {

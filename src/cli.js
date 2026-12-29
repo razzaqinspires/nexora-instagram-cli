@@ -1380,7 +1380,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
   });
   const backlogDrain = drainAllQueued || drainMissedQueued;
   let due;
-  if (backlogDrain) {
+  if (drainAllQueued) {
     due = getQueueDrainJobs(queue.data.jobs).filter(job => !onlyJobId || job.id === onlyJobId);
     const pendingApproval = queue.data.jobs.filter(job => job.status === 'pending_approval').length;
     const needsReview = queue.data.jobs.filter(job => job.status === 'needs_review').length;
