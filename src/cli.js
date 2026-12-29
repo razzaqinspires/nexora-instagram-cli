@@ -33,7 +33,7 @@ import { classifySearchError, summarizeSearchAttempts } from './search-diagnosti
 import { gateDiscoveryCandidates } from './instagram-candidate-gate.js';
 import { findVideoPermission, isPermissionGateEnabled, normalizePermissionUrl, validatePermissionStore } from './instagram-permission.js';
 import { runAutopilotIteration, getDiscoveryQueueStatus, shouldRunSavedReelsWatcher } from './instagram-autopilot-mode.js';
-import { DEFAULT_QUEUE_DRAIN_INTERVAL_MS, getQueueDrainJobs, getQueueDrainWaitMs } from './instagram-queue-drain.js';
+import { DEFAULT_QUEUE_DRAIN_INTERVAL_MS, getQueueDrainJobs, getMissedQueueDrainJobs, getQueueDrainWaitMs } from './instagram-queue-drain.js';
 import { createSavedReelsWatchState, getSavedReelsWatchDelayMs, runSavedReelsWatchCycle, validateSavedReelsWatchState } from './instagram-saved-reels-watcher.js';
 import { scheduleNextSlot, getDueJobs, rescheduleMissedJobs, getUpcomingJobs, getZonedParts, zonedDateTimeToEpoch, inspectDailySlots, validatePublishingQueue, getQueueAttribution, getQueueAttributionLabel } from './instagram-scheduler.js';
 import { approvePendingApprovalJob, rejectPendingApprovalJob } from './instagram-queue-approval.js';

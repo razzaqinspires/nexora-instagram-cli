@@ -2173,3 +2173,8 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Review source setelah commit awal menemukan urutan kondisi publisher yang membuat cabang missed-only tertutup oleh kondisi drain manual. Diperbaiki: menu 12 tetap memilih semua job QUEUED; integrasi menu 7 hanya memilih getMissedQueueDrainJobs.
 - Dokumentasi JSDoc fungsi cooldown juga dipindahkan agar melekat pada fungsi yang benar.
 - Verifikasi akhir wajib menunggu CI untuk commit koreksi ini.
+
+
+### Koreksi import missed-backlog — 29 Desember 2026
+- Pemeriksaan final integrasi menemukan bahwa helper getMissedQueueDrainJobs belum ditambahkan pada daftar import src/cli.js. Import diperbaiki sebelum pengguna diminta pull.
+- CI pada commit koreksi import menjadi acuan final; tidak ada publikasi Instagram yang dijalankan.
