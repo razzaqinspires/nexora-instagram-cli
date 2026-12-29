@@ -16,7 +16,7 @@ test('three daily preparation windows are exactly three hours before the configu
   const noon = zonedDateTimeToEpoch('2026-12-29', '09:00');
   const evening = zonedDateTimeToEpoch('2026-12-29', '15:00');
   assert.equal(getDuePreparationSlot(morning, { ...options, state })?.slotKey, '2026-12-29@09:00');
-  assert.equal(getDuePreparationSlot(noon, { ...options, state })?.slotKey, '2026-12-29@09:00');
+  assert.equal(getDuePreparationSlot(noon, { ...options, state })?.slotKey, '2026-12-29@12:00');
   const morningDone = upsertPreparationCycle(state, {
     slotKey: '2026-12-29@09:00', date: '2026-12-29', time: '09:00',
     slotAt: zonedDateTimeToEpoch('2026-12-29', '09:00'), prepareAt: morning
