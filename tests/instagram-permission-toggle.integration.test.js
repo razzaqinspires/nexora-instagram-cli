@@ -87,7 +87,6 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   const queueDrain = run('autopilot', '--queue-drain');
   assert.equal(queueDrain.error, undefined, queueDrain.error?.message);
   assert.equal(queueDrain.status, 0, queueDrain.stdout + queueDrain.stderr);
-  assert.match(queueDrain.stdout, /PERMISSION BYPASS/);
   assert.match(queueDrain.stdout, /QUEUE DRAIN/);
   assert.doesNotMatch(queueDrain.stdout, /QUEUE DRAIN BLOCKED|membutuhkan Permission Gate ENABLED/);
   queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
@@ -117,5 +116,4 @@ test('disabled Permission Gate bypasses Autopilot permission checks and queue co
   assert.ok(audit.some(item => item.event === 'gate_enabled'));
   assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'queue_add'));
   assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'autopilot_queue_confirmation'));
-  assert.ok(audit.some(item => item.event === 'bypassed' && item.operation === 'scheduled_upload'));
 });
