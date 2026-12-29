@@ -1390,7 +1390,7 @@ async function publishDueQueueJobs(config, queue, history, { onlyJobId = null, o
     const pendingApproval = queue.data.jobs.filter(job => job.status === 'pending_approval').length;
     const needsReview = queue.data.jobs.filter(job => job.status === 'needs_review').length;
     print(`[QUEUE DRAIN] ${due.length} job QUEUED dipilih tanpa menunggu slot jadwal; pending_approval=${pendingApproval} dan needs_review=${needsReview} tetap dikecualikan.`);
-    print(`[QUEUE DRAIN] Jeda minimum ${Math.ceil(minIntervalMs / 60000)} menit dihitung setelah setiap upaya upload selesai. Job tanpa izin/file valid tidak akan diunggah.`);
+    print(`[QUEUE DRAIN] Jeda minimum ${Math.ceil(minIntervalMs / 60000)} menit dihitung setelah setiap upaya upload selesai. Validasi file/media dan kontrol operasional tetap berlaku; izin per-Reel mengikuti status Gate.`);
   } else if (drainMissedQueued) {
     due = getMissedQueueDrainJobs(queue.data.jobs, Date.now(), config.scheduler.windowMinutes)
       .filter(job => !onlyJobId || job.id === onlyJobId);
@@ -3650,7 +3650,7 @@ function printMenuGuide(title) {
 
       'Backfill Saved Reels mengambil semua item dalam snapshot koleksi saat ini (hingga discovery.savedReels.limit), memproses kandidat sesuai status Permission Gate, lalu menyimpan hasilnya ke queue. Proses backfill tidak melakukan upload.',
       'Queue Backlog Drain LIVE memproses semua job QUEUED tanpa menunggu scheduledAt, satu per satu dengan jeda minimum 5 menit setelah setiap upaya upload selesai. Gate ENABLED mewajibkan izin per-Reel; Gate DISABLED melewati seluruh aturan Permission Gate.',
-      'Job PENDING_APPROVAL dan NEEDS_REVIEW tidak termasuk backlog drain. Periksa status publikasi yang ambigu pada profil Instagram; jangan retry sebelum statusnya dipastikan.',
+      'PENDING_APPROVAL hanya tetap tertahan saat Gate ENABLED; saat Gate DISABLED, job dengan URL valid dilepas ke QUEUED. NEEDS_REVIEW tetap dikecualikan dan wajib diperiksa sebelum retry.',
       'Backlog drain dapat memublikasikan lebih cepat daripada jadwal asal. Gunakan hanya setelah meninjau queue dan memilih DRAIN QUEUE secara eksplisit; hentikan dengan Ctrl+C bila diperlukan.',
       'Slot default WIB: 09:00, 12:00, dan 18:00. Waktu upload tetap bergantung pada worker lokal, sesi aktif, koneksi, validasi job, dan kebijakan izin.',
       'LIVE dapat membuat postingan sungguhan. Dry-run tidak upload, tetapi bukan simulasi tanpa efek samping karena download/watermark dapat terjadi.'
