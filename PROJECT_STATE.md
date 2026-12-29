@@ -2277,7 +2277,7 @@ Setelah seluruh pemeriksaan lokal lulus, uji tampilan `npm start` lalu jalankan 
 - Node 20/22 melewati syntax check, TypeScript SDK contract, embedded-host integration, unit tests, offline auth diagnostics, dan dependency audit.
 - Python 3.11/3.12/3.13 melewati dependency install, compile, offline unit tests, dan `pip check`.
 - Integration test Queue Backlog Drain menggunakan file media fixture yang sengaja tidak valid; worker berhenti pada validasi media sebelum upload. Tidak ada request atau publikasi Instagram nyata.
-- Hasil CI pada PR head terverifikasi; workflow push pasca-merge ke main belum terlihat pada saat catatan ini diperbarui.
+- GitHub Actions CI run #297 (`52470701687`) pada commit merge `6bf7f3f6aef6dd7d552f6da5fa5175ab1ea3d628` juga selesai SUCCESS setelah merge ke main; seluruh lima job Node.js 20/22 dan Python 3.11/3.12/3.13 berhasil. Dengan demikian kode yang sudah berada di main memiliki verifikasi CI pasca-merge.
 - Pengujian perangkat Termux/PRoot pengguna masih menunggu pull dan test lokal.
 
 ### Langkah berikutnya
